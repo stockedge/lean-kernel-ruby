@@ -1832,3 +1832,40 @@ flowchart TD
 [公式比較の RAW 行](../tools/Diagnostics.lean) は、式を検査できたかと、弱頭簡約で
 何が得られたかを別々に示す。たとえば未登録の自由変数は型を推論できないが、
 簡約だけを実行すると同じ変数が返る。
+
+## 63. 引数が足りないコンストラクタを比較する
+
+フィールドが一つの構造体 `Wrapped` を考える。そのフィールドの型は、
+値が一通りしかない `Unit` だ。`Wrapped.mk` と、実装を知らない関数
+`wrap : Unit → Wrapped` は、どちらも引数をまだ受け取っていない。
+
+```mermaid
+flowchart TD
+  A["Wrapped.mk と wrap"] --> B["型がどちらも Unit → Wrapped"]
+  B --> C["同じ局所変数 x : Unit を両方に渡す"]
+  C --> D["Wrapped.mk x と wrap x"]
+  D --> E["構造体の η 規則で x と (wrap x).val を比較"]
+  E --> F["どちらも Unit の値なので等しい"]
+```
+
+フィールドの型を Nat にすると、未知の関数が入力をそのまま返すとは限らない。
+この場合は等しいと判定できない。[比較試験](../tools/DefEq.lean) はこの二例の
+左右を入れ替え、型パラメータだけを持つ構造体と、後のフィールドの型が
+前の値に依存する構造体も調べる。
+
+[record_eta?](../lib/reduction.rb) は不足している引数の数だけ文脈を伸ばす。
+たとえば二つ補うなら、先に追加した仮引数が `var(1)`、後が `var(0)` になる。
+すでに渡されていた式の自由な番号は 2 だけ増やし、新しい変数と混同しないようにする。
+
+### 比較に失敗した理由を区別する
+
+| Lean | Ruby | 例外が起きたとき |
+| --- | --- | --- |
+| Kernel.isDefEq | kernel_is_def_eq? | MiniLean::Error を呼び出し元に渡す |
+| Kernel.isDefEqGuarded | kernel_is_def_eq_guarded? | カーネルの例外を false に変える |
+
+同じ未登録定数を二つ渡すと、構造が一致するので型を調べる前に true になる。
+その定数と 0 を比べると、型の検索で失敗する。比較が成功しても、式が正しく
+型付けされている保証にはならない。単独の式の型を調べるには前節の
+`kernel_check` を使う。[実行用の Ruby コード](../tools/def_eq_probe.rb) は
+`ruby tools/def_eq_probe.rb` で両方の API を公式版と比較する。

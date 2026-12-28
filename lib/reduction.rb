@@ -39,6 +39,17 @@ module MiniLean
       end
     end
 
+    # 単独の式では宇宙パラメータの宣言を要求しない。例外は呼び出し側で扱える。
+    def kernel_is_def_eq?(left, right, ctx = [])
+      with_levels(nil) { equal_terms?(left, right, ctx) }
+    end
+
+    def kernel_is_def_eq_guarded?(left, right, ctx = [])
+      kernel_is_def_eq?(left, right, ctx)
+    rescue Error
+      false
+    end
+
     # 検査済みの項を比較する。型の整合性も必要な入口は check。
     def equal_terms?(left, right, ctx = [])
       return true if left.equal?(right)
@@ -61,6 +72,9 @@ module MiniLean
     def compare_terms(left, right, ctx)
       # 公式の quick_is_def_eq と同じく、同じ束縛形式と Sort は先に比較する。
       case [left, right]
+      in [["nat" | "str", _], ["nat" | "str", _]]
+        # 同じリテラルなら構造比較で既に成功している。
+        return false
       in [["sort", u], ["sort", v]]
         return Levels.equal?(u, v)
       in [[tag, d, x], [^tag, e, y]] if %w[lam pi].include?(tag)
@@ -85,8 +99,14 @@ module MiniLean
       offset = compare_offsets(a, b, ctx)
       return offset unless offset.nil?
 
+      if a.first == "app" && b.first == "app"
+        f, xs = spine(a)
+        g, ys = spine(b)
+        return true if equal_terms?(f, g, ctx) && xs.size == ys.size &&
+                       xs.each_index.all? { |i| equal_terms?(xs[i], ys[i], ctx) }
+      end
+      return true if record_eta?(b, a, ctx) || record_eta?(a, b, ctx)
       return true if unit_like?(a, b, ctx)
-      return true if record_eta?(a, b, ctx) || record_eta?(b, a, ctx)
       case [a, b]
       in [["sort", u], ["sort", v]]
         Levels.equal?(u, v)
@@ -94,8 +114,6 @@ module MiniLean
         us.size == vs.size && us.zip(vs).all? { |u, v| Levels.equal?(u, v) }
       in [["proj", n, i, x], ["proj", ^n, ^i, y]]
         equal_terms?(x, y, ctx)
-      in [["app", f, x], ["app", g, y]]
-        equal_terms?(f, g, ctx) && equal_terms?(x, y, ctx)
       in [[tag, d, x], [^tag, e, y]] if %w[lam pi].include?(tag)
         compare_binders(a, b, ctx)
       in [["lam", d, x], _]
@@ -237,11 +255,26 @@ module MiniLean
     def record_eta?(a, b, ctx)
       head, args = spine(a)
       return false unless head.first == "const"
-      @records.any? do |name, (count, ctor, size)|
-        next false unless head[1] == ctor && args.size == count + size
-        next false unless equal_terms?(known_type(a, ctx), known_type(b, ctx), ctx)
-        size.times.all? { |i| equal_terms?(args[count + i], proj(name, i, b), ctx) }
+      level_params(head[1]) unless @schemes.key?(head[1]) || @types.key?(head)
+      name = @family_details.dig(head[1], :inductive)
+      count, ctor, size = @records[name]
+      return false unless ctor == head[1] && args.size <= count + size
+      type = known_type(a, ctx)
+      return false unless equal_terms?(known_type(b, ctx), type, ctx)
+
+      # 部分適用なら両辺に同じ仮引数を補う。既存の引数は新しい束縛の外を指す。
+      missing = count + size - args.size
+      if missing.positive?
+        missing.times do
+          return false unless type.first == "pi"
+          ctx = [type[1], *ctx]
+          type = type[2]
+        end
+        fresh = missing.times.map { |i| var(missing - i - 1) }
+        args = args.map { |arg| shift(arg, missing) } + fresh
+        b = app(shift(b, missing), *fresh)
       end
+      size.times.all? { |i| equal_terms?(proj(name, i, b), args[count + i], ctx) }
     end
 
     # ι：自然数の再帰子に、初期値と一段分の関数を渡す。

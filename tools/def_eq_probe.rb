@@ -1,0 +1,62 @@
+# frozen_string_literal: true
+
+require "open3"
+require_relative "../lib/prelude"
+
+module DefEqProbe
+  extend MiniLean::Terms
+  module_function
+
+  def row(k, label, a, b)
+    result = begin
+      k.kernel_is_def_eq?(a, b)
+    rescue MiniLean::Error
+      "error"
+    end
+    "DEFEQ #{label} #{result} #{k.kernel_is_def_eq_guarded?(a, b)}"
+  end
+
+  def simple_cases(k, label)
+    x = const("Absent")
+    zero = nat(0)
+    identity = lam(sort(:u), lam(var(0), var(0)))
+    pairs = { same: [x, x], unknown: [x, zero], reverse: [zero, x], natural: [zero, nat(1)],
+              strings: [["str", "a"], ["str", "b"]], mixed: [["str", "a"], zero],
+              level: [const("eagerReduce", :u), identity], constructor: [zero, const("Nat.zero")] }
+    pairs.map { |name, (a, b)| row(k, "#{label}.#{name}", a, b) }
+  end
+
+  def eta_cases(k)
+    k.inductive({ "Unit" => [sort(1), { "Unit.unit" => const("Unit") }] })
+    families = [
+      ["Token", "token", pi(sort(1), sort(1)), pi(sort(1), app(const("Token"), var(0))), 1],
+      ["Wrapped", "wrap", sort(1), pi(const("Unit"), const("Wrapped")), 0],
+      ["Counted", "count", sort(1), pi(const("Nat"), const("Counted")), 0],
+      ["Dep", "dep", sort(2), pi(sort(1), pi(var(0), const("Dep"))), 0]
+    ]
+    rows = []
+    families.each do |name, fn, type, signature, params|
+      ctor = "#{name}.mk"
+      k.inductive({ name => [type, { ctor => signature }] }, parameters: params)
+      k.declare(fn, signature)
+      rows << row(k, ctor, const(ctor), const(fn))
+      rows << row(k, "#{ctor}.reverse", const(fn), const(ctor))
+    end
+    %w[Unit Nat].each do |ty|
+      rows << row(k, "Dep.#{ty}", app(const("Dep.mk"), const(ty)), app(const("dep"), const(ty)))
+    end
+    rows
+  end
+
+  def compare
+    out, status = Open3.capture2e("lean", File.join(__dir__, "DefEq.lean"))
+    abort out unless status.success?
+    official = out.lines.grep(/^DEFEQ /).map(&:strip)
+    k = MiniLean::Prelude.new
+    ruby = simple_cases(MiniLean::Checker.new, "bare") + simple_cases(k, "full") + eta_cases(k)
+    abort "Lean only: #{official - ruby}, Ruby only: #{ruby - official}" unless official == ruby
+    puts official
+  end
+end
+
+DefEqProbe.compare if $PROGRAM_NAME == __FILE__

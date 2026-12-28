@@ -4,6 +4,7 @@ require "minitest/autorun"
 require_relative "../lib/prelude"
 require_relative "../tools/diagnostic_probe"
 require_relative "../tools/info_probe"
+require_relative "../tools/def_eq_probe"
 
 class DiagnosticTest < Minitest::Test
   include MiniLean::Terms
@@ -11,6 +12,26 @@ class DiagnosticTest < Minitest::Test
   def setup
     @k = MiniLean::Prelude.new
     @n = const("Nat")
+  end
+
+  def test_guarded_equality_keeps_kernel_errors_separate_from_ruby_errors
+    missing = const("Absent")
+    assert @k.kernel_is_def_eq?(missing, missing)
+    error = assert_raises(MiniLean::Error) { @k.kernel_is_def_eq?(missing, nat(0)) }
+    assert_equal :unknownConstant, error.kind
+    refute @k.kernel_is_def_eq_guarded?(missing, nat(0))
+    assert @k.kernel_is_def_eq_guarded?(const("Nat.zero"), nat(0))
+    @k.with_limits(cancelled: -> { raise ArgumentError, "bad callback" }) do
+      assert_raises(ArgumentError) { @k.kernel_is_def_eq_guarded?(nat(0), nat(1)) }
+    end
+  end
+
+  def test_constructor_eta_with_missing_arguments
+    rows = DefEqProbe.eta_cases(@k)
+    assert_includes rows, "DEFEQ Token.mk true true"
+    assert_includes rows, "DEFEQ Wrapped.mk.reverse true true"
+    assert_includes rows, "DEFEQ Counted.mk false false"
+    assert_includes rows, "DEFEQ Dep.Unit false false"
   end
 
   def test_standalone_universes_do_not_escape_into_declarations
