@@ -1474,3 +1474,38 @@ flowchart TD
 ほかから参照されなくなった一時的な配列を検査中にも回収できる。
 同じ式を後で組み立て直しても、後者から同じ番号が得られる。
 子の番号と項に書かれた整数を取り違えないよう、整数には literal という印を付ける。
+
+## 52. 型検査で展開した定義を数える
+
+型の別名を二段重ねた場合、検査器はどこまで本体を読むのだろう。
+次の例では Outer という型を期待している場所に、型が Nat の数値を渡す。
+
+```ruby
+require_relative "lib/prelude"
+k = MiniLean::Prelude.new
+k.definition("Alias", k.sort(1), k.const("Nat"))
+k.definition("Outer", k.sort(1), k.const("Alias"))
+k.enable_diagnostics
+k.definition("example", k.const("Outer"), k.nat(0))
+p k.unfold_counts # {"Outer"=>1, "Alias"=>1}
+```
+
+```mermaid
+flowchart TD
+  A["0 の型 Nat と Outer を比較"] --> B["Outer を展開して Alias を得る"]
+  B --> C["Alias を展開して Nat を得る"]
+  C --> D{"宣言全体の検査が成功したか"}
+  D -->|はい| E["両方の回数を環境に反映"]
+  D -->|いいえ| F["今回の回数を破棄"]
+```
+
+[UnfoldDiagnostics](../lib/diagnostics.rb) は宣言を追加する間だけ記録する。
+直接 whnf を呼んでも回数は増えない。再帰子や商型の計算規則が適用された
+ときも、その名前を記録する。単に定数の型を調べるだけでは増えない。
+
+* `enable_diagnostics(false)` はこれまでの回数を残して記録を止める。
+* `reset_diagnostics` は記録の有効・無効を保ち、回数だけを消す。
+
+[公式版との比較](../tools/Diagnostics.lean) では元の環境と分岐後の環境を
+合わせて6通り調べる。展開の順番やキャッシュの使い方が違えば、同じ宣言を
+受理しても回数に差が出ることがある。

@@ -104,3 +104,24 @@ private def diagnose (label : String) (decl : Declaration) : CoreM Unit := do
   for env in [base, left, right] do
     let value := (env.find? `BranchValue).bind (·.value?)
     IO.println s!"BRANCH {value.map toString |>.getD "none"} {(add env 3).isOk}"
+
+def CountAlias := Nat
+def CountOuter := CountAlias
+
+#eval show CoreM Unit from do
+  let base := (← getEnv).toKernelEnv
+  let add := fun (env : Kernel.Environment) name type ↦
+    let d := Declaration.defnDecl {
+      name, levelParams := [], type, value := mkRawNatLit 0, hints := .regular 1, safety := .safe }
+    env.addDeclCore 1000000 1000 d none
+  let aliasTy := mkConst ``CountOuter
+  let .ok off := add (base.enableDiag false).resetDiag `First aliasTy | throwError "off"
+  let .ok one := add (off.enableDiag true) `Second aliasTy | throwError "one"
+  let .ok two := add one `Third aliasTy | throwError "two"
+  let motive := mkLambda `x .default (mkConst ``Bool) (mkSort .one)
+  let choice := mkApp4 (mkConst ``Bool.rec [Level.succ .one]) motive
+    (mkConst ``Bool) (mkConst ``Nat) (mkConst ``Bool.true)
+  let .ok recEnv := add two `Fourth choice | throwError "rec"
+  for env in [off, one, two, recEnv, recEnv.enableDiag false, recEnv.resetDiag] do
+    let count := fun n ↦ ((env.getDiagnostics.unfoldCounter.find? n).getD 0)
+    IO.println s!"COUNT {env.isDiagnosticsEnabled} {count ``CountOuter} {count ``CountAlias} {count ``Bool.rec}"

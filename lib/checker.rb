@@ -18,6 +18,7 @@ require_relative "reduction"
 module MiniLean
   class Checker
     prepend Resources
+    prepend UnfoldDiagnostics
     include Terms
     include Context
     include Diagnostics

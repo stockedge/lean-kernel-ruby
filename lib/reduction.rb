@@ -150,6 +150,7 @@ module MiniLean
                  else
                    primitive(name, args, ctx)
                  end
+        record_unfold(name) if result && (@recursors.key?(name) || %w[Quot.lift Quot.ind].include?(name))
         result ? whnf(result, ctx) : term
       end
     end
@@ -212,6 +213,7 @@ module MiniLean
 
     # ι：自然数の再帰子に、初期値と一段分の関数を渡す。
     def recurse_nat(fn, zero, step, n, ctx)
+      record_unfold("Nat.rec") if n.first == "nat" || (n.first == "app" && n[1] == const("Nat.succ"))
       case n
       in ["nat", 0] then whnf(zero, ctx)
       in ["app", ["const", "Nat.succ", []], prev]

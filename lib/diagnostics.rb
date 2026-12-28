@@ -20,6 +20,41 @@ module MiniLean
     end
   end
 
+  # 宣言の検査中だけ展開回数を集める。入れ子の登録は外側の集計に含める。
+  module UnfoldDiagnostics
+    def diagnostics_enabled? = !!@diagnostics_enabled
+    def enable_diagnostics(flag = true) = @diagnostics_enabled = flag
+    def unfold_counts = (@unfold_counts || {}).dup
+    def reset_diagnostics = @unfold_counts = {}.freeze
+
+    def declare(...) = collect_unfolds { super }
+    def polymorphic(...) = collect_unfolds { super }
+    def theorem(...) = collect_unfolds { super }
+    def mutual(...) = collect_unfolds { super }
+    def inductive(...) = collect_unfolds { super }
+    def install_quotient(...) = collect_unfolds { super }
+
+    private
+
+    def collect_unfolds
+      return yield unless diagnostics_enabled? && !@pending_counts
+
+      begin
+        @pending_counts = unfold_counts
+        result = yield
+        @unfold_counts = @pending_counts.freeze
+        result
+      ensure
+        @pending_counts = nil
+      end
+    end
+
+    def record_unfold(name)
+      return unless @pending_counts
+      @pending_counts[name] = @pending_counts.fetch(name, 0) + 1
+    end
+  end
+
   module Diagnostics
     private
 

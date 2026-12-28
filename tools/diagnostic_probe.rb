@@ -81,6 +81,33 @@ module DiagnosticProbe
     branches = out.lines.grep(/^BRANCH /).map(&:strip)
     abort "environment mismatch: #{branches}" unless branches == branch_cases
     puts branches
+    counts = out.lines.grep(/^COUNT /).map(&:strip)
+    actual = count_cases
+    abort "unfold counts: #{counts} vs #{actual}" unless counts == actual
+    puts counts
+  end
+
+  def count_cases
+    off = MiniLean::Prelude.new
+    off.definition("CountAlias", sort(1), const("Nat"))
+    off.definition("CountOuter", sort(1), const("CountAlias"))
+    outer = const("CountOuter")
+    off.definition("First", outer, nat(0))
+    one = off.extend_environment do |k|
+      k.enable_diagnostics
+      k.definition("Second", outer, nat(0))
+    end
+    two = one.extend_environment { |k| k.definition("Third", outer, nat(0)) }
+    motive = lam(const("Bool"), sort(1))
+    choice = app(const("Bool.rec", 2), motive, const("Bool"), const("Nat"), const("Bool.true"))
+    rec = two.extend_environment { |k| k.definition("Fourth", choice, nat(0)) }
+    paused = rec.extend_environment { |k| k.enable_diagnostics(false) }
+    reset = rec.extend_environment(&:reset_diagnostics)
+    [off, one, two, rec, paused, reset].map do |k|
+      counts = k.unfold_counts
+      values = %w[CountOuter CountAlias Bool.rec].map { |name| counts.fetch(name, 0) }
+      "COUNT #{k.diagnostics_enabled?} #{values.join(' ')}"
+    end
   end
 
   def branch_cases

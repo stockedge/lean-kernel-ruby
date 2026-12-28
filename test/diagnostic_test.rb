@@ -96,6 +96,21 @@ class DiagnosticTest < Minitest::Test
     assert_equal key, @k.whnf(key)
   end
 
+  def test_failed_declarations_and_queries_do_not_commit_counts
+    @k.definition("Alias", sort(1), @n)
+    @k.enable_diagnostics
+    @k.whnf(const("Alias"))
+    assert_raises(MiniLean::Error) { @k.definition("bad", const("Alias"), const("Bool.true")) }
+    assert_empty @k.unfold_counts
+    @k.definition("valid", const("Alias"), nat(3))
+    assert_equal({ "Alias" => 1 }, @k.unfold_counts)
+    @k.unfold_counts.clear
+    assert_equal 1, @k.unfold_counts.fetch("Alias")
+    @k.reset_diagnostics
+    assert @k.diagnostics_enabled?
+    assert_empty @k.unfold_counts
+  end
+
   def test_independent_environment_branches
     assert_equal ["BRANCH none true", "BRANCH 1 false", "BRANCH 2 false"], DiagnosticProbe.branch_cases
     branch = @k.extend_environment do |k|

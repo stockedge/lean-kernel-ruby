@@ -21,6 +21,7 @@ module MiniLean
       @params = []
       @safety = :safe
       @remaining_delta = @comparisons = @budget = nil
+      @pending_counts = nil
     end
 
     ConstantInfo = Struct.new(:name, :kind, :levels, :type, :value, :safety, :details, keyword_init: true)
@@ -254,9 +255,13 @@ module MiniLean
       if @schemes.key?(name)
         params, type, value = @schemes.fetch(name)
         raise Error, "universe arity: #{name}" unless params.size == levels.size
+        record_unfold(name) if body && value
         return Levels.replace(body ? value : type, params.zip(levels).to_h)
       end
-      return @values[key] if body
+      if body
+        record_unfold(name) if @values.key?(key)
+        return @values[key]
+      end
       return @types.fetch(key) if @types.key?(key)
       raise Error, "universe arity: #{name}" if @types.keys.any? { |k| k[1] == name }
       reject(:unknownConstant, "unknown: #{name}", name: name)
