@@ -587,3 +587,44 @@ cons の残りはすでに調べた List Lean.Syntax と同じ型なので、新
 証明を Sort 0 に差し替える。Sort 0 自体の型は Sort 1 であり、乗算の正値性を述べる
 命題とは一致しない。Nat.mul_pos を failed とし、それを必要とする宣言を blocked とする。
 後続の宣言を調べるときは、blocked の次に記録された名前をたどると最初の失敗が分かる。
+
+## 27. 複数のモジュールから一つの環境を作る
+
+[Module.lean](../tools/Module.lean) は指定したモジュールから import を逆向きにたどる。
+例えば Init.Core を選ぶと、次の六つが必要になる。矢印の先が先に読み込まれる。
+
+~~~mermaid
+flowchart LR
+  A["Init.Core"] --> B["Init.SizeOf"]
+  A --> C["Init.Tactics"]
+  B --> C
+  B --> D["Init.Notation"]
+  C --> D
+  D --> E["Init.Coe"]
+  E --> F["Init.Prelude"]
+~~~
+
+Init.Tactics には二つの経路で到達できる。Lean 側はモジュール名を集合に入れ、
+各モジュールを一度ずつ出力する。それでも別々のモジュールが同名の補助定理を生成する
+ことがある。Ruby 側の merge_modules は出力された型・本体・宣言種別などを比較し、
+全項目が等しい場合に一件にまとめる。同じモジュール内の重複と、内容が異なる同名宣言は拒否する。
+
+### 型の計算をどこまで再利用できるか
+
+List.beq.eq_def の証明では、同じ関数適用の型を何度も調べる。
+[ComparisonCache](../lib/comparison_cache.rb) の @types は、型を計算できたときだけ結果を記録する。
+次の二つの式はどちらも Ruby では app(var(0), nat(1)) と表せる。
+
+~~~mermaid
+flowchart TD
+  A["直近の変数を 1 に適用"] --> B{"どの文脈で調べる？"}
+  B --> C["f が Nat → Nat"]
+  B --> D["f が Nat → Bool"]
+  C --> E["f 1 の型は Nat"]
+  D --> F["f 1 の型は Bool"]
+~~~
+
+項だけをキーにすると、先に調べた Nat を二度目にも返してしまう。
+そこで Hash のキーを [term, context] にする。外側の check または equal_terms? が
+終わると記録を破棄するので、異なる宣言の検査に古い結果を持ち越さない。
+[テスト](../test/comparison_cache_test.rb) では推論が例外で終わった場合の再試行も確認する。

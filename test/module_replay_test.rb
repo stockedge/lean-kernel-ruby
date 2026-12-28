@@ -39,4 +39,13 @@ class ModuleReplayTest < Minitest::Test
     assert_equal ["assumed", :unsafe], results["U"]
     assert_match(/cannot use unsafe/, results["S"].last)
   end
+
+  def test_merge_only_identical_entries_from_distinct_modules
+    entry = row("A", "axiom", sort(1))
+    rows = [["First", entry], ["Second", entry.dup]]
+    assert_equal [entry], ModuleReplay.merge_modules(rows)
+    assert_raises(RuntimeError) { ModuleReplay.merge_modules(rows + [rows.first]) }
+    rows.last.last["type"] = sort(0)
+    assert_raises(RuntimeError) { ModuleReplay.merge_modules(rows) }
+  end
 end

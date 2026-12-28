@@ -107,7 +107,7 @@ Lean 4.37.1 を使い、リポジトリ直下で実行する。
 ruby tools/module_replay.rb --negative
 ~~~
 
-通常の検査だけなら --negative を省く。tmp/prelude.jsonl は Lean の出力、tmp/replay.json は
+通常の検査だけなら --negative を省く。tmp/Init.Prelude/modules.jsonl は Lean の出力、tmp/Init.Prelude/replay.json は
 正常入力に対する Ruby の検査記録である。いずれも再実行で上書きする。
 
 | 記録 | 件数 | 検査内容 |
@@ -120,3 +120,27 @@ ruby tools/module_replay.rb --negative
 unsafe と partial は区分を保って登録する。公理には sorryAx も含む。
 [処理の図解](advanced.md) の第26節も参照。Lean が出力した宣言を入力とするため、
 .olean の読み込み、メタデータの保存、不正な入力全般の拒否を保証する試験ではない。
+
+## import 先も含めて検査する
+
+~~~sh
+ruby tools/module_replay.rb Init.Core
+ruby tools/module_replay.rb Init.Data.Nat.Basic
+ruby tools/module_replay.rb Init.Data.List.Basic
+ruby tools/module_replay.rb Init.Data.List.Lemmas
+~~~
+
+各行は独立に空の環境から始める。依存先の宣言を含むため、行ごとの件数は足し合わせない。
+出力は tmp/モジュール名/ に保存する。modules.jsonl の各行はモジュール名と宣言のペアで、
+replay.json は重複をまとめた後の宣言名ごとの結果である。
+
+| モジュール | 型・本体 | 生成した型 | 商型 | 公理 | 合計 |
+|---|---:|---:|---:|---:|---:|
+| Init.Core | 4,040 | 437 | 4 | 12 | 4,493 |
+| Init.Data.Nat.Basic | 4,931 | 439 | 4 | 12 | 5,386 |
+| Init.Data.List.Basic | 5,706 | 477 | 4 | 12 | 6,199 |
+
+Init.Core で propext が加わる。上記の三つと Init.Prelude は件数と公理名の両方を照合する。
+Init.Data.List.Lemmas は調査中。85モジュールの13,644件から同一内容の重複11件をまとめ、
+13,633宣言を検査する。すべて通るまで終了コードは非ゼロになる。failed はその宣言の失敗、
+blocked は依存先を登録できなかった状態を表す。両者を分けて原因を調べる。

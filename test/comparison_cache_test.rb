@@ -55,4 +55,17 @@ class ComparisonCacheTest < Minitest::Test
     end
     refute cache.equivalent?(nat(2), nat(1), []) { false }
   end
+
+  def test_inference_depends_on_context_and_only_success_is_cached
+    cache = MiniLean::ComparisonCache.new
+    term = app(var(0), nat(1))
+    n = const("Nat")
+    b = const("Bool")
+    assert_raises(MiniLean::Error) do
+      cache.inferred_type(term, [pi(n, n)]) { raise MiniLean::Error }
+    end
+    assert_equal n, cache.inferred_type(term, [pi(n, n)]) { n }
+    assert_equal n, cache.inferred_type(term, [pi(n, n)]) { flunk }
+    assert_equal b, cache.inferred_type(term, [pi(n, b)]) { b }
+  end
 end

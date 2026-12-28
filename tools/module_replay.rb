@@ -6,8 +6,21 @@ require "fileutils"
 require_relative "../lib/checker"
 require_relative "signature"
 
-# Init.Prelude の宣言を空の環境から再構築する。依存先を飛ばして公理化しない。
+# 公式モジュールの宣言を空の環境から再構築する。依存先を飛ばして公理化しない。
 class ModuleReplay
+  # 別モジュールが同じ補助定理を生成する場合がある。内容が違えば統合しない。
+  def self.merge_modules(rows)
+    names = {}
+    rows.each do |source, entry|
+      name = entry.fetch("name")
+      sources, first = names[name] ||= [[], entry]
+      raise "duplicate in #{source}: #{name}" if sources.include?(source)
+      raise "conflicting declaration: #{name}" unless first == entry
+      sources << source
+    end
+    names.values.map(&:last)
+  end
+
   def initialize(entries)
     @entries = entries.to_h { |e| [e.fetch("name"), e] }
     raise "duplicate declaration" unless @entries.size == entries.size
@@ -143,27 +156,43 @@ end
 
 if $PROGRAM_NAME == __FILE__
   Dir.chdir(File.expand_path("..", __dir__))
-  FileUtils.mkdir_p("tmp")
+  targets = ARGV.reject { |arg| arg == "--negative" }
+  target = targets.first || "Init.Prelude"
+  abort "expected one Init module" unless targets.size <= 1 && target.match?(/\AInit(?:\.[A-Za-z0-9_]+)*\z/)
+  directory = "tmp/#{target}"
+  FileUtils.mkdir_p(directory)
   parts = %w[Export Module].map { |file| File.read("tools/#{file}.lean", encoding: "UTF-8") }
-  File.write("tmp/Module.lean", (["import Lean.CoreM"] + parts).join("\n"), encoding: "UTF-8")
-  out, status = Open3.capture2e("lean", "tmp/Module.lean")
+  script = "#{directory}/Module.lean"
+  File.write(script, (["import Lean.CoreM", "import #{target}"] + parts).join("\n"), encoding: "UTF-8")
+  path = "#{directory}/modules.jsonl"
+  out, status = Open3.capture2e({ "REPLAY_MODULE" => target }, "lean", script)
   abort out unless status.success?
-  entries = File.foreach("tmp/prelude.jsonl", encoding: "UTF-8").map do |line|
+  rows = File.foreach(path, encoding: "UTF-8").map do |line|
     JSON.parse(line, max_nesting: false)
   end
-  abort "incomplete export" unless out.lines.map(&:strip).include?("EXPORTED #{entries.size}") && entries.size == 2351
+  abort "incomplete export" unless out.lines.map(&:strip).include?("EXPORTED #{rows.size}") && rows.any?
+  entries = ModuleReplay.merge_modules(rows)
   results = ModuleReplay.new(entries).run
-  File.write("tmp/replay.json", JSON.pretty_generate(results.sort.to_h))
+  File.write("#{directory}/replay.json", JSON.pretty_generate(results.sort.to_h))
   counts = results.values.map(&:first).tally
   p counts
   # 証明が公理に置き換わっても件数だけでは気づけない。公理名も固定する。
   axioms = results.select { |_, result| result.first == "assumed" }.keys.sort
   expected = %w[Classical.choice Quot.lcInv Quot.sound isScalarObj lcAny lcCast
                 lcErased lcProof lcUnreachable lcVoid sorryAx]
+  expected << "propext" if rows.any? { |source, _| source == "Init.Core" }
   abort "unexpected axioms" unless axioms == expected.sort
-  abort "unexpected totals" unless counts == {
-    "checked" => 2051, "generated" => 285, "primitive" => 4, "assumed" => 11
+  totals = {
+    "Init.Prelude" => [2051, 285, 4, 11],
+    "Init.Core" => [4040, 437, 4, 12],
+    "Init.Data.Nat.Basic" => [4931, 439, 4, 12],
+    "Init.Data.List.Basic" => [5706, 477, 4, 12],
+    "Init.Data.List.Lemmas" => [12959, 658, 4, 12]
   }
+  abort "replay failed" if counts.key?("failed") || counts.key?("blocked")
+  if totals.key?(target)
+    abort "unexpected totals" unless counts.values_at("checked", "generated", "primitive", "assumed") == totals[target]
+  end
 
   if ARGV.include?("--negative")
     # メモリ上のコピーだけを書き換え、公式ファイルと正常時の記録は残す。

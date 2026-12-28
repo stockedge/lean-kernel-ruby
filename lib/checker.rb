@@ -78,6 +78,14 @@ module MiniLean
 
     # context[0] は直近の束縛。各型はその束縛を追加する直前の文脈で保存する。
     def infer(term, context = [])
+      return infer_core(term, context) unless @comparisons && term.is_a?(Array) && term.first == "app"
+
+      @comparisons.inferred_type(term, context) { infer_core(term, context) }
+    end
+
+    private
+
+    def infer_core(term, context)
       case term
       in ["fvar", _] then local_entry(term).first
       in ["mdata", _, body] then infer(body, context)
@@ -112,8 +120,6 @@ module MiniLean
         raise Error, "invalid term: #{term.inspect}"
       end
     end
-
-    private
 
     # f (g (... x)) の途中で待つ型を Ruby のコールスタックから配列に移す。
     def infer_application(fn, arg, context)

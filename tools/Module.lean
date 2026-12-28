@@ -41,10 +41,22 @@ private def exportEntry (c : ConstantInfo) : Json := Id.run do
 set_option maxHeartbeats 0 in
 #eval show CoreM Unit from do
   let env ← getEnv
-  let some idx := env.header.moduleNames.idxOf? `Init.Prelude | throwError "missing Init.Prelude"
-  let entries := env.header.moduleData[idx]!.constants
-  let file ← IO.FS.Handle.mk "tmp/prelude.jsonl" .write
-  for c in entries do
-    file.putStrLn (exportEntry c).compress
+  let target := ((← IO.getEnv "REPLAY_MODULE").getD "Init.Prelude").toName
+  let some last := env.header.moduleNames.idxOf? target | throwError "missing {target}"
+  -- モジュールは依存先が先に並ぶ。逆順にたどると必要な集合が一度で決まる。
+  let mut needed : NameSet := ({} : NameSet).insert target
+  for i in [:last+1] do
+    let idx := last - i
+    if needed.contains env.header.moduleNames[idx]! then
+      for dep in env.header.moduleData[idx]!.imports do
+        needed := needed.insert dep.module
+  let file ← IO.FS.Handle.mk s!"tmp/{target}/modules.jsonl" .write
+  let mut count := 0
+  for name in env.header.moduleNames, data in env.header.moduleData do
+    unless needed.contains name do continue
+    let entries := data.constants
+    for c in entries do
+      file.putStrLn (Json.arr #[toJson name.toString, exportEntry c]).compress
+    count := count + entries.size
   file.flush
-  IO.println s!"EXPORTED {entries.size}"
+  IO.println s!"EXPORTED {count}"
