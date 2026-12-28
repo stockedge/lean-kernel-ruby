@@ -36,7 +36,22 @@ module MiniLean
 
   # 宣言の検査中だけ展開回数を集める。入れ子の登録は外側の集計に含める。
   module UnfoldDiagnostics
-    Snapshot = Data.define(:enabled, :unfold_counter)
+    Snapshot = Data.define(:enabled, :unfold_counter) do
+      def record_unfold(name)
+        return self unless enabled
+        count = unfold_counter.fetch(name, 0) + 1
+        with(unfold_counter: unfold_counter.merge(name => count).freeze)
+      end
+    end
+
+    # 公式の enableDiag と resetDiag は元の環境を変えず、新しい環境を返す。
+    def enable_diag(flag = true)
+      extend_environment { |branch| branch.enable_diagnostics(flag) }
+    end
+
+    def reset_diag
+      extend_environment(&:reset_diagnostics)
+    end
 
     def get_diagnostics
       Snapshot.new(diagnostics_enabled?, unfold_counts.freeze)

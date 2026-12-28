@@ -197,6 +197,38 @@ def CountOuter := CountAlias
     let count := fun n ↦ ((env.getDiagnostics.unfoldCounter.find? n).getD 0)
     IO.println s!"COUNT {env.isDiagnosticsEnabled} {count ``CountOuter} {count ``CountAlias} {count ``Bool.rec}"
 
+-- 同じ型の別名を二度参照し、展開回数と再帰上限を同時に観察する。
+#eval show CoreM Unit from do
+  let n := mkConst ``Nat
+  let mut env := (← getEnv).toKernelEnv
+  let mut previous := mkForall `x .default n n
+  for i in [:2048] do
+    let name := Name.num `AliasChain i
+    let decl := Declaration.defnDecl {
+      name, levelParams := [], type := mkSort .one, value := previous,
+      hints := .regular 1, safety := .safe }
+    let .ok next := env.addDeclCore 0 1000 decl none | throwError "alias registration"
+    env := next
+    previous := mkConst name
+  let .ok ready := env.addDeclCore 0 1000 (.axiomDecl ⟨⟨`aliasFn, [], previous⟩, false⟩) none
+    | throwError "alias function"
+  let call := fun i => mkApp (mkConst `aliasFn) (mkRawNatLit i)
+  let use := Declaration.defnDecl {
+    name := `useAlias, levelParams := [], type := n,
+    value := mkApp2 (mkConst ``Nat.add) (call 0) (call 1), hints := .opaque, safety := .safe }
+  let .ok checked := ((ready.enableDiag true).resetDiag).addDeclCore 0 1 use none
+    | throwError "deep alias failed"
+  let count := fun i => (checked.getDiagnostics.unfoldCounter.find? (Name.num `AliasChain i)).getD 0
+  IO.println s!"ALIASES 2048 {count 0} {count 2047}"
+  let base := ready.resetDiag
+  let onDiag := (base.enableDiag true).getDiagnostics
+  let offDiag := (base.enableDiag false).getDiagnostics
+  let record := Kernel.Environment.Diagnostics.recordUnfold
+  let one := record onDiag `A
+  for d in [record offDiag `A, onDiag, one, record one `A, record one `B] do
+    let get := fun n => (d.unfoldCounter.find? n).getD 0
+    IO.println s!"SNAPSHOT {Kernel.Environment.Diagnostics.isEnabled d} {get `A} {get `B}"
+
 def EagerTwo (_ : Nat) := 2
 axiom EagerP : Nat → Prop
 axiom EagerGive (x : Nat) : EagerP (Nat.mul (EagerTwo x) 3)

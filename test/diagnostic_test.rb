@@ -33,6 +33,35 @@ class DiagnosticTest < Minitest::Test
     assert_raises(MiniLean::Error) { @k.kernel_check(["lam", @n, var(0), "x", "invalid"]) }
   end
 
+  def test_deep_aliases_share_the_reduced_function_type
+    assert_equal "ALIASES 2048 1 1", DiagnosticProbe.alias_chain(2048)
+    term = @n
+    100.times { |i| term = @k.definition("Deep#{i}", sort(1), term) }
+    assert_raises(MiniLean::HeartbeatExceeded) do
+      @k.with_limits(max_heartbeats: 20) { @k.whnf(term) }
+    end
+    assert_equal @n, @k.whnf(term)
+  end
+
+  def test_unchecked_alias_cycle_is_reported
+    a = @k.add_decl_without_checking(:definition, name: "A", type: sort(1), value: const("B"))
+    b = a.add_decl_without_checking(:definition, name: "B", type: sort(1), value: const("A"))
+    assert_raises(MiniLean::DepthExceeded) { b.whnf(const("A")) }
+  end
+
+  def test_diagnostic_branches_share_no_mutable_counts
+    off = @k.get_diagnostics
+    assert_same off, off.record_unfold("A")
+    one = @k.enable_diag.get_diagnostics.record_unfold("A")
+    branch = @k.set_diagnostics(one)
+    refute @k.diagnostics_enabled?
+    assert branch.diagnostics_enabled?
+    assert_empty branch.reset_diag.unfold_counts
+    assert_equal({ "A" => 1 }, branch.unfold_counts)
+    assert_equal({ "A" => 2 }, one.record_unfold("A").unfold_counter)
+    assert_raises(FrozenError) { one.unfold_counter.clear }
+  end
+
   def test_nondep_is_retained_by_substitution_but_not_by_infer_let
     term = bind(@n, var(0), var(0), name: "x", nondep: true)
     closed = substitute(term, nat(0))

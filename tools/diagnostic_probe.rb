@@ -212,6 +212,12 @@ module DiagnosticProbe
     actual = count_cases
     abort "unfold counts: #{counts} vs #{actual}" unless counts == actual
     puts counts
+    aliases = out.lines.grep(/^ALIASES /).map(&:strip)
+    abort "alias chain mismatch: #{aliases}" unless aliases == [alias_chain(2048)]
+    puts aliases
+    snapshots = out.lines.grep(/^SNAPSHOT /).map(&:strip)
+    abort "snapshot mismatch: #{snapshots}" unless snapshots == snapshot_cases
+    puts snapshots
     eager = out.lines.grep(/^EAGER /).map(&:strip)
     actual = eager_cases
     abort "eager reduction: #{eager} vs #{actual}" unless eager.size == 3 && eager == actual
@@ -292,6 +298,33 @@ module DiagnosticProbe
     end
   end
 
+  def snapshot_cases
+    base = MiniLean::Checker.new
+    off = base.get_diagnostics
+    on = base.enable_diag.get_diagnostics
+    one = on.record_unfold("A")
+    [off.record_unfold("A"), on, one, one.record_unfold("A"), one.record_unfold("B")].map do |d|
+      counts = d.unfold_counter
+      "SNAPSHOT #{d.enabled} #{counts.fetch('A', 0)} #{counts.fetch('B', 0)}"
+    end
+  end
+
+  def alias_chain(count)
+    checker = MiniLean::Prelude.new
+    n = const("Nat")
+    previous = pi(n, n)
+    count.times do |i|
+      previous = checker.definition("AliasChain.#{i}", sort(1), previous, hint: 1)
+    end
+    fn = checker.declare("aliasFn", previous)
+    value = app(const("Nat.add"), app(fn, nat(0)), app(fn, nat(1)))
+    checker.enable_diagnostics
+    result = checker.add_decl_core(:definition, name: "useAlias", type: n, value: value,
+                                   max_rec_depth: 1, hint: :opaque)
+    counts = result.unfold_counts
+    "ALIASES #{count} #{counts.fetch('AliasChain.0')} #{counts.fetch("AliasChain.#{count - 1}")}"
+  end
+
   def count_cases
     off = MiniLean::Prelude.new
     off.definition("CountAlias", sort(1), const("Nat"))
@@ -306,8 +339,8 @@ module DiagnosticProbe
     motive = lam(const("Bool"), sort(1))
     choice = app(const("Bool.rec", 2), motive, const("Bool"), const("Nat"), const("Bool.true"))
     rec = two.add_decl_core(:definition, name: "Fourth", type: choice, value: nat(0))
-    paused = rec.extend_environment { |k| k.enable_diagnostics(false) }
-    reset = rec.extend_environment(&:reset_diagnostics)
+    paused = rec.enable_diag(false)
+    reset = rec.reset_diag
     restored = reset.set_diagnostics(one.get_diagnostics)
     [off, one, two, rec, paused, reset, restored].map do |k|
       counts = k.unfold_counts

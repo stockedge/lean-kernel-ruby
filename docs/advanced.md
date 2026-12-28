@@ -2443,3 +2443,41 @@ end
 代入してもフラグは残るが、型推論が結果の型を包むために新しく作る
 let は通常の let になる。[公式比較](../tools/Diagnostics.lean) の
 `LOCAL` は局所文脈、`LETEXPR` は式に対する試験である。
+
+## 81. 同じ関数の型を二度調べると、別名を何回展開するか
+
+型 `A0` を `Nat → Nat` と定義し、その後は `A1 := A0` のように
+一つ前の型に別名を付ける。最後に `f : A2047` を宣言して
+`Nat.add (f 0) (f 1)` を検査すると、二つの適用で f の型が必要になる。
+
+```mermaid
+flowchart TD
+  A["f 0 を検査"] --> B["A2047 の弱頭正規形を検索"]
+  B -->|初回| C["別名をループでたどる"]
+  C --> D["A0 の本体 Nat → Nat を得る"]
+  D --> E["A2047 の簡約結果を保存"]
+  F["f 1 を検査"] --> G["A2047 の弱頭正規形を検索"]
+  E --> G
+  G -->|保存済み| H["Nat → Nat を再利用"]
+```
+
+[unfold_constants](../lib/reduction.rb) は別名を一つたどるたびに中断と
+計算量を確認する。次の別名に移るだけなら再帰の深さは増えない。
+得られた型を共有する範囲は同じ検査の中に限る。
+[公式試験](../tools/Diagnostics.lean) は再帰上限を1に設定し、先頭と
+末尾の展開回数を観測する。出力 `ALIASES 2048 1 1` の最後の二つの数は、
+A0 と A2047 がそれぞれ一度だけ展開されたことを示す。
+
+診断を有効にした環境から、集計だけを変えた環境も作れる。
+次の例では `record_unfold` で展開を一回記録し、元の集計と比べる。
+
+```ruby
+require_relative "lib/prelude"
+base = MiniLean::Prelude.new.enable_diag
+one = base.get_diagnostics.record_unfold("A0")
+branch = base.set_diagnostics(one)
+p base.unfold_counts               # {}
+p branch.unfold_counts             # {"A0"=>1}
+p branch.reset_diag.unfold_counts  # {}
+p branch.unfold_counts             # {"A0"=>1}
+```

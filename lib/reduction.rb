@@ -11,7 +11,7 @@ module MiniLean
 
     # 弱頭正規形。λ の内側には入らず、関数の形が見えたら止まる。
     def whnf(term, ctx = [])
-      return whnf_core(term, ctx) unless term.first == "app"
+      return whnf_core(term, ctx) unless term.first == "app" || (term.first == "const" && @comparisons)
 
       with_comparisons do |cache|
         cache.reduced_head(term, ctx, @budget) { whnf_core(term, ctx) }
@@ -27,8 +27,7 @@ module MiniLean
         value = @locals[term]&.at(1)
         value ? whnf(value, ctx) : term
       in ["const", _, _]
-        value = lookup(term, body: true)
-        value ? whnf(value, ctx) : term
+        unfold_constants(term, ctx)
       in ["proj", name, i, value]
         field = reduce_projection(name, i, value, ctx)
         field ? whnf(field, ctx) : term
@@ -39,6 +38,24 @@ module MiniLean
         reduce_call(whnf(fn, ctx), arg, ctx)
       else term
       end
+    end
+
+    # 別名を一段たどる操作では再帰の深さを増やさず、計算量と中断だけを確認する。
+    private def unfold_constants(term, ctx)
+      seen = nil
+      while term.first == "const"
+        body = lookup(term, body: true)
+        return term unless body
+        if body.first == "const"
+          # 検査を省略した入力では、別名が自分に戻ることもある。
+          seen ||= {}
+          raise DepthExceeded, "cyclic alias: #{term[1]}" if seen.key?(term[1])
+          seen[term[1]] = true
+        end
+        @budget&.tick
+        term = body
+      end
+      whnf(term, ctx)
     end
 
     # 単独の式では宇宙パラメータの宣言を要求しない。例外は呼び出し側で扱える。
