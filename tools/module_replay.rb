@@ -36,7 +36,7 @@ class ModuleReplay
 
   attr_reader :checker
 
-  def initialize(entries, steps: DEFAULT_STEPS, module_names: [], origins: {},
+  def initialize(entries, steps: DEFAULT_STEPS, module_names: [], origins: {}, extra_origins: {},
                  nat_max_bytes: MiniLean::NatSize.configured_bytes)
     raise ArgumentError, "expected a positive step limit" unless steps.is_a?(Integer) && steps.positive?
     @steps = steps
@@ -44,6 +44,7 @@ class ModuleReplay
     raise "duplicate declaration" unless @entries.size == entries.size
     @origins = origins
     @checker = MiniLean::Checker.new(lean_nat: true, module_names: module_names, nat_max_bytes: nat_max_bytes)
+    extra_origins.each { |name, index| @checker.record_extra_origin(name, index) }
     @results = {}
     @active = {}
   end
@@ -235,12 +236,18 @@ if $PROGRAM_NAME == __FILE__
   end
   out.lines.grep(/^EXTRA /).each do |line|
     source, name = JSON.parse(line.delete_prefix("EXTRA "))
-    origins[name] = [origins.fetch(name), indices.fetch(source)].min
+    origins[name] = [origins.fetch(name), indices.fetch(source)].min if origins.key?(name)
   end
-  options = { steps: steps, module_names: module_names, origins: origins }
+  extras = out.lines.grep(/^CODEGEN /).map { |line| JSON.parse(line.delete_prefix("CODEGEN ")) }
+  extra_origins = {}
+  extras.each do |source, name, _, _|
+    extra_origins[name] ||= indices.fetch(source)
+  end
+  options = { steps: steps, module_names: module_names, origins: origins, extra_origins: extra_origins }
   entries.each do |entry|
     name = entry.fetch("name")
-    abort "module mismatch: #{name} #{origins[name]} vs #{entry['origin']}" unless origins[name] == entry.fetch("origin")
+    next if extra_origins.key?(name) # 二つの表にある名前の優先順位は登録後に照合する。
+    abort "module mismatch: #{name}" unless origins.fetch(name) == entry.fetch("origin")
   end
   if roots.any?
     unknown = roots - entries.map { |entry| entry.fetch("name") }
@@ -298,6 +305,19 @@ if $PROGRAM_NAME == __FILE__
     abort "missing module for #{name}" unless replay.checker.module_index_for(name) == entry.fetch("origin")
   end
   puts "ORIGINS #{entries.size} declarations in #{origins.values.uniq.size} modules"
+  extras.each do |_, name, expected_index, declared|
+    abort "wrong auxiliary origin: #{name}" unless replay.checker.module_index_for(name) == expected_index
+    next if declared
+    begin
+      replay.checker.constant_info(name)
+      abort "unexpected declaration: #{name}"
+    rescue MiniLean::Error => e
+      raise unless e.kind == :unknownConstant
+    end
+  end
+  puts "CODEGEN #{extra_origins.size} auxiliary names"
+  expected_extras = { "Init.Prelude" => 411, "Init.Core" => 4347 }[target]
+  abort "incomplete auxiliary names" if expected_extras && extra_origins.size != expected_extras
   if totals.key?(target)
     abort "unexpected totals" unless counts.values_at("checked", "generated", "primitive", "assumed") == totals[target]
   end

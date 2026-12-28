@@ -11,6 +11,31 @@ class ModuleReplayTest < Minitest::Test
       "body" => body, "deps" => deps, "hint" => 0 }
   end
 
+  def test_auxiliary_origins_do_not_create_declarations
+    k = MiniLean::Checker.new(module_names: %w[Base Extra])
+    k.record_extra_origin("f._boxed", 1)
+    assert_equal "Extra", k.module_name_for("f._boxed")
+    error = assert_raises(MiniLean::Error) { k.kernel_check(const("f._boxed")) }
+    assert_equal :unknownConstant, error.kind
+    assert_raises(MiniLean::Error) { k.record_extra_origin("bad", 2) }
+    child = k.extend_environment { |c| c.record_extra_origin("f._boxed", 0) }
+    assert_equal "Base", child.module_name_for("f._boxed")
+    assert_equal "Extra", k.module_name_for("f._boxed")
+  end
+
+  def test_module_lookup_prefers_the_table_selected_by_the_final_component
+    k = MiniLean::Checker.new(module_names: %w[Declarations Generated])
+    generated = %w[f._boxed f._redArg f._closed_1 f._lam_0 f._elambda2 f._cstage4]
+    ordinary = %w[f f._boxed.more f._boxed2 f._lam f._closed]
+    (generated + ordinary).each do |name|
+      k.declare(name, sort(1))
+      k.record_module_origin(name, 0)
+      k.record_extra_origin(name, 1)
+      assert_equal sort(1), k.infer(const(name))
+      assert_equal(generated.include?(name) ? 1 : 0, k.module_index_for(name))
+    end
+  end
+
   def test_origins_only_for_successful_imports
     entries = [row("A", "axiom", sort(1)), row("B", "definition", sort(1), sort(1))]
     replay = ModuleReplay.new(entries, module_names: %w[Base Extra], origins: { "A" => 0, "B" => 1 })

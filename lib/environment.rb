@@ -6,9 +6,7 @@ module MiniLean
 
     # 検査を通過した宣言だけに読み込み元を結び付ける。
     def record_module_origin(name, index)
-      unless index.is_a?(Integer) && index.between?(0, @module_names.length - 1)
-        raise Error, "invalid module index"
-      end
+      validate_module_index(index)
       unless @schemes.key?(name) || @types.each_key.any? { |key| key[1] == name }
         reject(:unknownConstant, "unknown: #{name}", name: name)
       end
@@ -16,7 +14,20 @@ module MiniLean
       @origins[name] = index
     end
 
-    def module_index_for(name) = @origins[name]
+    # コード生成用の補助名は出所だけを記録し、型検査で参照できる定数にはしない。
+    def record_extra_origin(name, index)
+      validate_module_index(index)
+      previous = @extra_origins[name]
+      @extra_origins[name] = index if !previous || index < previous
+    end
+
+    def module_index_for(name)
+      if codegen_name?(name)
+        @extra_origins[name] || @origins[name]
+      else
+        @origins[name] || @extra_origins[name]
+      end
+    end
 
     def module_name_for(name)
       index = module_index_for(name)
@@ -33,7 +44,7 @@ module MiniLean
     # 登録済みの項は共有する。新しい宣言を書き込む表は枝ごとに独立させる。
     private def initialize_copy(source)
       super
-      %i[@types @values @schemes @restrictions @priorities @hidden_values @origins
+      %i[@types @values @schemes @restrictions @priorities @hidden_values @origins @extra_origins
          @declaration_kinds @family_details @recursors @records @projections @containers].each do |table|
         instance_variable_set(table, source.instance_variable_get(table).dup)
       end
@@ -215,6 +226,19 @@ module MiniLean
     end
 
     private
+
+    def validate_module_index(index)
+      return if index.is_a?(Integer) && index.between?(0, @module_names.length - 1)
+
+      raise Error, "invalid module index"
+    end
+
+    # Lean の looksLikeCodegenName は末尾の名前成分だけを見る。
+    def codegen_name?(name)
+      last = name.rpartition(".").last
+      last == "_boxed" || last == "_redArg" ||
+        last.start_with?("_closed_", "_lam_", "_elambda", "_cstage")
+    end
 
     def remember_hidden(name, kind, value)
       @declaration_kinds[name] = kind

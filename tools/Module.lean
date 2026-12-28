@@ -67,7 +67,14 @@ set_option maxHeartbeats 0 in
   for name in env.header.moduleNames, data in env.header.moduleData do
     if needed.contains name then
       for c in data.constants do wanted := wanted.insert c.name
+      for n in data.extraConstNames do wanted := wanted.insert n
   for name in env.header.moduleNames, data in env.header.moduleData do
+    for n in data.extraConstNames do
+      if wanted.contains n then
+        let origin := (env.toKernelEnv.getModuleIdxFor? n).map ModuleIdx.toNat
+        let row := Json.arr #[toJson name.toString, toJson n.toString, toJson origin,
+          toJson (env.toKernelEnv.find? n).isSome]
+        IO.println ("CODEGEN " ++ row.compress)
     unless needed.contains name do
       for c in data.constants do
         if wanted.contains c.name then

@@ -1515,7 +1515,7 @@ flowchart TD
 Lean の環境は読み込んだモジュール名を順番に並べ、各宣言の出所を
 その配列の添字で表す。Ruby では `module_index_for` で番号を、
 `module_name_for` で名前を取得できる。番号 0 は最初のモジュールを表す。
-現在の環境で新しく定義した名前や、未登録の名前には nil が返る。
+どの読み込み元にもない名前には nil が返る。コード生成用の補助名については第64節で扱う。
 
 たとえば A と B が同名の定理を含み、今回検査したいライブラリが B だけに
 依存しているとする。検査用の Lean 環境が A も先に読み込んでいると、
@@ -1869,3 +1869,33 @@ flowchart TD
 型付けされている保証にはならない。単独の式の型を調べるには前節の
 `kernel_check` を使う。[実行用の Ruby コード](../tools/def_eq_probe.rb) は
 `ruby tools/def_eq_probe.rb` で両方の API を公式版と比較する。
+
+## 64. モジュールが分かっても、型を持つ定数とは限らない
+
+`Init.Core` に含まれる `Quotient.mk._boxed` はコード生成のための補助名だ。
+公式の環境に所属モジュールを尋ねると Init.Core と分かる。一方、
+カーネルの定数表にこの名前の宣言はない。そこで Ruby でも、モジュール番号を
+調べるための補助名の表と、型検査に使う宣言の表を分ける。
+
+```mermaid
+flowchart TD
+  N["名前を受け取る"] --> M["module_index_for"]
+  N --> T["kernel_check で定数の型を調べる"]
+  M --> Q{"末尾が _boxed などの形式か"}
+  Q -->|はい| E["補助名の出所を優先"]
+  Q -->|いいえ| D["通常の宣言の出所を優先"]
+  E --> F["見つからなければもう一方を検索"]
+  D --> F
+  T --> C["宣言の表だけを検索"]
+  C -->|補助名しかない| U["unknownConstant"]
+```
+
+[環境の実装](../lib/environment.rb) では最後の名前成分が `_boxed` または
+`_redArg` に一致する場合と、`_closed_`、`_lam_`、`_elambda`、`_cstage`
+で始まる場合に補助名の表を先に見る。`f._boxed.more` の末尾は `more`
+なので通常の宣言の表が先になる。
+
+`ruby tools/module_replay.rb Init.Core` で [公式モジュール](../tools/Module.lean) から
+補助名も読み出し、Ruby で求めた番号を公式の getModuleIdxFor? と照合する。
+Lean 4.37.1 で CODEGEN 行に出る 4,347 件は依存先を含む補助名の数であり、
+検査する 4,493 宣言の件数には加えない。
