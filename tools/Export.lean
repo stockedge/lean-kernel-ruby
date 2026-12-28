@@ -4,7 +4,7 @@ private def node (tag : String) (xs : List Json) : Json :=
   Json.arr ((toJson tag :: xs).toArray)
 
 private partial def encodeLevel (l : Level) : Json :=
-  if !l.hasParam && !l.hasMVar then toJson l.toNat
+  if l.isExplicit then toJson l.toNat
   else match l with
     | .param n => node "param" [toJson n.toString]
     | .succ a => node "succ" [encodeLevel a]

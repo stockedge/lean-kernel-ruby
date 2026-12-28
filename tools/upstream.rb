@@ -182,3 +182,6 @@ NatSizeProbe.compare
 
 require_relative "quotient_probe"
 QuotientProbe.compare
+
+require_relative "level_probe"
+LevelProbe.compare

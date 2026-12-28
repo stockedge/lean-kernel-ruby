@@ -1,0 +1,49 @@
+# frozen_string_literal: true
+
+require "open3"
+require "json"
+require "fileutils"
+require_relative "../lib/checker"
+require_relative "signature"
+
+module LevelProbe
+  module_function
+
+  extend MiniLean::Terms
+
+  def accepts_field?(a, b)
+    params = %i[level0 level1 level2]
+    family = pi(sort(a), sort(b))
+    result = app(const("Box", *params), var(1))
+    intro = pi(sort(a), pi(var(0), result))
+    MiniLean::Checker.new.inductive({ "Box" => [family, { "Box.mk" => intro }] },
+                                    parameters: 1, levels: params)
+    true
+  rescue MiniLean::Error
+    false
+  end
+
+  def compare
+    FileUtils.mkdir_p("tmp")
+    parts = %w[Export Levels].map { |file| File.read("tools/#{file}.lean", encoding: "UTF-8") }
+    File.write("tmp/RunLevels.lean", (["import Lean.CoreM"] + parts).join("\n"))
+    out, status = Open3.capture2e("lean", "tmp/RunLevels.lean")
+    abort out.lines.first(6).join unless status.success?
+    rows = out.lines.grep(/^LEVEL /).map do |line|
+      _, data, bits = line.split
+      level = Signature.new("probe", ["sort", JSON.parse(data)], %w[u v w]).type.last
+      [level, bits]
+    end
+    abort "incomplete level matrix" unless rows.size == 178 && rows.all? { |_, bits| bits.size == 356 }
+    rows.each do |a, bits|
+      rows.each_with_index do |(b, _), i|
+        actual = [MiniLean::Levels.equal?(a, b), accepts_field?(a, b)]
+        expected = bits[2 * i, 2].chars.map { |bit| bit == "1" }
+        abort "#{a.inspect} vs #{b.inspect}: #{actual} expected #{expected}" unless actual == expected
+      end
+    end
+    puts "LEVEL #{rows.size**2} ordered pairs"
+  end
+end
+
+LevelProbe.compare if $PROGRAM_NAME == __FILE__

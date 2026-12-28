@@ -66,7 +66,7 @@ class RegistrationTest < Minitest::Test
     family = sort([:succ, [:max, :succ, [:imax, :max, :imax]]])
     k.inductive({ "T" => [family, {}] }, levels: levels)
     assert_equal [:u_2, *levels], k.level_params("T.rec")
-    assert_equal sort([:succ, [:max, 1, [:imax, 2, 3]]]), k.infer(const("T", 0, 0, 0, 1, 2, 3))
+    assert_equal sort(4), k.infer(const("T", 0, 0, 0, 1, 2, 3))
     k.level_params("T").clear
     assert_equal levels, k.level_params("T")
   end

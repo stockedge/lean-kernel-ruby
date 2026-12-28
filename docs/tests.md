@@ -196,3 +196,14 @@ ruby tools/module_replay.rb Init.Data.Array.Lemmas --steps=2000000 --only=_priva
 --steps は宣言ごとの Ruby 側の計算量上限で、既定値は 150,000。
 公式カーネルのハートビートと単位は一致しない。上限を上げた試験は、
 証明そのものの検査に通るかと、既定の計算量で終了するかを分けて調べるために使う。
+
+## 宇宙レベルの比較
+
+ruby tools/level_probe.rb は [Levels.lean](../tools/Levels.lean) の178項目を順序付きで
+組み合わせ、31,684組について次の二つを照合する。重複する式を含むため、異なる正規形の個数とは異なる。
+
+- Sort a と Sort b の等価性を Kernel.isDefEq で確認する。
+- Box (A : Sort a) : Sort b と、A の値を一つ受け取るコンストラクタを空の環境に登録する。
+  Lean の Kernel.Environment.addDeclCore と Ruby の inductive の受理・拒否を比較する。
+
+二つ目には、フィールドの宇宙の上限に加えて、Box の宇宙引数を具体化した後の型検査も含まれる。

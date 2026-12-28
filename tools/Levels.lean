@@ -1,0 +1,34 @@
+-- 抽象的な宇宙レベルのまま比較する。具体的な自然数には代入しない。
+-- フィールドの宇宙が許されるかは、実際の帰納型宣言で調べる。
+private def acceptsField (env : Kernel.Environment) (a b : Level) : Bool := Id.run do
+  let bind := fun d t => mkForall `x .default d t
+  let params := [`u, `v, `w]
+  let family := bind (mkSort a) (mkSort b)
+  let result := mkApp (mkConst `Box (params.map Level.param)) (mkBVar 1)
+  let intro := bind (mkSort a) (bind (mkBVar 0) result)
+  let decl := Declaration.inductDecl params 1 [⟨`Box, family, [⟨`Box.mk, intro⟩]⟩] false
+  return (env.addDeclCore 1000000 1000 decl none).isOk
+
+set_option maxHeartbeats 0 in
+#eval show CoreM Unit from do
+  let u := Level.param `u
+  let v := Level.param `v
+  let w := Level.param `w
+  let atoms := [Level.zero, .succ .zero, .succ (.succ .zero), u, v, w, .succ u, .imax u v, .max u v]
+  let mut levels := atoms.toArray
+  for a in atoms do
+    for b in atoms do
+      levels := levels.push (.max a b) |>.push (.imax a b)
+  for x in [Level.imax u (.max v w), .max (.imax u v) (.imax u w),
+            .imax u (.imax v w), .imax (.max u v) w, .succ (.max u v),
+            .max (.succ u) (.succ v), .succ (.imax u v)] do
+    levels := levels.push x
+  let env ← getEnv
+  let bare := (← mkEmptyEnvironment).toKernelEnv
+  for a in levels do
+    let mut row := ""
+    for b in levels do
+      let eq ← ofExceptKernelException (Kernel.isDefEq env {} (mkSort a) (mkSort b))
+      row := row.push (if eq then '1' else '0')
+      row := row.push (if acceptsField bare a b then '1' else '0')
+    IO.println s!"LEVEL {(encodeLevel a).compress} {row}"

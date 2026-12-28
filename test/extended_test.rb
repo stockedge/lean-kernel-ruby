@@ -22,7 +22,7 @@ class ExtendedTest < Minitest::Test
   def test_polymorphism
     levels = MiniLean::Levels
     assert levels.equal?([:imax, :u, 0], 0)
-    assert levels.equal?([:imax, :u, :v], [:imax, [:max, :u, :v], :v])
+    refute levels.equal?([:imax, :u, :v], [:imax, [:max, :u, :v], :v])
     refute levels.equal?([:max, :u, :v], [:imax, :u, :v])
     assert levels.leq?(:u, [:succ, :u])
     @k.polymorphic("id", [:u], forall(sort(:u)) { |a| pi(a, a) },
