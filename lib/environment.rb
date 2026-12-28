@@ -52,7 +52,7 @@ module MiniLean
       @locals = {}
       @params = []
       @safety = :safe
-      @remaining_delta = @comparisons = @budget = nil
+      @remaining_delta = @query_delta = @comparisons = @budget = nil
       @pending_counts = nil
     end
 
@@ -334,17 +334,23 @@ module MiniLean
       raise Error, "undeclared universe" if @params && !(names - @params).empty?
     end
 
-    def lookup(key, body: false)
+    def lookup(key, body: false, infer_only: false)
       _, name, levels = key
       restriction = @restrictions[name]
-      if restriction && @safety != :unsafe && @safety != restriction
+      # infer_constant は宣言の検査時に安全性を調べる。比較中の型照会と
+      # 単独の簡約は宣言を登録しないので、この検査を行わない。
+      inspecting = infer_only || (body && @query_delta)
+      if restriction && !inspecting && @safety != :unsafe && @safety != restriction
         raise Error, "#{@safety} cannot use #{restriction} declaration #{name}"
       end
-      if restriction && body
+      if restriction && body && @query_delta
+        raise Error, "recursive unfolding limit reached" if @query_delta.zero?
+        @query_delta -= 1
+      elsif restriction && body
         raise Error, "recursive unfolding limit reached" if @remaining_delta.zero?
         @remaining_delta -= 1
       end
-      levels.each { |level| validate_level(level) } unless body
+      levels.each { |level| validate_level(level) } unless body || infer_only
       if @schemes.key?(name)
         params, type, value = @schemes.fetch(name)
         return nil if body && params.size != levels.size

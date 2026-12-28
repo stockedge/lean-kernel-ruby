@@ -24,6 +24,10 @@ private def probe (label : String) (s : DefinitionSafety) : CoreM Unit := do
   IO.println s!"SAFETY {label} duplicate {(add env [ty,ty]).isOk}"
   if let .ok e := someEnv then
     let ref := mkConst `ProbeTy
+    IO.println s!"SAFETY {label} check {(Kernel.check e {} ref).isOk}"
+    IO.println s!"SAFETY {label} whnf {(Kernel.whnf e {} ref).toOption == some nat}"
+    IO.println s!"SAFETY {label} equal {Kernel.isDefEqGuarded e {} ref nat}"
+    IO.println s!"SAFETY {label} reverse {Kernel.isDefEqGuarded e {} nat ref}"
     let ax := Declaration.axiomDecl { name := `A, levelParams := [], type := ref, isUnsafe := true }
     let op := fun t v ↦ Declaration.opaqueDecl {
       name := `O, levelParams := [], type := t, value := v, isUnsafe := true }

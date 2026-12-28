@@ -2718,3 +2718,34 @@ flowchart TD
 `test_replay_shares_frozen_leaves_without_sharing_variable_types` は
 同じ `var(0)` を本体に持つ二つの関数を一つのキャッシュで検査する。
 変数の配列が同一でも、結果はそれぞれ `Nat → Nat` と `Type → Type` になる。
+
+## 88. 型検査では拒否される定義を、簡約器が展開できる理由
+
+型の別名 `ProbeTy := Nat` を `partial` または `unsafe` の定義として
+登録してみよう。どちらも安全な宣言の型や本体に直接書くと拒否される。
+では、登録済みの別名が何に展開されるかを調べるとどうなるか。
+
+```mermaid
+flowchart TD
+  A["ProbeTy"] --> B{"どの操作を呼ぶか"}
+  B --> C["kernel_check"]
+  B --> D["kernel_whnf"]
+  B --> E["kernel_is_def_eq? で Nat と比較"]
+  C --> F["安全な式で参照できるか調べる"]
+  F --> G["partial と unsafe は拒否"]
+  D --> H["本体を展開して Nat を返す"]
+  E --> I["比較に必要な型を読み、本体を展開"]
+  I --> J["true"]
+```
+
+[公式版の実験](../tools/Safety.lean) と [Ruby 版](../tools/safety_probe.rb) は
+それぞれ、型検査、弱頭簡約、等価性の判定の順で同じ定数を調べる。
+比較の左右を入れ替えても結果は変わらない。
+
+Ruby 版の [lookup](../lib/environment.rb) は、比較中に型だけを読む場合を
+`infer_only` で区別する。[reduction_query](../lib/reduction.rb) は
+再帰定義の展開回数を別に管理し、成功しても例外が起きても元に戻す。
+展開上限の 10,000 回は Ruby 版独自の制限である。
+比較の結果が true でも、その式を安全な宣言として登録できるとは限らない。
+[回帰テスト](../test/safety_test.rb) では簡約の後で実際に登録を試し、
+拒否された名前が環境に残っていないことまで確認する。

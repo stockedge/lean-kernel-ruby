@@ -60,11 +60,11 @@ module MiniLean
 
     # 単独の式では宇宙パラメータの宣言を要求しない。例外は呼び出し側で扱える。
     def kernel_whnf(term, ctx = [])
-      kernel_query(ctx) { whnf(term, ctx) }
+      reduction_query(ctx) { whnf(term, ctx) }
     end
 
     def kernel_is_def_eq?(left, right, ctx = [])
-      kernel_query(ctx) { equal_terms?(left, right, ctx) }
+      reduction_query(ctx) { equal_terms?(left, right, ctx) }
     end
 
     def kernel_is_def_eq_guarded?(left, right, ctx = [])
@@ -82,6 +82,15 @@ module MiniLean
     end
 
     private
+
+    # 宣言を追加する権限は変えず、再帰定義の展開回数だけを管理する。
+    def reduction_query(ctx, &query)
+      previous = @query_delta
+      @query_delta = 10_000
+      kernel_query(ctx, &query)
+    ensure
+      @query_delta = previous
+    end
 
     # 外側の検査だけがキャッシュを作る。例外で抜けても次の検査には残さない。
     def with_comparisons
@@ -255,6 +264,8 @@ module MiniLean
 
     def known_type_core(term, ctx)
       case term
+      in ["const", String, Array]
+        lookup(term, infer_only: true)
       in ["proj", name, index, value]
         projection_type(name, index, value, ctx, infer_only: true)
       in ["app", _, _]

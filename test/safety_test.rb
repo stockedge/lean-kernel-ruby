@@ -36,12 +36,33 @@ class SafetyTest < Minitest::Test
     assert_equal [:singleClosed], SafetyProbe.cases(:safe).select { |_, ok| ok }.keys
     %i[partial unsafe].each do |mode|
       result = SafetyProbe.cases(mode)
+      refute result.fetch(:check)
+      %i[whnf equal reverse].each { |key| assert result.fetch(key) }
       %i[single forward self conversion unsafe].each { |key| assert result.fetch(key) }
       %i[header duplicate safe].each { |key| refute result.fetch(key) }
       assert_equal mode == :partial, result.fetch(:partial)
       %i[singleClosed unsafeAxiom opaqueClosed].each { |key| assert result.fetch(key) }
       %i[opaqueType opaqueBody].each { |key| refute result.fetch(key) }
       %i[singleSelf singleRef].each { |key| assert_equal mode == :unsafe, result.fetch(key) }
+    end
+  end
+
+  def test_reduction_cannot_authorize_a_safe_declaration
+    %i[partial unsafe].each do |mode|
+      k = MiniLean::Prelude.new
+      n = const("Nat")
+      fn = const("restricted")
+      k.mutual({ "restricted" => [pi(n, n), lam(n, var(0))] }, safety: mode)
+      call = app(fn, nat(3))
+      assert_equal nat(3), k.kernel_whnf(call)
+      assert k.kernel_is_def_eq?(call, nat(3))
+      assert_raises(MiniLean::Error) { k.kernel_check(call) }
+      assert_raises(MiniLean::Error) { k.add_decl_core(:definition, name: "safe", type: n, value: call) }
+      assert_nil k.find_constant("safe")
+      k.mutual({ "loop" => [n, const("loop")] }, safety: mode)
+      assert_raises(MiniLean::DepthExceeded) { k.kernel_whnf(const("loop")) }
+      assert_raises(MiniLean::Error) { k.kernel_check(fn) }
+      assert_equal nat(3), k.kernel_whnf(call)
     end
   end
 

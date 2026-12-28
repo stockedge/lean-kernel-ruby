@@ -32,6 +32,10 @@ module SafetyProbe
 
     k.mutual([ty], safety: safety)
     ref = const("ProbeTy")
+    results[:check] = accepted? { k.kernel_check(ref) }
+    results[:whnf] = k.kernel_whnf(ref) == const("Nat")
+    results[:equal] = k.kernel_is_def_eq_guarded?(ref, const("Nat"))
+    results[:reverse] = k.kernel_is_def_eq_guarded?(const("Nat"), ref)
     results[:unsafeAxiom] = accepted? { k.unsafe_axiom("A", [], ref) }
     results[:opaqueType] = accepted? { k.unsafe_opaque("O1", [], ref, nat(0)) }
     results[:opaqueBody] = accepted? { k.unsafe_opaque("O2", [], sort(1), ref) }
