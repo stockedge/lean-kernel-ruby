@@ -91,6 +91,7 @@ parts = ["import Lean.CoreM", sources["inductive1"].split("universe u v").first,
          sources["eta"].lines.grep(/^def aux/),
          File.read("tools/Cases.lean", encoding: "UTF-8"),
          File.read("tools/Export.lean", encoding: "UTF-8"),
+         File.read("tools/LetCases.lean", encoding: "UTF-8"),
          File.read("tools/CompareNat.lean", encoding: "UTF-8"), commands]
 File.write("tmp/Run.lean", parts.join("\n"), encoding: "UTF-8")
 out, status = Open3.capture2e("lean", "tmp/Run.lean")
@@ -99,6 +100,20 @@ rows = out.lines.grep(/^EXPORT /).map { |line| JSON.parse(line.delete_prefix("EX
 abort "unexpected declarations" unless rows.map(&:first) == names + %w[ex ex] + exports + ['ex'] + signatures
 
 checker = MiniLean::Prelude.new
+lets = out.lines.grep(/^LET /)
+abort "missing let cases" unless lets.size == 13
+lets.each do |line|
+  label, term, expected = JSON.parse(line.delete_prefix("LET "))
+  begin
+    actual = checker.infer(term)
+  rescue MiniLean::Error
+    raise if expected
+    actual = nil
+  end
+  abort "#{label}: Lean #{expected.inspect}, Ruby #{actual.inspect}" unless actual == expected
+  puts "let #{label} #{actual ? 'accepted' : 'rejected'}"
+end
+
 comparisons = out.lines.grep(/^COMPARE /)
 abort "missing Nat comparisons" unless comparisons.size == 8
 comparisons.each do |line|

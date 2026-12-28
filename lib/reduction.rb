@@ -13,6 +13,8 @@ module MiniLean
     def whnf(term, ctx = [])
       case term
       in ["mdata", _, body] then whnf(body, ctx)
+      in ["var", i] if ctx[i].is_a?(Context::LocalDefinition)
+        whnf(shift(ctx[i].value, i + 1), ctx)
       in ["fvar", _]
         value = local_entry(term).last
         value ? whnf(value, ctx) : term

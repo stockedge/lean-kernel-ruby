@@ -87,20 +87,19 @@ module MiniLean
       in ["const", String, Array]
         lookup(term)
       in ["var", Integer => i] if i >= 0 && i < context.size
-        shift(context[i], i + 1)
+        entry = context[i]
+        shift(entry.is_a?(LocalDefinition) ? entry.type : entry, i + 1)
       in ["pi", domain, body]
         u = universe(domain, context)
         v = universe(body, [domain, *context])
         sort(Levels.imax(u, v)) # imax u v
       in ["lam", domain, body]
         universe(domain, context)
-        pi(domain, infer(body, [domain, *context]))
+        pi(domain, cheap_beta(infer(body, [domain, *context])))
       in ["app", fn, arg]
         infer_application(fn, arg, context)
-      in ["let", type, value, body]
-        universe(type, context)
-        check(value, type, context)
-        infer(substitute(body, value), context)
+      in ["let", _, _, _]
+        infer_let(term, context)
       else
         raise Error, "invalid term: #{term.inspect}"
       end

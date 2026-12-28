@@ -1,0 +1,28 @@
+private def letCase (label : String) (term : Expr) : CoreM Unit := do
+  let result := Lean.Kernel.check (← getEnv) {} term
+  let expected := match result with
+    | .ok type => encodeTerm type
+    | .error _ => Json.null
+  IO.println ("LET " ++ (Json.arr #[toJson label, encodeTerm term, expected]).compress)
+
+#eval show CoreM Unit from do
+  let n := mkConst ``Nat
+  let u := mkSort .one
+  let z := mkRawNatLit 0
+  let x := mkBVar 0
+  let ident := mkLambda `y .default x x
+  letCase "simple" (mkLet `x n z x)
+  letCase "dependent" (mkLet `A u n ident)
+  letCase "unused" (mkLet `x n z n)
+  letCase "unused-bad" (mkLet `x n n z)
+  letCase "loose" (mkLet `x n z (mkBVar 1))
+  letCase "loose-value" (mkLet `x n x z)
+  letCase "alias" (mkLet `A u n (mkLet `B u x ident))
+  letCase "local" (mkLambda `T .default u (mkLet `A u x ident))
+  letCase "apply" (mkLet `A u n (mkApp ident z))
+  letCase "type-error" (mkLet `x z z z)
+  let constant := mkLambda `_ .default n n
+  letCase "erase-beta" (mkLet `x n z (mkLet `y (mkApp constant x) z x))
+  let typeId := mkLambda `A .default u x
+  letCase "keep-beta" (mkLet `A u n (mkLet `y (mkApp typeId x) z x))
+  letCase "outer-index" (mkLambda `A .default u (mkLet `x n z (mkLambda `y .default (mkBVar 1) x)))
