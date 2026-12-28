@@ -5,19 +5,37 @@ private def exportEntry (c : ConstantInfo) : Json := Id.run do
   let mut params := 0
   let mut kind := "other"
   let mut hint := toJson 0
+  let mut details := Json.mkObj []
   match c with
   | .inductInfo i =>
     kind := "inductive"
     group := i.all
     ctors := i.ctors
     params := i.numParams
+    details := Json.mkObj [
+      ("params", toJson i.numParams), ("indices", toJson i.numIndices),
+      ("nested", toJson i.numNested), ("recursive", toJson i.isRec),
+      ("reflexive", toJson i.isReflexive), ("constructors", toJson (i.ctors.map Name.toString))]
   | .ctorInfo i =>
     kind := "constructor"
     group := [i.induct]
+    details := Json.mkObj [
+      ("inductive", toJson i.induct.toString), ("index", toJson i.cidx),
+      ("params", toJson i.numParams), ("fields", toJson i.numFields)]
   | .recInfo i =>
     kind := "recursor"
     group := i.all
-  | .quotInfo _ => kind := "quotient"
+    details := Json.mkObj [
+      ("params", toJson i.numParams), ("indices", toJson i.numIndices),
+      ("motives", toJson i.numMotives), ("minors", toJson i.numMinors), ("k", toJson i.k)]
+  | .quotInfo q =>
+    kind := "quotient"
+    let tag := match q.kind with
+      | .type => "type"
+      | .ctor => "ctor"
+      | .lift => "lift"
+      | .ind => "ind"
+    details := Json.mkObj [("quot_kind", toJson tag)]
   | .axiomInfo _ => kind := "axiom"
   | .thmInfo t =>
     kind := "theorem"
@@ -46,7 +64,7 @@ private def exportEntry (c : ConstantInfo) : Json := Id.run do
   return Json.mkObj [
     ("name", toJson c.name.toString), ("kind", toJson kind), ("hint", hint),
     ("levels", toJson (c.levelParams.map Name.toString)), ("type", typeRef), ("nodes", .arr nodes.nodes),
-    ("rules", .arr rules),
+    ("rules", .arr rules), ("details", details),
     ("body", toJson bodyRef), ("params", toJson params),
     ("group", toJson (group.map Name.toString)), ("ctors", toJson (ctors.map Name.toString)),
     ("deps", toJson (deps.map Name.toString)), ("unsafe", toJson c.isUnsafe),

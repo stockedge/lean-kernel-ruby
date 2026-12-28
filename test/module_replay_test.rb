@@ -51,6 +51,34 @@ class ModuleReplayTest < Minitest::Test
     assert_nil k.module_name_for("B")
   end
 
+  def test_metadata_comparison_rejects_incorrect_generated_declaration_info
+    replay = ModuleReplay.new([])
+    tree = const("Tree")
+    replay.checker.inductive({ "Tree" => [sort(1), { "Tree.leaf" => tree, "Tree.node" => pi(tree, tree) }] })
+    base = { "levels" => [], "unsafe" => false, "partial" => false, "group" => ["Tree"] }
+    family = base.merge("name" => "Tree", "kind" => "inductive", "details" => {
+      "params" => 0, "indices" => 0, "nested" => 0, "recursive" => true,
+      "reflexive" => false, "constructors" => %w[Tree.leaf Tree.node]
+    })
+    node = base.merge("name" => "Tree.node", "kind" => "constructor", "details" => {
+      "params" => 0, "inductive" => "Tree", "fields" => 1, "index" => 1
+    })
+    rec = base.merge("name" => "Tree.rec", "kind" => "recursor", "levels" => ["u"], "details" => {
+      "params" => 0, "indices" => 0, "motives" => 1, "minors" => 2, "k" => false
+    })
+    [family, node, rec].each do |entry|
+      replay.verify_metadata(entry)
+      entry.fetch("details").each_key do |field|
+        changed = entry.merge("details" => entry.fetch("details").merge(field => nil))
+        error = assert_raises(RuntimeError) { replay.verify_metadata(changed) }
+        assert_includes error.message, entry.fetch("name")
+      end
+    end
+    assert_raises(RuntimeError) { replay.verify_metadata(rec.merge("levels" => [])) }
+    assert_raises(RuntimeError) { replay.verify_metadata(node.merge("unsafe" => true)) }
+    assert_raises(RuntimeError) { replay.verify_metadata(family.merge("group" => ["Other"])) }
+  end
+
   def test_dependency_order_and_invalid_body
     base = row("Z", "axiom", sort(1))
     good = row("A", "definition", sort(1), const("Z"), ["Z"])

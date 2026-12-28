@@ -36,6 +36,23 @@ class ModuleReplay
 
   attr_reader :checker
 
+  # 計算規則の右辺は Signature が比較する。ここでは宣言全体の付加情報を照合する。
+  def verify_metadata(entry)
+    name = entry.fetch("name")
+    info = checker.constant_info(name)
+    safety = entry.fetch("unsafe") ? :unsafe : (entry.fetch("partial") ? :partial : :safe)
+    raise "wrong safety: #{name}" unless info.safety == safety
+    raise "wrong declaration kind: #{name}" unless info.kind.to_s == entry.fetch("kind")
+    raise "wrong level count: #{name}" unless info.levels.size == entry.fetch("levels").size
+
+    expected = entry.fetch("details").dup
+    expected["all"] = entry.fetch("group") if %i[definition theorem opaque inductive recursor].include?(info.kind)
+    expected["hint"] = entry.fetch("hint") if info.kind == :definition
+    actual = info.details.except(:rules).transform_keys(&:to_s)
+    actual.transform_values! { |value| value.is_a?(Symbol) ? value.to_s : value }
+    raise "metadata mismatch: #{name} Lean #{expected.inspect} Ruby #{actual.inspect}" unless expected == actual
+  end
+
   def initialize(entries, steps: DEFAULT_STEPS, module_names: [], origins: {}, extra_origins: {},
                  nat_max_bytes: MiniLean::NatSize.configured_bytes)
     raise ArgumentError, "expected a positive step limit" unless steps.is_a?(Integer) && steps.positive?
@@ -49,13 +66,14 @@ class ModuleReplay
     @active = {}
   end
 
-  def run(roots: @entries.keys)
+  def run(roots: @entries.keys, compare_metadata: false)
     roots.each { |name| @entries.fetch(name) }
     @progress = block_given? ? proc { |*args| yield(*args) } : nil
     roots.sort.each { |name| visit(name) }
     @results.each do |name, (status, _)|
-      next unless @origins.key?(name) && %w[checked assumed generated primitive].include?(status)
-      @checker.record_module_origin(name, @origins.fetch(name))
+      next unless %w[checked assumed generated primitive].include?(status)
+      verify_metadata(@entries.fetch(name)) if compare_metadata
+      @checker.record_module_origin(name, @origins.fetch(name)) if @origins.key?(name)
     end
     @results
   end
@@ -253,7 +271,7 @@ if $PROGRAM_NAME == __FILE__
   if roots.any?
     unknown = roots - entries.map { |entry| entry.fetch("name") }
     abort "unknown declarations: #{unknown.join(', ')}" if unknown.any?
-    results = ModuleReplay.new(entries, **options).run(roots: roots)
+    results = ModuleReplay.new(entries, **options).run(roots: roots, compare_metadata: true)
     File.write("#{directory}/selected.json", JSON.pretty_generate(results.sort.to_h))
     puts "PARTIAL #{roots.size} selected declarations and dependencies"
     p results.values.map(&:first).tally
@@ -264,7 +282,7 @@ if $PROGRAM_NAME == __FILE__
   if variants
     roots = entries.select { |e| e.key?("alternatives") }.map { |e| e.fetch("name") }
     abort "no alternative proofs" if roots.empty?
-    results = ModuleReplay.new(entries, **options).run(roots: roots)
+    results = ModuleReplay.new(entries, **options).run(roots: roots, compare_metadata: true)
     File.write("#{directory}/variants.json", JSON.pretty_generate(results.sort.to_h))
     puts "PARTIAL #{roots.size} theorems and dependencies"
     p results.values.map(&:first).tally
@@ -275,7 +293,7 @@ if $PROGRAM_NAME == __FILE__
   replay = ModuleReplay.new(entries, **options)
   results = File.open("#{directory}/progress.jsonl", "w") do |log|
     log.sync = true
-    replay.run do |done, total, name, result|
+    replay.run(compare_metadata: true) do |done, total, name, result|
       log.puts JSON.generate([name, *result])
       warn "#{target} #{done}/#{total}" if (done % 100).zero?
       warn "failed #{name} #{result.last[0, 80]}" if result.first == "failed"
@@ -304,13 +322,6 @@ if $PROGRAM_NAME == __FILE__
   entries.each do |entry|
     name = entry.fetch("name")
     abort "missing module for #{name}" unless replay.checker.module_index_for(name) == entry.fetch("origin")
-    next unless %w[definition theorem opaque].include?(entry["kind"])
-    info = replay.checker.constant_info(name)
-    abort "wrong declaration kind: #{name}" unless info.kind.to_s == entry.fetch("kind")
-    abort "wrong group: #{name}" unless info.details.fetch(:all) == entry.fetch("group")
-    if info.kind == :definition
-      abort "wrong hint: #{name}" unless info.details.fetch(:hint).to_s == entry.fetch("hint").to_s
-    end
   end
   puts "ORIGINS #{entries.size} declarations in #{origins.values.uniq.size} modules"
   extras.each do |_, name, expected_index, declared|
