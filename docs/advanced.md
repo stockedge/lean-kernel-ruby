@@ -1235,3 +1235,46 @@ flowchart TD
 [比較スクリプト](../tools/info_probe.rb) は公式の ConstantInfo.value? を
 通常の設定と true の両方で呼び出した結果と照合する。公理には最初から本体が
 ないので、どちらの設定でも nil となる。
+
+## 45. 帰納型の宣言から再帰子を読む
+
+リストを調べると、型・コンストラクタ・再帰子が別々に登録されている。
+それぞれの宣言に固有の情報を `details` で取得できる。
+
+```ruby
+require_relative "lib/prelude"
+k = MiniLean::Prelude.new
+k.constant_info("List").details[:constructors] # ["List.nil", "List.cons"]
+k.constant_info("List.cons").details[:fields]  # 2
+k.constant_info("List.rec").details[:minors]   # 2
+```
+
+二つの 2 は意味が違う。fields は cons に渡す先頭要素と残りのリストを数える。
+minors は再帰子に渡す nil 用と cons 用の分岐を数える。
+
+```mermaid
+flowchart TD
+  L["List α"] --> N["nil のフィールドは 0 個"]
+  L --> C["cons のフィールドは 2 個"]
+  N --> B["空リスト用の分岐"]
+  C --> S["先頭・残り・残りの再帰結果を使う分岐"]
+  B --> R["List.rec の分岐は合計 2 個"]
+  S --> R
+```
+
+相互宣言では `all` に型名が宣言順で並ぶ。各型に対して再帰の結果の型を
+指定する引数が必要になる。その個数が `motives` である。たとえば
+[LeftBox と RightBox](../tools/ConstantInfo.lean) にはそれぞれ一つの
+コンストラクタがある。どちらの再帰子も motives と minors がともに 2 になる。
+
+### 相互宣言と再帰の関係
+
+LeftBox は自然数を一つ持ち、RightBox は空である。互いを参照しないため
+両方の `recursive` は false になる。LeftBox の値を分解して作り直すと
+元の値と定義的に等しく、RightBox の任意の二つの値も定義的に等しい。
+一方、グループ内の一つでも再帰的なら、この二つの規則は使えない。
+
+[実装](../lib/inductive.rb) の recursion_flags はフィールドの型を調べる。
+List の末尾のように同じ型を直接持つ場合と、Fan のように
+`Nat → Fan` で子を返す場合はともに recursive が true になる。
+後者では関数の型に再帰が現れるので、さらに reflexive が true になる。

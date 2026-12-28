@@ -5,6 +5,19 @@ opaque SampleO : Nat := 1
 theorem SampleT : (0 : Nat) = 0 := rfl
 def SampleD : Nat := 2
 
+inductive Fan where
+  | mk (children : Nat → Fan)
+
+mutual
+  inductive LeftBox where
+    | mk (x : Nat)
+  inductive RightBox where
+    | mk
+end
+
+example (x : LeftBox) : LeftBox.mk (match x with | .mk n => n) = x := rfl
+example (x y : RightBox) : x = y := rfl
+
 private def kind : ConstantInfo → String
   | .axiomInfo _ => "axiom"
   | .defnInfo _ => "definition"
@@ -19,3 +32,12 @@ private def kind : ConstantInfo → String
   for name in [``SampleO, ``SampleT, ``SampleD, ``Nat, ``Nat.succ, ``Nat.rec, ``Quot, ``Quot.sound] do
     let c ← getConstInfo name
     IO.println s!"INFO {name} {kind c} {c.levelParams.length} {c.value?.isSome} {(c.value? true).isSome}"
+  for name in [``Nat, ``List, ``Eq, ``Fan, ``LeftBox, ``RightBox] do
+    let .inductInfo i ← getConstInfo name | throwError "expected inductive"
+    IO.println s!"META {name} {i.numParams} {i.numIndices} {i.numNested} {i.isRec} {i.isReflexive} {i.all} {i.ctors}"
+    for ctor in i.ctors do
+      let .ctorInfo c ← getConstInfo ctor | throwError "expected constructor"
+      IO.println s!"META {ctor} {c.induct} {c.cidx} {c.numParams} {c.numFields}"
+    let recName := name ++ `rec
+    let .recInfo r ← getConstInfo recName | throwError "expected recursor"
+    IO.println s!"META {recName} {r.numParams} {r.numIndices} {r.numMotives} {r.numMinors} {r.k} {r.all}"

@@ -20,20 +20,21 @@ module MiniLean
         @remaining_delta = 10_000
       end
       saved = [@schemes, @recursors, @records, @containers, @projections].map(&:dup)
-      recursor_names = with_levels(levels) do
+      details = with_levels(levels) do
         parents, params = prepare_families(families, parameters, levels)
         nested = nested_families(families, parents, params, container)
         group = parents + nested
         check_constructors(families, parents, group, params, levels)
         nested.each { |family| specialize_container(group, family, params, levels) }
-        install_recursors(group, params, levels)
+        recursive, reflexive = recursion_flags(group)
+        install_recursors(group, params, levels, recursive)
         if parameters.positive?
           siblings = parents.map(&:name)
           parents.each do |family|
             @containers[family.name] = Container.new(parameters, family.cases.map(&:name), siblings)
           end
         end
-        group.map { |family| recursor_name(family) }
+        family_details(group, parents, parameters, recursive, reflexive)
       end
       # 補助再帰子を含め、このブロックで生成した宣言だけを隔離する。
       if unsafe
@@ -45,7 +46,8 @@ module MiniLean
         @declaration_kinds[name] = :inductive
         constructors.each_key { |ctor| @declaration_kinds[ctor] = :constructor }
       end
-      recursor_names.each { |name| @declaration_kinds[name] = :recursor }
+      details.each_key { |name| @declaration_kinds[name] = :recursor if @recursors.key?(name) }
+      @family_details.merge!(details)
       committed = true
     ensure
       @safety, @remaining_delta = previous
@@ -53,6 +55,41 @@ module MiniLean
     end
 
     private
+
+    # 相互宣言では一つでも再帰的なフィールドがあれば、全員が再帰的になる。
+    def recursion_flags(group)
+      recursive = reflexive = false
+      group.each do |family|
+        family.cases.each do |branch|
+          branch.fields.each do |_, domain|
+            next unless occurs?(domain, group)
+            recursive = true
+            reflexive = true if domain.first == "pi"
+          end
+        end
+      end
+      [recursive, reflexive]
+    end
+
+    def family_details(group, parents, parameters, recursive, reflexive)
+      details = {}
+      names = parents.map(&:name)
+      minors = group.sum { |family| family.cases.size }
+      group.each do |family|
+        common = { params: parameters, indices: family.indices.size, all: names }
+        rec = recursor_name(family)
+        details[rec] = common.merge(motives: group.size, minors: minors, k: @recursors.fetch(rec).last)
+        next if family.specialization
+
+        details[family.name] = common.merge(constructors: family.cases.map(&:name),
+          nested: group.size - parents.size, recursive: recursive, reflexive: reflexive)
+        family.cases.each_with_index do |branch, index|
+          details[branch.name] = { inductive: family.name, index: index,
+                                  params: parameters, fields: branch.fields.size }
+        end
+      end
+      details
+    end
 
     # ここでは型名だけが環境にある。先に書いたコンストラクタも、
     # 同じブロックの全分岐が検査に通るまでは参照できない。

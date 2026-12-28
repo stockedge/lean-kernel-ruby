@@ -16,7 +16,7 @@ module MiniLean
       candidate
     end
 
-    def install_recursors(group, params, levels)
+    def install_recursors(group, params, levels, recursive)
       # 相互帰納型が Prop になり得るときは、各型が空または単一分岐でも
       # データへの除去を許さない。全メンバーの結果宇宙は検査済みで等しい。
       restricted = if group.one?
@@ -56,7 +56,7 @@ module MiniLean
 
         shape = [params.size, branch.name, branch.fields.size]
         @projections[family.name] = [*shape, family.indices.size]
-        @records[family.name] = shape if group.one? && family.indices.empty? && branch.calls.empty?
+        @records[family.name] = shape if family.indices.empty? && !recursive
       end
     end
 

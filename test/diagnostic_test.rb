@@ -3,6 +3,7 @@
 require "minitest/autorun"
 require_relative "../lib/prelude"
 require_relative "../tools/diagnostic_probe"
+require_relative "../tools/info_probe"
 
 class DiagnosticTest < Minitest::Test
   include MiniLean::Terms
@@ -24,6 +25,33 @@ class DiagnosticTest < Minitest::Test
     assert_equal [sort(1), @n], error.context
     assert_equal [@n, nat(2)], error.locals.fetch(local)
     assert_raises(MiniLean::Error) { @k.infer(local) }
+  end
+
+  def test_mutual_nonrecursive_eta_and_unit
+    InfoProbe.install_families(@k)
+    @k.assuming(const("LeftBox")) do |x|
+      rebuilt = app(const("LeftBox.mk"), proj("LeftBox", 0, x))
+      assert @k.equal_terms?(rebuilt, x)
+    end
+    @k.assuming(const("RightBox")) do |x|
+      @k.assuming(const("RightBox")) { |y| assert @k.equal_terms?(x, y) }
+    end
+    rec = @k.constant_info("LeftBox.rec").details
+    assert_equal [2, 2], rec.fetch_values(:motives, :minors)
+    rec[:all].clear
+    assert_equal %w[LeftBox RightBox], @k.constant_info("LeftBox.rec").details.fetch(:all)
+    assert @k.constant_info("Fan").details.fetch(:reflexive)
+  end
+
+  def test_recursive_member_disables_unit_rule_for_the_group
+    tree = const("Tree")
+    tag = const("Tag")
+    @k.inductive({ "Tree" => [sort(1), { "Tree.mk" => pi(tree, tree) }],
+                   "Tag" => [sort(1), { "Tag.mk" => tag }] })
+    assert @k.constant_info("Tag").details.fetch(:recursive)
+    @k.assuming(tag) do |x|
+      @k.assuming(tag) { |y| refute @k.equal_terms?(x, y) }
+    end
   end
 
   def test_reading_a_proof_preserves_opacity_and_isolates_edits

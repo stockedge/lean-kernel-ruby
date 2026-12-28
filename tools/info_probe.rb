@@ -23,6 +23,38 @@ module InfoProbe
     official = output.lines.grep(/^INFO /).map(&:strip)
     abort "Lean: #{official - rows}, Ruby: #{rows - official}" unless rows == official
     puts rows
+    metadata = family_rows(k)
+    expected = output.lines.grep(/^META /).map(&:strip)
+    abort "Lean: #{expected - metadata}, Ruby: #{metadata - expected}" unless expected == metadata
+    puts metadata
+  end
+
+  def install_families(k)
+    fan = const("Fan")
+    n = const("Nat")
+    k.inductive({ "Fan" => [sort(1), { "Fan.mk" => pi(pi(n, fan), fan) }] })
+    k.inductive({
+      "LeftBox" => [sort(1), { "LeftBox.mk" => pi(n, const("LeftBox")) }],
+      "RightBox" => [sort(1), { "RightBox.mk" => const("RightBox") }]
+    })
+  end
+
+  def family_rows(k)
+    install_families(k)
+    %w[Nat List Eq Fan LeftBox RightBox].flat_map do |name|
+      d = k.constant_info(name).details
+      all = "[#{d.fetch(:all).join(', ')}]"
+      ctors = d.fetch(:constructors)
+      flags = d.fetch_values(:params, :indices, :nested, :recursive, :reflexive)
+      rows = ["META #{name} #{flags.join(' ')} #{all} [#{ctors.join(', ')}]"]
+      ctors.each do |ctor|
+        fields = k.constant_info(ctor).details.fetch_values(:inductive, :index, :params, :fields)
+        rows << "META #{ctor} #{fields.join(' ')}"
+      end
+      rec = k.constant_info("#{name}.rec").details
+      counts = rec.fetch_values(:params, :indices, :motives, :minors, :k)
+      rows << "META #{name}.rec #{counts.join(' ')} [#{rec.fetch(:all).join(', ')}]"
+    end
   end
 end
 

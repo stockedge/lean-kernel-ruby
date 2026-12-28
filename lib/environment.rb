@@ -2,7 +2,7 @@
 
 module MiniLean
   module Environment
-    ConstantInfo = Struct.new(:name, :kind, :levels, :type, :value, :safety, keyword_init: true)
+    ConstantInfo = Struct.new(:name, :kind, :levels, :type, :value, :safety, :details, keyword_init: true)
 
     # 宣言時の型と本体を調べる。展開規則を変更せず、呼び出し元には独立した木を渡す。
     def constant_info(name, include_opaque: false)
@@ -18,7 +18,8 @@ module MiniLean
       memo = {}.compare_by_identity
       ConstantInfo.new(name: name.dup, kind: kind, levels: levels.dup,
                        type: copy_expression(type, memo), value: copy_expression(value, memo),
-                       safety: @restrictions.fetch(name, :safe))
+                       safety: @restrictions.fetch(name, :safe),
+                       details: copy_expression(@family_details.fetch(name, {}), memo))
     end
 
     # unsafe 公理だけは型にも unsafe 宣言を使える。
