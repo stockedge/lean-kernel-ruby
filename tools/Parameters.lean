@@ -87,3 +87,18 @@ private def mutualProbe (different : Bool) : CoreM Unit := do
       let ctor := Constructor.mk `Wrapped.mk (bindParam n ret)
       let decl := Declaration.inductDecl [] params [⟨`Wrapped, type, [ctor]⟩] false
       IO.println s!"PARAM wrapped {label} {params} {(env.addDeclCore 1000000 1000 decl none).isOk}"
+
+-- 簡約すると消える型引数も、宣言時点では共通パラメータに従う。
+#eval show CoreM Unit from do
+  let env := (← getEnv).toKernelEnv
+  let u := mkSort .one
+  let t := mkConst `Hidden
+  let ignoreType := mkLambda `t .default u (mkConst ``Nat)
+  for (label, arg) in [("same", mkBVar 0), ("other", mkConst ``Nat),
+      ("beta", identityApp u (mkBVar 0))] do
+    let field := mkApp ignoreType (mkApp t arg)
+    let type := bindParam u (bindParam field (mkApp t (mkBVar 1)))
+    let family := InductiveType.mk `Hidden (bindParam u u) [⟨`Hidden.mk, type⟩]
+    for flag in [false, true] do
+      let decl := Declaration.inductDecl [] 1 [family] flag
+      IO.println s!"PARAM hidden {label} {flag} {(env.addDeclCore 1000000 1000 decl none).isOk}"

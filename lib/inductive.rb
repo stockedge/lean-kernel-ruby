@@ -20,6 +20,7 @@ module MiniLean
         @remaining_delta = 10_000
       end
       saved = [@schemes, @recursors, @records, @containers, @projections].map(&:dup)
+      check_uniform_occurrences(families, parameters, levels)
       details = with_levels(levels) do
         parents, params = prepare_families(families, parameters, levels)
         nested = nested_families(families, parents, params, container)
@@ -55,6 +56,43 @@ module MiniLean
     end
 
     private
+
+    # 簡約や入れ子の展開で消える出現も、元の宣言の段階で検査する。
+    def check_uniform_occurrences(families, count, levels)
+      raise Error, "invalid parameter count" unless count.is_a?(Integer) && count >= 0
+      stack = []
+      families.each_value do |_, constructors|
+        constructors.each_value { |type| stack << [type, 0] }
+      end
+      seen = {}
+      until stack.empty?
+        term, depth = stack.pop
+        layer = seen[depth] ||= {}.compare_by_identity
+        next if layer[term]
+        layer[term] = true
+        head, args = spine(term)
+        if head.first == "const" && families.key?(head[1])
+          # 先頭の共通引数は外側の束縛を順に指す。残る添字の中も調べる。
+          raise Error, "nonuniform universe levels" unless head[2] == levels
+          valid = depth >= count && args.size >= count &&
+                  count.times.all? { |i| args[i] == var(depth - 1 - i) }
+          raise Error, "nonuniform parameters" unless valid
+          args = args.drop(count)
+        end
+        args.each { |arg| stack << [arg, depth] }
+        case head
+        in ["pi" | "lam", domain, body]
+          stack << [domain, depth] << [body, depth + 1]
+        in ["let", type, value, body]
+          stack << [type, depth] << [value, depth] << [body, depth + 1]
+        in ["proj", _, _, body]
+          stack << [body, depth]
+        in ["mdata", _, body]
+          stack << [body, depth]
+        else next
+        end
+      end
+    end
 
     # 相互宣言では一つでも再帰的なフィールドがあれば、全員が再帰的になる。
     def recursion_flags(group)

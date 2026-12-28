@@ -83,6 +83,19 @@ module ParameterProbe
     false
   end
 
+  def hidden?(label, unsafe)
+    u = sort(1)
+    t = const("Hidden")
+    arg = { same: var(0), other: const("Nat"), beta: app(lam(u, var(0)), var(0)) }.fetch(label)
+    field = app(lam(u, const("Nat")), app(t, arg))
+    type = pi(u, pi(field, app(t, var(1))))
+    family = [pi(u, u), { "Hidden.mk" => type }]
+    MiniLean::Prelude.new.inductive({ "Hidden" => family }, parameters: 1, unsafe: unsafe)
+    true
+  rescue MiniLean::Error
+    false
+  end
+
   def compare
     require "open3"
     out, status = Open3.capture2e("lean", File.join(__dir__, "Parameters.lean"))
@@ -99,6 +112,9 @@ module ParameterProbe
       expected << "PARAM elimination #{label} #{elimination_arity(level)}"
     end
     expected << "PARAM sibling #{sibling_visible?}"
+    %i[same other beta].product([false, true]).each do |label, flag|
+      expected << "PARAM hidden #{label} #{flag} #{hidden?(label, flag)}"
+    end
     %i[head tail ctor].product([0, 1]).each do |label, params|
       expected << "PARAM wrapped #{label} #{params} #{wrapped?(label, params)}"
     end
