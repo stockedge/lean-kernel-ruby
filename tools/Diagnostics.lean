@@ -29,6 +29,37 @@ private def category : Kernel.Exception → String
   | .other .. => "other"
   | _ => "unexpected"
 
+-- 一つの式に複数の誤りを入れ、どの検査で止まるかを記録する。
+#eval show CoreM Unit from do
+  let env ← getEnv
+  let u := Level.param `u
+  let v := Level.param `v
+  let n := mkConst ``Nat
+  let restricted := Declaration.axiomDecl ⟨⟨`Restricted, [`w], mkSort .one⟩, true⟩
+  let .ok env := env.addDeclCore 0 0 restricted none | throwError "unsafe axiom"
+  let cases := [
+    ("absent", mkConst `Absent [u], []),
+    ("extra", mkConst ``Nat [u], []),
+    ("missing", mkConst ``List, []),
+    ("restrictedArity", mkConst `Restricted [u, v], []),
+    ("restrictedLevel", mkConst `Restricted [u], []),
+    ("undefined", mkConst ``List [u], []),
+    ("nested", mkSort (.max (.succ u) v), []),
+    ("declared", mkSort (.max (.succ u) v), [`u]),
+    ("duplicate", n, [`u, `v, `u, `v]),
+    ("loose", mkApp (mkConst `Absent) (mkBVar 0), [])]
+  for (label, type, levels) in cases do
+    let d := Declaration.axiomDecl ⟨⟨`Bad, levels, type⟩, false⟩
+    let message := match env.addDeclCore 0 0 d none with
+      | .error (.other text) => text
+      | .error (.unknownConstant _ name) => s!"unknownConstant {name}"
+      | .error e => category e
+      | .ok _ => "ok"
+    IO.println s!"ORDER {label} {message}"
+  let loose := mkApp (mkConst `Absent) (mkBVar 0)
+  let .error (.other text) := Kernel.check env {} loose | throwError "loose variable expected"
+  IO.println s!"ORDER standalone {text}"
+
 private def diagnose (label : String) (decl : Declaration) : CoreM Unit := do
   let result := (← getEnv).addDeclCore 1000000 1000 decl none
   let kind := match result with

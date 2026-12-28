@@ -181,9 +181,41 @@ module DiagnosticProbe
     end
   end
 
+  def error_order
+    k = MiniLean::Prelude.new
+    k.unsafe_axiom("Restricted", [:w], sort(1))
+    nested = sort([:max, [:succ, :u], :v])
+    cases = {
+      absent: [const("Absent", :u)], extra: [const("Nat", :u)], missing: [const("List")],
+      restrictedArity: [const("Restricted", :u, :v)], restrictedLevel: [const("Restricted", :u)],
+      undefined: [const("List", :u)], nested: [nested], declared: [nested, [:u]],
+      duplicate: [const("Nat"), %i[u v u v]], loose: [app(const("Absent"), var(0))]
+    }
+    cases[:standalone] = cases.fetch(:loose)
+    cases.map do |label, (type, levels)|
+      if label == :standalone
+        k.kernel_check(type)
+      else
+        k.add_decl_core(:axiom, name: "Bad", type: type, levels: levels || [])
+      end
+      "ORDER #{label} ok"
+    rescue MiniLean::Error => error
+      message = case error.kind
+                when :unknownConstant then "unknownConstant #{error.details.fetch(:name)}"
+                when :other then error.message
+                else error.kind
+                end
+      "ORDER #{label} #{message}"
+    end
+  end
+
   def compare
     out, status = Open3.capture2e("lean", File.join(__dir__, "Diagnostics.lean"))
     abort out unless status.success?
+    expected_order = out.lines.grep(/^ORDER /).map(&:strip)
+    actual_order = error_order
+    abort "error order: #{expected_order - actual_order} vs #{actual_order - expected_order}" unless expected_order == actual_order
+    puts expected_order
     official = out.lines.grep(/^DIAG /).map(&:strip)
     ruby = cases.map { |label, args| "DIAG #{label} #{diagnose(label, *args)}" }
     abort "Lean only: #{official - ruby}, Ruby only: #{ruby - official}" unless official.sort == ruby.sort

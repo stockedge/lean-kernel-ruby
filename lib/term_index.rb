@@ -60,6 +60,10 @@ module MiniLean
       key && @ranges[key] <= depth
     end
 
+    def loose_variable?(term, depth)
+      @ranges.fetch(id(term)) > depth
+    end
+
     private
 
     # 子の番号はそのまま使い、項に直接書かれた整数だけに印を付ける。

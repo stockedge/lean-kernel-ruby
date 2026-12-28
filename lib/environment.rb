@@ -320,7 +320,12 @@ module MiniLean
     end
 
     def validate_parameters(levels)
-      raise Error, "invalid parameters" unless levels.all?(Symbol) && levels.uniq == levels
+      raise Error, "invalid parameters" unless levels.all?(Symbol)
+      counts = levels.tally
+      duplicate = levels.find { |name| counts[name] > 1 }
+      return unless duplicate
+
+      raise Error, "failed to add declaration to environment, duplicate universe level parameter: '#{duplicate}'"
     end
 
     def check_name(name)
@@ -331,17 +336,52 @@ module MiniLean
 
     def validate_level(level)
       names = Levels.params(level)
-      raise Error, "undeclared universe" if @params && !(names - @params).empty?
+      unknown = names.find { |name| !@params.include?(name) } if @params
+      raise Error, "invalid reference to undefined universe level parameter '#{unknown}'" if unknown
     end
 
     def lookup(key, body: false, infer_only: false)
       _, name, levels = key
+      # 名前と宇宙引数の個数が決まるまで、安全性や個々の宇宙変数を調べない。
+      scheme = @schemes[name]
+      if scheme
+        params, type, value = scheme
+        unless params.size == levels.size
+          return nil if body
+          wrong_level_count(name, params.size, levels.size)
+        end
+      elsif !@types.key?(key)
+        return nil if body
+        other = @types.each_key.find { |term| term[1] == name }
+        reject(:unknownConstant, "unknown: #{name}", name: name) unless other
+        raise Error, "different fixed universe arguments for '#{name}'" if other.last.size == levels.size
+        wrong_level_count(name, other.last.size, levels.size)
+      else
+        type, value = @types[key], @values[key]
+      end
+
+      check_access(name, body, infer_only)
+      levels.each { |level| validate_level(level) } unless body || infer_only
+      record_unfold(name) if body && value
+      result = body ? value : type
+      scheme ? Levels.replace(result, params.zip(levels).to_h) : result
+    end
+
+    def wrong_level_count(name, expected, actual)
+      raise Error, "incorrect number of universe levels parameters for '#{name}', " \
+                   "##{expected} expected, ##{actual} provided"
+    end
+
+    def check_access(name, body, infer_only)
       restriction = @restrictions[name]
       # infer_constant は宣言の検査時に安全性を調べる。比較中の型照会と
       # 単独の簡約は宣言を登録しないので、この検査を行わない。
       inspecting = infer_only || (body && @query_delta)
       if restriction && !inspecting && @safety != :unsafe && @safety != restriction
-        raise Error, "#{@safety} cannot use #{restriction} declaration #{name}"
+        if restriction == :unsafe
+          raise Error, "invalid declaration, it uses unsafe declaration '#{name}'"
+        end
+        raise Error, "invalid declaration, safe declaration must not contain partial declaration '#{name}'"
       end
       if restriction && body && @query_delta
         raise Error, "recursive unfolding limit reached" if @query_delta.zero?
@@ -350,21 +390,6 @@ module MiniLean
         raise Error, "recursive unfolding limit reached" if @remaining_delta.zero?
         @remaining_delta -= 1
       end
-      levels.each { |level| validate_level(level) } unless body || infer_only
-      if @schemes.key?(name)
-        params, type, value = @schemes.fetch(name)
-        return nil if body && params.size != levels.size
-        raise Error, "universe arity: #{name}" unless params.size == levels.size
-        record_unfold(name) if body && value
-        return Levels.replace(body ? value : type, params.zip(levels).to_h)
-      end
-      if body
-        record_unfold(name) if @values.key?(key)
-        return @values[key]
-      end
-      return @types.fetch(key) if @types.key?(key)
-      raise Error, "universe arity: #{name}" if @types.keys.any? { |k| k[1] == name }
-      reject(:unknownConstant, "unknown: #{name}", name: name)
     end
   end
 end

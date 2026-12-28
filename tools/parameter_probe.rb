@@ -43,7 +43,7 @@ module ParameterProbe
     k.inductive({ "FreshLevel" => [family, {}] }, levels: params)
     k.level_params("FreshLevel.rec").first
   rescue MiniLean::Error => e
-    raise unless e.message == "invalid parameters"
+    raise unless e.message.include?("duplicate universe level parameter")
     "rejected"
   end
 

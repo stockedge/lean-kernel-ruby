@@ -15,6 +15,18 @@ class DiagnosticTest < Minitest::Test
     @n = const("Nat")
   end
 
+  def test_lookup_checks_name_then_arity_then_safety_then_universes
+    rows = DiagnosticProbe.error_order
+    assert_equal "ORDER absent unknownConstant Absent", rows.first
+    assert_match(/'Restricted', #1 expected, #2 provided/, rows.fetch(3))
+    assert_match(/uses unsafe declaration 'Restricted'/, rows.fetch(4))
+    assert_match(/undefined universe level parameter 'v'/, rows.fetch(7))
+    assert_match(/duplicate universe level parameter: 'u'/, rows.fetch(8))
+    assert_match(/standalone type checker does not support loose bound variables/, rows.last)
+    assert_equal @n, @k.kernel_check(var(0), [@n])
+    assert_equal const("List"), @k.kernel_whnf(const("List"))
+  end
+
   def test_kernel_arguments_use_the_same_locals_as_the_reported_term
     assert DiagnosticProbe.applied_local
     assert DiagnosticProbe.dependent_scope

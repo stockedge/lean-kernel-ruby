@@ -25,6 +25,7 @@ module MiniLean
     end
 
     def closed_at?(term, depth) = @index.closed_at?(term, depth)
+    def loose_variable?(term, depth) = @index.loose_variable?(term, depth)
     def has_local?(term) = @index.has_local?(term)
 
     def known_type(term, context)

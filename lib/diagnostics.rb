@@ -125,6 +125,9 @@ module MiniLean
   end
 
   module Diagnostics
+    LOOSE_VARIABLE = "type checker does not support loose bound variables, " \
+                     "replace them with free variables before invoking it"
+
     private
 
     # 単独の式を扱う三つの入口だけで、外へ伝わる例外に環境を添える。
@@ -182,7 +185,7 @@ module MiniLean
         end
       end
       reject(:declHasFVars, "free variable in #{name}", name: name, term: term) if free
-      reject(:other, "loose bound variable in #{name}", name: name, term: term) if loose
+      reject(:other, LOOSE_VARIABLE, name: name, term: term) if loose
       reject(:other, "reserved prefix _nested in #{name}", name: name, term: term) if reserved
     end
   end

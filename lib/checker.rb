@@ -107,7 +107,13 @@ module MiniLean
 
     # Lean.Kernel.check は単独の式を調べるため、宣言の宇宙パラメータ一覧を持たない。
     def kernel_check(term, context = [])
-      kernel_query(context) { with_comparisons { infer(term, context) } }
+      kernel_query(context) do
+        with_comparisons do |cache|
+          # 公式版は式全体の束縛を確認してから、個々の定数の型を調べる。
+          reject(:other, LOOSE_VARIABLE, term: term) if cache.loose_variable?(term, context.size)
+          infer(term, context)
+        end
+      end
     end
 
     # context[0] は直近の束縛。各型はその束縛を追加する直前の文脈で保存する。

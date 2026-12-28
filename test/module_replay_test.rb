@@ -105,7 +105,7 @@ class ModuleReplayTest < Minitest::Test
     safe = row("S", "definition", sort(1), const("U"), ["U"])
     results = ModuleReplay.new([safe, unsafe]).run
     assert_equal ["assumed", :unsafe], results["U"]
-    assert_match(/cannot use unsafe/, results["S"].last)
+    assert_equal "invalid declaration, it uses unsafe declaration 'U'", results["S"].last
   end
 
   def test_merge_only_identical_entries_from_distinct_modules
