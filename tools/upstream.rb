@@ -54,7 +54,7 @@ Dir.chdir(File.expand_path("..", __dir__))
 FileUtils.mkdir_p("tmp")
 sources = FILES.to_h { |name, hash| [name, fetch_source(name, hash)] }
 names = %w[a1 a2 a3 c1 c2 aux1 aux2 aux3 aux4 aux5 p pAdd] + (2..10).map { |i| "tst#{i}" }
-examples = %w[liftZero._proof_1 liftZero liftZero_mk quotientCases projectValue project_mk greeting subtypeEta etaIndexK utf8Bytes byteWrap scalarTea scalarOverflow scalarSurrogate Child Ignore arborCompute]
+examples = %w[liftZero._proof_1 liftZero liftZero_mk quotientCases projectValue project_mk greeting subtypeEta etaIndexK utf8Bytes byteWrap scalarTea scalarOverflow scalarSurrogate Child Ignore arborCompute forestCount rowCount]
 names.concat(examples)
 commands = names.map { |name| "#eval dumpDecl `#{name} 0" }
 commands += ["#eval dumpDecl `ex 0", "#eval dumpDecl `ex 1"]
@@ -70,6 +70,8 @@ signatures = %w[Quot Quot.mk Quot.lift Quot.ind Quot.sound Eq Eq.refl Eq.rec Nat
                 BitVec BitVec.ofFin BitVec.toFin BitVec.toNat BitVec.ofNat
                 Fin Fin.val Char Char.val Char.ofNat Char.toNat]
 tree = %w[Arbor Arbor.leaf Arbor.node Arbor.label Arbor.rec]
+indexed = %w[Row Row.nil Row.cons Row.rec Forest Forest.leaf Forest.node Forest.rec Forest.rec_1]
+commands.concat(indexed.map { |name| "#eval dumpSignature `#{name}" })
 commands.concat(tree.map { |name| "#eval dumpSignature `#{name}" })
 commands << "#eval dumpProof `ex"
 commands.concat(signatures.map { |name| "#eval dumpSignature `#{name}" })
@@ -84,7 +86,7 @@ File.write("tmp/Run.lean", parts.join("\n"), encoding: "UTF-8")
 out, status = Open3.capture2e("lean", "tmp/Run.lean")
 abort out unless status.success?
 rows = out.lines.grep(/^EXPORT /).map { |line| JSON.parse(line.delete_prefix("EXPORT ")) }
-abort "unexpected declarations" unless rows.map(&:first) == names + %w[ex ex] + exports + tree + ['ex'] + signatures
+abort "unexpected declarations" unless rows.map(&:first) == names + %w[ex ex] + exports + indexed + tree + ['ex'] + signatures
 
 checker = MiniLean::Prelude.new
 require_relative "signature"
@@ -99,6 +101,25 @@ Signature.new(*rows.pop).replay(checker)
 puts "polymorphic ex"
 
 arbor = rows.pop(tree.size).map { |row| Signature.new(*row) }
+name, type, params = rows.pop
+auxiliary = Signature.new(name, translate(type), params)
+rows.pop(indexed.size - 1).each_slice(4) do |group|
+  family, first, second, rec = group.map do |name, type, params|
+    Signature.new(name, translate(type), params)
+  end
+  ctors = { first.name => first.type, second.name => second.type }
+  if family.name == "Row"
+    checker.inductive({ family.name => [family.type, ctors] }, parameters: 1)
+  else
+    checker.nested_inductive(family.name, family.type, ctors)
+  end
+  rec.compare(checker)
+  puts "matched #{rec.name}"
+end
+
+auxiliary.compare(checker)
+puts "matched Forest.rec_1"
+
 declarations = rows.pop(exports.size).to_h { |row| [row.first, Signature.new(*row)] }
 families.each do |family|
   definition = declarations.fetch(family)

@@ -26,7 +26,7 @@ module MiniLean
         end
       end
       group.each do |family|
-        name = "#{family.name}.rec"
+        name = recursor_name(family)
         major = local
         inputs = prefix + family.indices + [[major, family_term(family, levels, arguments)]]
         result = app(family.motive, *family.indices.map(&:first), major)
@@ -42,7 +42,7 @@ module MiniLean
     end
 
     def family_term(family, levels, params)
-      return family.specialization if family.specialization
+      return app(family.specialization, *family.indices.map(&:first)) if family.specialization
       app(const(family.name, *levels), *params, *family.indices.map(&:first))
     end
 
@@ -52,7 +52,7 @@ module MiniLean
       value = app(constructor, *xs)
       hypotheses = branch.calls.map do |call|
         child = app(xs.fetch(call.position), *call.arguments.map(&:first))
-        goal = app(motives.fetch(call.target), *call.indices, child)
+        goal = app(motives.fetch(call.target.name), *call.indices, child)
         [local, close(call.arguments, goal)]
       end
       close(branch.fields + hypotheses, app(family.motive, *branch.indices, value))
@@ -84,7 +84,7 @@ module MiniLean
         inputs, result = telescope(type[1]) { |part| whnf(part, ctx) }
         indices = spine(result).last.last(call.indices.size)
         child = app(fields.fetch(call.position), *inputs.map(&:first))
-        rec = const("#{call.target}.rec", *head[2])
+        rec = const(recursor_name(call.target), *head[2])
         body = app(rec, *args.take(prefix), *indices, child)
         close_open(inputs, body)
       end

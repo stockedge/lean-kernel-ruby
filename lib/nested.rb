@@ -14,10 +14,13 @@ module MiniLean
           find_containers(open_params(signature, params), parent, containers)
         end
         containers.each_with_index do |term, i|
-          level = field_level(params, term)
+          # 容器の引数を固定し、添字の束縛を残した型を得る。
+          signature = infer(close(params, term, "lam"))
+          indices, result = telescope(open_params(signature, params))
+          raise Error, "expected an indexed type" unless result.first == "sort"
+          level = result.last
           raise Error, "nested universe mismatch" unless Levels.equal?(parent.level, level)
-          suffix = i.zero? ? "nested" : "nested#{i}"
-          group << Family.new("#{name}.#{suffix}", [], level, local, [], term)
+          group << Family.new("#{name}.rec_#{i + 1}", indices, level, local, [], term)
         end
         constructors.each do |ctor, signature|
           polymorphic(ctor, levels, signature)

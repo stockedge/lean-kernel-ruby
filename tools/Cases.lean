@@ -41,3 +41,20 @@ inductive Arbor where
 theorem arborCompute :
     Arbor.rec (motive := fun _ ↦ Nat) 0 (fun _ ih ↦ ih 5) (fun n ↦ n)
       (Arbor.node (fun i ↦ Arbor.label i)) = 5 := rfl
+
+inductive Row (A : Type) : Nat → Type where
+  | nil : Row A 0
+  | cons (n : Nat) : A → Row A n → Row A n.succ
+inductive Forest where
+  | leaf
+  | node (n : Nat) (xs : Row Forest n)
+
+theorem forestCount :
+    Forest.rec (motive_1 := fun _ ↦ Nat) (motive_2 := fun _ _ ↦ Nat)
+      1 (fun _ _ ih ↦ ih) 0 (fun _ _ _ a b ↦ Nat.add a b)
+      (.node 1 (.cons 0 .leaf .nil)) = 1 := rfl
+
+theorem rowCount :
+    Forest.rec_1 (motive_1 := fun _ ↦ Nat) (motive_2 := fun _ _ ↦ Nat)
+      1 (fun _ _ ih ↦ ih) 0 (fun _ _ _ a b ↦ Nat.add a b)
+      (.cons 1 .leaf (.cons 0 .leaf .nil)) = 2 := rfl

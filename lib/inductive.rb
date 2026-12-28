@@ -3,6 +3,10 @@
 module MiniLean
   module Inductive
     Family = Struct.new(:name, :indices, :level, :motive, :cases, :specialization)
+    def recursor_name(family)
+      family.specialization ? family.name : "#{family.name}.rec"
+    end
+
     Branch = Struct.new(:name, :fields, :indices, :calls, :constructor, :skip)
     Call = Struct.new(:position, :arguments, :target, :indices)
 
@@ -19,7 +23,7 @@ module MiniLean
           end
         end
         install_recursors(group, params, levels)
-        if group.one? && group.first.indices.empty? && parameters.positive?
+        if group.one? && parameters.positive?
           @containers[group.first.name] = [parameters, group.first.cases.map(&:name)]
         end
       end
@@ -63,9 +67,17 @@ module MiniLean
     end
 
     def family_use(term, group, params, levels)
-      specialized = group.find { |family| family.specialization == term }
-      return [specialized, []] if specialized
       head, args = spine(term)
+      # Row Tree n の Row Tree までが容器。残る n を再帰呼び出しに渡す。
+      group.each do |family|
+        next unless family.specialization
+        size = family.indices.size
+        next if args.size < size
+        next unless app(head, *args.take(args.size - size)) == family.specialization
+        indices = args.last(size)
+        raise Error, "recursive index" if occurs?(indices, group)
+        return [family, indices]
+      end
       target = group.find { |f| head == const(f.name, *levels) }
       raise Error, "unexpected family" unless target
       raise Error, "nonuniform parameters" unless args.take(params.size) == params.map(&:first)
@@ -99,7 +111,7 @@ module MiniLean
         arguments, codomain = recursive_domain(domain, group)
         next unless occurs?(codomain, group)
         child, child_indices = family_use(codomain, group, params, levels)
-        calls << Call.new(position, arguments, child.name, child_indices)
+        calls << Call.new(position, arguments, child, child_indices)
       end
       Branch.new(name, fields, indices, calls)
     end

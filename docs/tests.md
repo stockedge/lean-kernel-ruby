@@ -45,13 +45,13 @@ Lean は構文解析、暗黙引数の補完、証明項生成を担当し、Lea
 | 出力 | 件数 | 条件 |
 |---|---:|---|
 | signature | 48 | 標準定数の型を宇宙変数を保持して比較 |
-| matched | 3 | L1.rec、L2.rec、教材の Arbor.rec の型を多相のまま比較 |
+| matched | 6 | L1.rec、L2.rec、教材の Arbor.rec、Row.rec、Forest.rec、Forest.rec_1 の型を多相のまま比較 |
 | polymorphic | 1 | ex の型と証明項を宇宙変数を残して検査 |
 | upstream checked | 21 | 公式テスト由来の定義10件と証明項11件 |
 | upstream assumed | 2 | 型だけを登録した p と pAdd |
-| lesson checked | 17 | [教材用の宣言](../tools/Cases.lean)16件と Lean が作った補助証明1件 |
+| lesson checked | 19 | [教材用の宣言](../tools/Cases.lean)18件と Lean が作った補助証明1件 |
 
-signature の対象には商型、等式、再帰子、配列、文字列、固定幅整数の宣言が含まれます。全件は [upstream.rb の signatures](../tools/upstream.rb) にあります。matched では L1 と L2 の型とコンストラクタを読み込み、Ruby 側が生成した再帰子の型と比較します。計算は別に [Ruby のテスト](../test/extended_test.rb) で確認します。
+signature の対象には商型、等式、再帰子、配列、文字列、固定幅整数の宣言が含まれます。全件は [upstream.rb の signatures](../tools/upstream.rb) にあります。matched では L1、L2、Arbor、Row、Forest の型とコンストラクタを読み込み、Ruby 側が生成した再帰子の型と比較します。計算は別に [Ruby のテスト](../test/extended_test.rb) で確認します。
 
 最後に次の3行が出ます。
 
