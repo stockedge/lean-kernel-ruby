@@ -93,7 +93,9 @@ module MiniLean
 
     def universe(type, context = [])
       with_comparisons do
-        case whnf(infer(type, context), context)
+        # ensure_sort_core は既に Sort なら簡約器に入らない。
+        inferred = infer(type, context)
+        case inferred.first == "sort" ? inferred : whnf(inferred, context)
         in ["sort", u] then u
         else reject(:typeExpected, "expected a type: #{type.inspect}", term: type)
         end

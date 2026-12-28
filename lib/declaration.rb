@@ -6,7 +6,7 @@ module MiniLean
     def add_decl_core(kind, max_heartbeats: 0, max_rec_depth: 0, cancelled: nil, **data)
       extend_environment do |branch|
         branch.with_limits(max_heartbeats: max_heartbeats, max_rec_depth: max_rec_depth,
-                           cancelled: cancelled) do
+                           cancelled: cancelled, counter: Budget.kernel_counter) do
           branch.send(:check_declaration, kind, data)
         end
       rescue Error => error

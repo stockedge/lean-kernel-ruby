@@ -8,6 +8,22 @@ private def outcome : Except Kernel.Exception Environment → String
 
 #eval show CoreM Unit from do
   let env ← getEnv
+  let n := mkConst ``Nat
+  let ax := Declaration.axiomDecl ⟨⟨`beatProbe, [], n⟩, false⟩
+  -- 別スレッドでゼロから開始し、同じ環境に対する各試行の累計を観測する。
+  let limits : List USize := [1, 1, 2, 4, 0, 5, 7]
+  let results := (Task.spawn (prio := .dedicated) fun _ =>
+    limits.map fun b => outcome (env.addDeclCore b 0 ax none)).get
+  for b in limits, result in results do
+    IO.println s!"SHARED {b} {result}"
+  for count in [0, 1, 15, 512, 8000] do
+    let decl := Declaration.defnDecl {
+      name := `beatProbe, levelParams := [], type := n, value := mkDeepNat count,
+      hints := .opaque, safety := .safe }
+    for b in [3 * count + 2, 3 * count + 3] do
+      let result := (Task.spawn (prio := .dedicated) fun _ =>
+        outcome (env.addDeclCore b.toUSize 100000 decl none)).get
+      IO.println s!"FRESH {count} {b} {result}"
   for count in [32, 512] do
     let n := mkConst ``Nat
     let mut type := n

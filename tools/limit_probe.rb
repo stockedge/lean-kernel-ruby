@@ -24,14 +24,43 @@ module LimitProbe
     "interrupt"
   end
 
+  def compare_heartbeats(checker, lines)
+    expected = lines.grep(/^(SHARED|FRESH) /).map(&:strip)
+    shared = Thread.new do
+      [1, 1, 2, 4, 0, 5, 7].map do |limit|
+        result = outcome do
+          checker.add_decl_core(:axiom, name: "beatProbe", type: const("Nat"), max_heartbeats: limit)
+        end
+        "SHARED #{limit} #{result}"
+      end
+    end.value
+    fresh = [0, 1, 15, 512, 8000].flat_map do |count|
+      term = count.times.reduce(const("Nat.zero")) { |arg, _| app(const("Nat.succ"), arg) }
+      [3 * count + 2, 3 * count + 3].map do |limit|
+        result = Thread.new do
+          outcome do
+            checker.add_decl_core(:definition, name: "beatProbe", type: const("Nat"), value: term,
+                                  hint: :opaque, max_rec_depth: 100_000, max_heartbeats: limit)
+          end
+        end.value
+        "FRESH #{count} #{limit} #{result}"
+      end
+    end
+    actual = shared + fresh
+    abort "heartbeat mismatch: #{expected} vs #{actual}" unless actual == expected
+    puts actual
+  end
+
   def compare(source)
     generator = source[/^private partial def mkDeepNat .*?\n\n/m]
     abort "missing mkDeepNat" unless generator
     parts = ["import Lean.CoreM", "open Lean", generator, File.read("tools/Limits.lean", encoding: "UTF-8")]
     File.write("tmp/RunLimits.lean", parts.join("\n"), encoding: "UTF-8")
-    rows = run("tmp/RunLimits.lean").lines.grep(/^(DEPTH|BEATS|BINDER) /)
+    lines = run("tmp/RunLimits.lean").lines
+    rows = lines.grep(/^(DEPTH|BEATS|BINDER) /)
     abort "missing limit results" unless rows.size == 24
     checker = MiniLean::Prelude.new
+    compare_heartbeats(checker, lines)
     rows.each do |line|
       kind, count, limit, expected = line.split
       type = const("Nat")

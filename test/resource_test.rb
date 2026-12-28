@@ -51,6 +51,28 @@ class ResourceTest < Minitest::Test
     assert @k.equal_terms?(nat(1), nat(1))
   end
 
+  def test_kernel_heartbeats_belong_to_the_thread
+    run = lambda do
+      Thread.new do
+        [1, 1, 2, 4, 0, 5, 7].map do |limit|
+          @k.add_decl_core(:axiom, name: "x", type: @n, max_heartbeats: limit)
+          :ok
+        rescue MiniLean::HeartbeatExceeded
+          :timeout
+        end
+      end.value
+    end
+    2.times { assert_equal %i[ok timeout timeout ok ok timeout ok], run.call }
+  end
+
+  def test_depth_guard_precedes_cancellation_and_heartbeat
+    budget = MiniLean::Budget.new(1, 16, -> { false })
+    16.times { budget.enter }
+    assert_raises(MiniLean::DepthExceeded) { budget.enter }
+    assert_equal 16, budget.steps
+    assert_equal 16, budget.depth
+  end
+
   def test_cancel_during_registration
     family = const("Stop")
     calls = 0

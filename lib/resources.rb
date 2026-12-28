@@ -14,25 +14,37 @@ module MiniLean
   class Budget
     attr_reader :depth, :steps
 
-    def initialize(max_depth, max_steps, cancelled)
+    # 公式の g_heartbeat はスレッドごとに一つ。環境の分岐や例外で巻き戻さない。
+    def self.kernel_counter
+      thread = Thread.current
+      thread.thread_variable_get(:mini_lean_heartbeats) ||
+        thread.thread_variable_set(:mini_lean_heartbeats, Counter.new(0))
+    end
+
+    Counter = Struct.new(:total)
+
+    def initialize(max_depth, max_steps, cancelled, counter: nil)
       unless [max_depth, max_steps].all? { |n| n.is_a?(Integer) && n >= 0 }
         raise Error, "limits must be natural numbers"
       end
       @max_depth = 16 * max_depth
       @max_steps = max_steps
       @cancelled = cancelled
+      @counter = counter
       @depth = @steps = 0
     end
 
     def tick
       raise Interrupted, "interrupted" if @cancelled&.call
       @steps += 1
-      raise HeartbeatExceeded, "deterministic timeout" if @max_steps.positive? && @steps > @max_steps
+      @counter.total += 1 if @counter
+      total = @counter ? @counter.total : @steps
+      raise HeartbeatExceeded, "deterministic timeout" if @max_steps.positive? && total > @max_steps
     end
 
     def enter
-      tick
       raise DepthExceeded, "deep recursion detected" if @max_depth.positive? && @depth >= @max_depth
+      tick
       @depth += 1
     end
 
@@ -51,9 +63,9 @@ module MiniLean
 
   # 型推論・弱頭簡約・等価性判定は同じ予算を共有する。
   module Resources
-    def with_limits(max_rec_depth: 0, max_heartbeats: 0, cancelled: nil)
+    def with_limits(max_rec_depth: 0, max_heartbeats: 0, cancelled: nil, counter: nil)
       previous = @budget
-      @budget = Budget.new(max_rec_depth, max_heartbeats, cancelled)
+      @budget = Budget.new(max_rec_depth, max_heartbeats, cancelled, counter: counter)
       yield @budget
     rescue SystemStackError
       raise DepthExceeded, "Ruby stack exhausted"
