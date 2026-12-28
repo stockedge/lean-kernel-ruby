@@ -21,6 +21,9 @@ module NatSizeProbe
       puts actual
 
       checker = MiniLean::Prelude.new(nat_max_bytes: bytes)
+      projection = output.lines.grep(/^PROJ /).map(&:strip)
+      abort "projection mismatch: #{projection}" unless projection == [projection_case(checker)]
+      puts projection
       expected_proofs = output.lines.grep(/^PROOF /).map(&:strip)
       abort "proof comparison mismatch" unless expected_proofs == proof_cases(checker)
       rows.each do |line|
@@ -52,6 +55,28 @@ module NatSizeProbe
     succ = const("Nat.succ")
     wrapped = app(lam(n, var(0)), big)
     rows << "PRED #{k.equal_terms?(app(succ, big), app(succ, wrapped))}"
+  end
+
+  def projection_case(k)
+    n = const("Nat")
+    box = const("DelayBox")
+    k.inductive({ "DelayBox" => [sort(1), { "DelayBox.mk" => pi(n, box) }] })
+    big = app(const("Nat.pow"), nat(2), nat(3))
+    initial = app(const("DelayBox.mk"), var(0))
+    step = lam(n, lam(box, var(0)))
+    body = app(const("Nat.rec", 1), lam(n, box), initial, step, big)
+    k.definition("delayedBox", pi(n, box), lam(n, body))
+    field = ->(arg) { proj("DelayBox", 0, app(const("delayedBox"), arg)) }
+    left = field.call(nat(0))
+    right = field.call(app(lam(n, var(0)), nat(0)))
+    same = k.equal_terms?(left, right)
+    begin
+      k.whnf(left)
+      "PROJ #{same} true"
+    rescue MiniLean::Error => e
+      raise unless e.message.include?("LEAN_NAT_MAX_SIZE")
+      "PROJ #{same} false"
+    end
   end
 
   def proof_cases(checker)

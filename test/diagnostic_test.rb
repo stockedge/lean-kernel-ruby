@@ -13,6 +13,21 @@ class DiagnosticTest < Minitest::Test
     @n = const("Nat")
   end
 
+  def test_matching_projections_only_compare_the_selected_field
+    k = MiniLean::Prelude.new(nat_max_bytes: 8)
+    box = const("PairBox")
+    k.inductive({ "PairBox" => [sort(1), { "PairBox.mk" => pi(@n, pi(@n, box)) }] })
+    big = app(const("Nat.pow"), nat(2), nat(3))
+    left = app(const("PairBox.mk"), big, nat(1))
+    right = app(const("PairBox.mk"), nat(0), nat(1))
+    other = app(const("PairBox.mk"), nat(0), nat(2))
+    field = ->(x) { proj("PairBox", 1, x) }
+    assert k.equal_terms?(field.call(left), field.call(right))
+    refute k.equal_terms?(field.call(left), field.call(other))
+    refute k.equal_terms?(field.call(right), proj("PairBox", 0, right))
+    assert_raises(MiniLean::Error) { k.whnf(proj("PairBox", 0, left)) }
+  end
+
   def test_projected_function_compares_arguments_before_unfolding
     k = MiniLean::Prelude.new(nat_max_bytes: 8)
     fn = pi(@n, @n)

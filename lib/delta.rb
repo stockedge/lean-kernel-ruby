@@ -64,6 +64,21 @@ module MiniLean
       app(field, *args) if field
     end
 
+    # x.i と y.i の比較。x と y を別々に最後まで計算する前に共通の定義を探す。
+    def matching_projections?(left, right, ctx)
+      return false unless [left, right] in [["proj", name, index, x], ["proj", ^name, ^index, y]]
+
+      subjects = lazy_delta(x, y, ctx)
+      return subjects unless subjects.is_a?(Array)
+
+      a, b = subjects
+      field_a = constructor_field(name, index, a)
+      field_b = constructor_field(name, index, b)
+      return equal_terms?(field_a, field_b, ctx) if field_a && field_b
+
+      equal_terms?(a, b, ctx)
+    end
+
     # 判定できたら真偽値、ほかの比較規則が必要なら簡約後の二項を返す。
     def lazy_delta(left, right, ctx)
       loop do
@@ -84,6 +99,7 @@ module MiniLean
         b = priority(g)
         # 両側の射影から同じ定義が現れれば、展開前に引数を比較できる。
         if !a && !b && (f.first == "proj" || g.first == "proj")
+          return true if matching_projections?(left, right, ctx)
           x = projected_call(f, xs, ctx)
           y = projected_call(g, ys, ctx)
           if x || y

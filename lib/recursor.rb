@@ -164,8 +164,12 @@ module MiniLean
     end
 
     def reduce_projection(name, index, value, ctx)
+      constructor_field(name, index, whnf(value, ctx))
+    end
+
+    # すでにコンストラクタが見えている場合だけ、他のフィールドに触れずに取り出す。
+    def constructor_field(name, index, subject)
       count, ctor, = @projections.fetch(name)
-      subject = whnf(value, ctx)
       subject = expand_string(subject.last) if subject.first == "str"
       head, args = spine(subject)
       return args.fetch(count + index) if head.first == "const" && head[1] == ctor
