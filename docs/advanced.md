@@ -1930,3 +1930,38 @@ flowchart TD
 
 [公式との比較試験](../tools/NatSize.lean) では ORDER 行がこの二例、
 STUCK 行が分岐を選べなかった再帰子の構造比較に対応する。
+
+## 66. 宣言を検査せずに読み込むと何が起きるか
+
+**証明の正しさを確かめるときは、通常の theorem を使う。**
+Lean の Kernel.Environment.addDeclWithoutChecking は、入力を信頼する場合の
+別の入口だ。Ruby の [add_decl_without_checking](../lib/trusted_import.rb) も
+型検査を省く。次の図で、同じ入力がどう扱われるかを追ってみよう。
+
+```mermaid
+flowchart TD
+  A["もとの環境"] --> B["主張は 0 = 1、証明は 0 = 0 の反射律"]
+  B --> C["通常の theorem"]
+  C --> D["証明の型と主張が違うため拒否"]
+  B --> E["add_decl_without_checking"]
+  E --> F["別の環境に主張と証明を記録"]
+  F --> G["その環境では定理名から 0 = 1 を参照できてしまう"]
+  A --> H["もとの環境には定理名が存在しない"]
+```
+
+返された環境で後から通常の検査を行っても、すでに登録された定理の証明を
+自動で検査し直すことはない。[回帰テスト](../test/trusted_import_test.rb) では
+定理名の型が引けることと、証明そのものの検査が失敗することを別々に確認する。
+公式モジュールの再検査は [ModuleReplay](../tools/module_replay.rb) が
+空の環境から通常の登録処理を使って行う。
+
+| 宣言 | 検査省略時の動作 |
+| --- | --- |
+| 公理、定義、定理、不透明宣言 | 型や本体の正しさを検査せずに記録する |
+| 相互定義 | 空のグループと先頭が safe のグループは拒否する。同名のメンバーは最後のものが残る |
+| 帰納型 | 通常どおり検査し、再帰子を生成する |
+| 商型 | 通常どおり Eq の条件を検査する |
+
+`ruby tools/trusted_import_probe.rb` は [Lean 側の比較例](../tools/TrustedImport.lean) を実行する。
+たとえば `IMPORT duplicate false true true` は、通常は拒否、検査省略なら受理、
+同名の定義のうち最後に渡した本体 0 が残った、という意味だ。

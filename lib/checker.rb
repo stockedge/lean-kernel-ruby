@@ -6,6 +6,7 @@ require_relative "context"
 require_relative "binders"
 require_relative "levels"
 require_relative "environment"
+require_relative "trusted_import"
 require_relative "inductive"
 require_relative "recursor"
 require_relative "nested"
@@ -23,6 +24,7 @@ module MiniLean
     include Context
     include Diagnostics
     include Environment
+    include TrustedImport
     include Inductive
     include Quotient
     include Strings
