@@ -98,3 +98,25 @@ single は一要素の相互定義、header は同一グループの名前を型
 ## 宣言エラーの種類を比較する
 
 `ruby tools/diagnostic_probe.rb` では [Diagnostics.lean](../tools/Diagnostics.lean) が Environment.addDeclCore に渡した16件を Ruby でも検査する。正常例1件と拒否例15件について、DIAG の末尾に受理結果または例外種別を出力する。比較するのは例外の分類であり、引数や表示文言は含めない。other は束縛外変数や宇宙引数の個数違いなど、専用の例外種別がない場合に使う。
+
+## Init.Prelude の全宣言を検査する
+
+Lean 4.37.1 を使い、リポジトリ直下で実行する。
+
+~~~sh
+ruby tools/module_replay.rb --negative
+~~~
+
+通常の検査だけなら --negative を省く。tmp/prelude.jsonl は Lean の出力、tmp/replay.json は
+正常入力に対する Ruby の検査記録である。いずれも再実行で上書きする。
+
+| 記録 | 件数 | 検査内容 |
+|---|---:|---|
+| checked | 2,051 | 定義1,744、帰納型127、定理164、不透明宣言16 |
+| generated | 285 | コンストラクタ156と再帰子129の型を照合 |
+| primitive | 4 | Quot、Quot.mk、Quot.lift、Quot.ind の型を照合 |
+| assumed | 11 | 型を検査し、公理名の一覧を照合 |
+
+unsafe と partial は区分を保って登録する。公理には sorryAx も含む。
+[処理の図解](advanced.md) の第26節も参照。Lean が出力した宣言を入力とするため、
+.olean の読み込み、メタデータの保存、不正な入力全般の拒否を保証する試験ではない。

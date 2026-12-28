@@ -39,6 +39,15 @@ module MiniLean
       end
     end
 
+    # 公式 Prelude では演算の再帰定義も環境にある。数値なら展開前に計算する。
+    def literal_call(head, args, ctx)
+      return unless head.first == "const" && args.size == 2
+      name = head[1]
+      return unless name.start_with?("Nat.") && @schemes.key?(name)
+      return unless OPERATIONS.key?(name.delete_prefix("Nat."))
+      primitive(name, args, ctx)
+    end
+
     def primitive(name, args, ctx)
       return decode_string(args.first, ctx) if name == "String.ofList" && args.one?
       if name == "List.utf8Encode" && args.one?

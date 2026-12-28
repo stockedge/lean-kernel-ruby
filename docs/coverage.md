@@ -4,6 +4,8 @@
 
 比較対象は Lean 4.37.1 の [src/kernel](https://github.com/leanprover/lean4/tree/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel)。この表の単位は学習する規則。関数ごとの互換性や公式テストの網羅率を示すものではない。
 
+[全宣言の再検査](../tools/module_replay.rb) では教材用 Prelude を使わず、公式 Init.Prelude の定義を取り込む。lean_nat オプションは公式の Nat 演算を前提に、両引数が数値に簡約できる場合に Ruby の整数演算を使う。任意の同名定義に適用できる規則ではない。
+
 | 規則 | Ruby 側の入口 | 確認例 |
 |---|---|---|
 | 束縛変数・置換・変数捕獲の防止 | [Terms](../lib/terms.rb)、[binders](../lib/binders.rb) | [入門テスト](../test/checker_test.rb) |

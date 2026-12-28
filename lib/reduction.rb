@@ -18,6 +18,7 @@ module MiniLean
       in ["fvar", _]
         value = local_entry(term).last
         value ? whnf(value, ctx) : term
+      in ["const", "Nat.zero", []] if @recursors.key?("Nat.rec") then nat(0)
       in ["const", _, _]
         value = lookup(term, body: true)
         value ? whnf(value, ctx) : term
@@ -27,6 +28,10 @@ module MiniLean
       in ["let", _, value, body]
         whnf(substitute(body, value), ctx) # ζ
       in ["app", fn, arg]
+        if @lean_nat && fn.first == "app"
+          result = literal_call(fn[1], [fn[2], arg], ctx)
+          return result if result
+        end
         reduce_call(whnf(fn, ctx), arg, ctx)
       else term
       end

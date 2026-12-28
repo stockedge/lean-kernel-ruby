@@ -65,6 +65,15 @@ module MiniLean
         left, f, xs = expose_head(left)
         right, g, ys = expose_head(right)
         return [left, left] if left == right
+        if @lean_nat
+          x = literal_call(f, xs, ctx)
+          y = literal_call(g, ys, ctx)
+          if (x && x != left) || (y && y != right)
+            left = x || left
+            right = y || right
+            next
+          end
+        end
         a = priority(f)
         b = priority(g)
         return [left, right] unless a || b

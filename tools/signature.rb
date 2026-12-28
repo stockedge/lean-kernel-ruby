@@ -2,7 +2,7 @@
 
 # 宇宙変数を宣言順に改名する。型とコンストラクタで元の変数名が違ってもよい。
 class Signature
-  attr_reader :name, :type, :params
+  attr_reader :name, :type, :params, :proof
 
   def initialize(name, type, names, proof = nil)
     @name = name

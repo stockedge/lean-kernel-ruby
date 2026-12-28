@@ -73,6 +73,16 @@ module MiniLean
       subject = whnf(args.last, ctx)
       subject = expand_string(subject.last) if subject.first == "str"
       ctor, all_fields = spine(subject)
+      # 構造体の変数 x も mk x.1 … x.n と等しい。Prop の射影には
+      # 制約があるので、データ型のときだけこの規則を使う。
+      record = head[1].delete_suffix(".rec")
+      if @records.key?(record) && !(ctor.first == "const" && branches.key?(ctor[1]))
+        position, branch = branches.values.first
+        unless Levels.equal?(universe(infer(args.last, ctx), ctx), 0)
+          projections = branch.fields.each_index.map { |i| proj(record, i, args.last) }
+          return app(args.fetch(position), *projections)
+        end
+      end
       return unless ctor.first == "const" && branches.key?(ctor[1])
       position, branch = branches.fetch(ctor[1])
       count = branch.skip || count

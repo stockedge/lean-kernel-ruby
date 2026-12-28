@@ -1,0 +1,50 @@
+-- モジュール内の全宣言を列挙し、宣言ごとに依存先を記録する。
+private def exportEntry (c : ConstantInfo) : Json := Id.run do
+  let mut group : List Name := []
+  let mut ctors : List Name := []
+  let mut params := 0
+  let mut kind := "other"
+  let mut hint := toJson 0
+  match c with
+  | .inductInfo i =>
+    kind := "inductive"
+    group := i.all
+    ctors := i.ctors
+    params := i.numParams
+  | .ctorInfo i =>
+    kind := "constructor"
+    group := [i.induct]
+  | .recInfo i =>
+    kind := "recursor"
+    group := i.all
+  | .quotInfo _ => kind := "quotient"
+  | .axiomInfo _ => kind := "axiom"
+  | .thmInfo _ => kind := "theorem"
+  | .opaqueInfo _ => kind := "opaque"
+  | .defnInfo d =>
+    group := d.all
+    kind := "definition"
+    hint := match d.hints with
+      | .regular h => toJson h.toNat
+      | .opaque => toJson "opaque"
+      | .abbrev => toJson "abbrev"
+  let body := c.value? true
+  let deps := c.type.getUsedConstants ++ (body.map Expr.getUsedConstants).getD #[]
+  return Json.mkObj [
+    ("name", toJson c.name.toString), ("kind", toJson kind), ("hint", hint),
+    ("levels", toJson (c.levelParams.map Name.toString)), ("type", encodeTerm c.type),
+    ("body", toJson (body.map encodeTerm)), ("params", toJson params),
+    ("group", toJson (group.map Name.toString)), ("ctors", toJson (ctors.map Name.toString)),
+    ("deps", toJson (deps.map Name.toString)), ("unsafe", toJson c.isUnsafe),
+    ("partial", toJson c.isPartial)]
+
+set_option maxHeartbeats 0 in
+#eval show CoreM Unit from do
+  let env ← getEnv
+  let some idx := env.header.moduleNames.idxOf? `Init.Prelude | throwError "missing Init.Prelude"
+  let entries := env.header.moduleData[idx]!.constants
+  let file ← IO.FS.Handle.mk "tmp/prelude.jsonl" .write
+  for c in entries do
+    file.putStrLn (exportEntry c).compress
+  file.flush
+  IO.println s!"EXPORTED {entries.size}"

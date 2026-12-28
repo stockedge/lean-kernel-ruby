@@ -536,3 +536,54 @@ end
 ```
 
 [回帰テスト](../test/diagnostic_test.rb) では、証明を省略した定理が環境に残らないことも確認する。公理を意図的に導入する declare と、証明項を要求する theorem を区別する。
+
+## 26. 空の環境から Init.Prelude を組み立てる
+
+[Module.lean](../tools/Module.lean) は Lean が読み込んだモジュールのうち Init.Prelude を選び、
+定数ごとに型・本体・参照先を出力する。[ModuleReplay](../tools/module_replay.rb) は
+Ruby の空の Checker から始める。例えば A の本体が Z を参照しているとき、名前順では
+A が先に来る。そこで visit("A") の途中で visit("Z") を呼び、Z の検査を先に終える。
+
+~~~mermaid
+flowchart TD
+  A["visit で名前を受け取る"] --> B{"結果を記録済み？"}
+  B -->|はい| C["記録を返す"]
+  B -->|いいえ| D["相互帰納型や再帰定義をグループにまとめる"]
+  D --> E["グループ外の参照先を先に検査する"]
+  E -->|失敗・見つからない・循環| F["blocked と直接の原因を記録"]
+  E -->|すべて登録済み| G{"宣言の種類"}
+  G -->|定義・定理など| H["型と本体を検査"]
+  G -->|帰納型| I["型と各分岐を調べて rec を生成"]
+  G -->|コンストラクタ・rec| J["生成済みの型と公式の型を照合"]
+  G -->|公理| K["型を検査し assumed と記録"]
+  G -->|商型| L["基本宣言を登録して型を照合"]
+~~~
+
+### Lean.Syntax に二つの補助再帰子が必要な理由
+
+Lean.Syntax.node は複数の子を Array で保持する。node の型を読むだけでは、
+Array の内部で子がどう並ぶかは分からない。Array.mk の型パラメータに Lean.Syntax を
+代入すると、初めて List が現れる。そこで [nested_families](../lib/nested.rb) は
+見つけた容器を配列に追加し、追加分のコンストラクタも順に調べる。
+
+~~~mermaid
+flowchart LR
+  A["Lean.Syntax.node"] --> B["Array Lean.Syntax"]
+  B -->|Array.mk の引数| C["List Lean.Syntax"]
+  C -->|nil| D["子なし"]
+  C -->|cons の先頭| E["Lean.Syntax"]
+  C -->|cons の残り| C
+  A -.-> F["Lean.Syntax.rec"]
+  B -.-> G["Lean.Syntax.rec_1"]
+  C -.-> H["Lean.Syntax.rec_2"]
+~~~
+
+cons の残りはすでに調べた List Lean.Syntax と同じ型なので、新しい補助再帰子は作らない。
+この例では三つの再帰子の型を公式宣言と照合する。すべての入力で簡約結果まで一致するかは別の検査が要る。
+
+### 失敗を伝える
+
+`ruby tools/module_replay.rb --negative` は正常時の検査後、メモリ上で Nat.mul_pos の
+証明を Sort 0 に差し替える。Sort 0 自体の型は Sort 1 であり、乗算の正値性を述べる
+命題とは一致しない。Nat.mul_pos を failed とし、それを必要とする宣言を blocked とする。
+後続の宣言を調べるときは、blocked の次に記録された名前をたどると最初の失敗が分かる。

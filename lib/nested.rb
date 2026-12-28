@@ -20,6 +20,15 @@ module MiniLean
           find_containers(open_params(signature, params), parents, containers)
         end
       end
+      # Array T のコンストラクタには List T が現れる。新しく見つけた
+      # 容器も順番に調べ、同じ特殊化は add_container_group で一度だけ加える。
+      containers.each do |term|
+        head, actuals = spine(term)
+        @containers.fetch(head[1]).constructors.each do |ctor|
+          signature = specialize_signature(ctor, head, actuals)
+          find_containers(signature, parents, containers)
+        end
+      end
       first = parents.first
       containers.each_with_index.map do |term, i|
         signature = infer(close(params, term, "lam"))
@@ -53,12 +62,17 @@ module MiniLean
       end
     end
 
+    def specialize_signature(ctor, head, actuals)
+      signature = lookup(const(ctor, *head[2]))
+      actuals.each { |arg| signature = substitute(signature[2], arg) }
+      signature
+    end
+
     def specialize_container(group, nested, params, levels)
       head, actuals = spine(nested.specialization)
       template = @containers.fetch(head[1])
       template.constructors.each do |ctor|
-        signature = lookup(const(ctor, *head[2]))
-        actuals.each { |arg| signature = substitute(signature[2], arg) }
+        signature = specialize_signature(ctor, head, actuals)
         branch = analyze_branch(group, nested, params, ctor, close(params, signature), levels)
         branch.constructor = app(const(ctor, *head[2]), *actuals)
         branch.skip = template.arity

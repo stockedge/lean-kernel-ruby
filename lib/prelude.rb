@@ -1,13 +1,11 @@
 # frozen_string_literal: true
 
 require_relative "checker"
-require_relative "strings"
 require_relative "fixed_width"
 
 module MiniLean
   # Eq・Subtype・List も利用者の定義と同じ帰納型検査を通す。
   class Prelude < Checker
-    include Strings
     include FixedWidth
 
     def initialize

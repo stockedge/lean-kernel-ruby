@@ -2,6 +2,17 @@
 
 module MiniLean
   module Environment
+    # unsafe な公理・不透明宣言も型と、存在する場合は本体を検査する。
+    def unsafe_opaque(name, levels, type, body = nil)
+      previous = [@safety, @remaining_delta]
+      @safety = :unsafe
+      @remaining_delta = 10_000
+      polymorphic(name, levels, type, body, opaque: true)
+      @restrictions[name] = :unsafe
+    ensure
+      @safety, @remaining_delta = previous
+    end
+
     def unsafe_mutual(definitions) = mutual(definitions, safety: :unsafe)
 
     # 型は旧環境で検査し、本体は全員を仮登録した環境で検査する。

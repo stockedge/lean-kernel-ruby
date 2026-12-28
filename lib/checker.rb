@@ -10,6 +10,7 @@ require_relative "inductive"
 require_relative "recursor"
 require_relative "nested"
 require_relative "quotient"
+require_relative "strings"
 require_relative "primitives"
 require_relative "reduction"
 
@@ -22,10 +23,12 @@ module MiniLean
     include Environment
     include Inductive
     include Quotient
+    include Strings
     include Primitives
     include Reduction
 
-    def initialize
+    def initialize(lean_nat: false)
+      @lean_nat = lean_nat
       @restrictions = {}
       @safety = :safe
       @locals = {}
@@ -87,7 +90,7 @@ module MiniLean
         lookup(const("String"))
         const("String")
       in ["nat", Integer => n] if n >= 0
-        @types.fetch(const("Nat")) { raise Error, "Nat missing" }
+        lookup(const("Nat"))
         const("Nat")
       in ["const", String, Array]
         lookup(term)

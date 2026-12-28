@@ -2,7 +2,7 @@
 
 module MiniLean
   module Quotient
-    def install_quotient
+    def install_quotient(include_sound: true)
       a, r, b, f, x, y, p, q = Array.new(8) { local }
       relation = pi(a, pi(a, sort(0)))
       base = [[a, sort(:u)], [r, relation]]
@@ -22,6 +22,7 @@ module MiniLean
       induction = base + [[p, predicate], [local, case_mk], [q, quotient]]
       polymorphic("Quot.ind", [:u], close(induction, app(p, q)))
 
+      return unless include_sound
       equality = app(const("Eq", :u), quotient, app(mk, x), app(mk, y))
       sound = close(base + [[x, a], [y, a]], pi(app(r, x, y), equality))
       polymorphic("Quot.sound", [:u], sound)
