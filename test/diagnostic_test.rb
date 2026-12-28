@@ -26,6 +26,30 @@ class DiagnosticTest < Minitest::Test
     assert_raises(MiniLean::Error) { @k.infer(local) }
   end
 
+  def test_reading_a_proof_preserves_opacity_and_isolates_edits
+    proof = app(const("Eq.refl", 1), @n, nat(0))
+    type = app(const("Eq", 1), @n, nat(0), nat(0))
+    key = @k.theorem("zeroRefl", type, proof)
+    assert_nil @k.constant_info("zeroRefl").value
+    info = @k.constant_info("zeroRefl", include_opaque: true)
+    assert_equal proof, info.value
+    info.value.last[1] = 7
+    info.type.clear
+    assert_equal proof, @k.constant_info("zeroRefl", include_opaque: true).value
+    assert_equal type, @k.infer(key)
+    assert_equal key, @k.whnf(key)
+  end
+
+  def test_deep_opaque_value_can_be_read_without_unfolding
+    value = nat(0)
+    8000.times { value = app(const("Nat.succ"), value) }
+    key = @k.declare("deep", @n, value, opaque: true)
+    term = @k.constant_info("deep", include_opaque: true).value
+    8000.times { term = term.fetch(2) }
+    assert_equal nat(0), term
+    assert_equal key, @k.whnf(key)
+  end
+
   def test_builtin_literal_types_in_an_empty_environment
     assert_equal ["BARE nat Nat", "BARE str String", "BARE natType unknownConstant",
                   "BARE strType unknownConstant"], DiagnosticProbe.bare_cases

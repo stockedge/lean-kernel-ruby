@@ -20,7 +20,7 @@ module MiniLean
         @remaining_delta = 10_000
       end
       saved = [@schemes, @recursors, @records, @containers, @projections].map(&:dup)
-      with_levels(levels) do
+      recursor_names = with_levels(levels) do
         parents, params = prepare_families(families, parameters, levels)
         nested = nested_families(families, parents, params, container)
         group = parents + nested
@@ -33,12 +33,19 @@ module MiniLean
             @containers[family.name] = Container.new(parameters, family.cases.map(&:name), siblings)
           end
         end
+        group.map { |family| recursor_name(family) }
       end
       # 補助再帰子を含め、このブロックで生成した宣言だけを隔離する。
       if unsafe
         added = @schemes.keys - saved.first.keys
         added.each { |name| @restrictions[name] = :unsafe }
       end
+      # ブロック全体が成功してから、照会用の宣言種別を公開する。
+      families.each do |name, (_, constructors)|
+        @declaration_kinds[name] = :inductive
+        constructors.each_key { |ctor| @declaration_kinds[ctor] = :constructor }
+      end
+      recursor_names.each { |name| @declaration_kinds[name] = :recursor }
       committed = true
     ensure
       @safety, @remaining_delta = previous

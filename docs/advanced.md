@@ -1199,3 +1199,39 @@ flowchart TD
 べき乗の計算前に使うサイズの見積もりが上限を超える。
 証明を先に簡約すると、この不要な計算で例外になる。命題を先に比べれば
 回数を計算せずに両方の結果が決まる。証明の型検査は比較前に行っている。
+
+## 44. 不透明な定義の中身を調べる
+
+Ruby のコードを読むとき、メソッドの実装を調べる操作と、メソッドを実行する
+操作は別々に行える。Lean の環境でも、宣言の内容を調べる操作と、
+式の比較中に定義を展開する操作には別の入口がある。
+
+```ruby
+require_relative "lib/prelude"
+k = MiniLean::Prelude.new
+key = k.declare("answer", k.const("Nat"), k.nat(42), opaque: true)
+k.constant_info("answer").kind                        # :opaque
+k.constant_info("answer").value                       # nil
+k.constant_info("answer", include_opaque: true).value # ["nat", 42]
+k.whnf(key)                                           # ["const", "answer", []]
+```
+
+```mermaid
+flowchart TD
+  A["型と本体を検査"] --> B{"宣言の種類"}
+  B -->|通常の定義| D["展開用の本体を保存"]
+  B -->|定理・不透明宣言| H["照会専用の本体を保存"]
+  D --> W["whnf で展開できる"]
+  D --> I["constant_info で複製を返す"]
+  H -->|include_opaque が true| I
+  H -->|通常の照会| N["型は返すが value は nil"]
+```
+
+[constant_info](../lib/environment.rb) は宣言時の宇宙変数を残したまま、
+名前、種別、宇宙引数、型、本体、安全性区分を返す。取得した配列を書き換えても
+検査済みの式が変わらないように、共有関係を保って複製する。
+たとえば同じ部分証明への参照が二つあれば、複製後も一つの配列を共有する。
+
+[比較スクリプト](../tools/info_probe.rb) は公式の ConstantInfo.value? を
+通常の設定と true の両方で呼び出した結果と照合する。公理には最初から本体が
+ないので、どちらの設定でも nil となる。

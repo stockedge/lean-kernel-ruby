@@ -12,6 +12,7 @@ module MiniLean
       @schemes = previous.dup
       begin
         declare_quotient(include_sound)
+        %w[Quot Quot.mk Quot.lift Quot.ind].each { |name| @declaration_kinds[name] = :quotient }
         @quotient_initialized = true
       ensure
         @schemes = previous unless @quotient_initialized

@@ -2,6 +2,25 @@
 
 module MiniLean
   module Environment
+    ConstantInfo = Struct.new(:name, :kind, :levels, :type, :value, :safety, keyword_init: true)
+
+    # 宣言時の型と本体を調べる。展開規則を変更せず、呼び出し元には独立した木を渡す。
+    def constant_info(name, include_opaque: false)
+      if @schemes.key?(name)
+        levels, type, value = @schemes.fetch(name)
+      else
+        key = @types.each_key.find { |term| term[1] == name }
+        reject(:unknownConstant, "unknown: #{name}", name: name) unless key
+        levels, type, value = [], @types.fetch(key), @values[key]
+      end
+      kind = @declaration_kinds.fetch(name, value ? :definition : :axiom)
+      value ||= @hidden_values[name] if include_opaque
+      memo = {}.compare_by_identity
+      ConstantInfo.new(name: name.dup, kind: kind, levels: levels.dup,
+                       type: copy_expression(type, memo), value: copy_expression(value, memo),
+                       safety: @restrictions.fetch(name, :safe))
+    end
+
     # unsafe 公理だけは型にも unsafe 宣言を使える。
     def unsafe_axiom(name, levels, type)
       previous = [@safety, @remaining_delta]
@@ -95,6 +114,7 @@ module MiniLean
       end
       register_hint(name, hint) if body && !opaque
       @schemes[name] = [params.dup.freeze, type, opaque ? nil : body]
+      remember_hidden(name, :opaque, body) if opaque && body
       const(name, *params)
     end
 
@@ -115,6 +135,7 @@ module MiniLean
         end
       end
       @schemes[name] = [levels.dup.freeze, type, nil]
+      remember_hidden(name, :theorem, proof)
       const(name, *levels)
     end
 
@@ -150,6 +171,38 @@ module MiniLean
     end
 
     private
+
+    def remember_hidden(name, kind, value)
+      @declaration_kinds[name] = kind
+      @hidden_values[name] = value
+    end
+
+    # 同じ部分式を参照ごとに複製すると、大きな証明でサイズが急増する。
+    def copy_expression(node, memo)
+      pending = []
+      copy = lambda do |item|
+        case item
+        when Array, Hash
+          memo[item] ||= begin
+            pending << item
+            item.is_a?(Array) ? [] : {}
+          end
+        when String then item.dup
+        else item
+        end
+      end
+      root = copy.call(node)
+      until pending.empty?
+        source = pending.pop
+        target = memo.fetch(source)
+        if source.is_a?(Array)
+          source.each { |child| target << copy.call(child) }
+        else
+          source.each { |key, value| target[copy.call(key)] = copy.call(value) }
+        end
+      end
+      root
+    end
 
     def validate_parameters(levels)
       raise Error, "invalid parameters" unless levels.all?(Symbol) && levels.uniq == levels

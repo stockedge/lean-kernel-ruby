@@ -188,3 +188,6 @@ LevelProbe.compare
 
 require_relative "utf8_probe"
 Utf8Probe.compare
+
+require_relative "info_probe"
+InfoProbe.compare

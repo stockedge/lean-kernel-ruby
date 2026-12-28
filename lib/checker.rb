@@ -44,6 +44,8 @@ module MiniLean
       @containers = {}
       @types = {}
       @values = {}
+      @hidden_values = {}
+      @declaration_kinds = {}
       @priorities = {}
     end
 
@@ -62,6 +64,7 @@ module MiniLean
       register_hint(name, hint) if value && !opaque
       @types[key] = type
       @values[key] = value if value && !opaque
+      remember_hidden(name, :opaque, value) if value && opaque
       key
     end
 
