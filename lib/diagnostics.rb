@@ -34,15 +34,20 @@ module MiniLean
 
     # 宣言に残った変数を検査する。深い項でも Ruby のスタックは使わない。
     # 自由変数を先に見つけても、未解決変数の有無を最後まで調べる。
-    def validate_closed(name, term)
+    def validate_closed(name, term, inductive: false)
       stack = [[term, 0]]
       shallowest = {}.compare_by_identity
       free = loose = false
+      reserved = false
       until stack.empty?
         node, depth = stack.pop
         # より浅い位置で検査済みなら、ここで新たに束縛から外れる変数はない。
         next if shallowest.key?(node) && shallowest[node] <= depth
         shallowest[node] = depth
+        if inductive && (node.first == "const" || node.first == "proj")
+          reference = node[1]
+          reserved ||= reference == "_nested" || reference.start_with?("_nested.")
+        end
         case node
         in ["mvar", _]
           reject(:declHasMVars, "metavariable in #{name}", name: name, term: term)
@@ -63,6 +68,7 @@ module MiniLean
       end
       reject(:declHasFVars, "free variable in #{name}", name: name, term: term) if free
       reject(:other, "loose bound variable in #{name}", name: name, term: term) if loose
+      reject(:other, "reserved prefix _nested in #{name}", name: name, term: term) if reserved
     end
   end
 end

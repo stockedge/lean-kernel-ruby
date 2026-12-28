@@ -56,6 +56,14 @@ module MiniLean
       head, args = spine(term)
       template = @containers.fetch(head[1]) { raise Error, "unknown container" }
       raise Error, "container must be fully applied" unless template.arity == args.size
+      # 親の共通引数はすでに local に置換済み。ここで外側を指す var は
+      # コンストラクタ固有の変数なので、独立した補助型に持ち出せない。
+      args.each do |argument|
+        map_vars(argument) do |i, depth|
+          raise Error, "local variable in nested parameter" if i >= depth
+          var(i)
+        end
+      end
       template.siblings.each do |name|
         instance = app(const(name, *head[2]), *args)
         found << instance unless found.include?(instance)

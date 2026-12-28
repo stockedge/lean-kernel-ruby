@@ -102,3 +102,27 @@ private def mutualProbe (different : Bool) : CoreM Unit := do
     for flag in [false, true] do
       let decl := Declaration.inductDecl [] 1 [family] flag
       IO.println s!"PARAM hidden {label} {flag} {(env.addDeclCore 1000000 1000 decl none).isOk}"
+
+#eval show CoreM Unit from do
+  let env := (← getEnv).toKernelEnv
+  let u := mkSort .one
+  for name in [`_nested, `_nested.X, `_nestedX, `Outer._nested.X] do
+    let ax := Declaration.axiomDecl {name, levelParams := [], type := u, isUnsafe := false}
+    let .ok base := env.addDeclCore 1000000 1000 ax none | throwError "bad axiom"
+    let field := mkConst name
+    let ctor := Constructor.mk `Guarded.mk (bindParam field (mkConst `Guarded))
+    for (label, family) in [("header", InductiveType.mk `Guarded (bindParam field u) []),
+        ("field", InductiveType.mk `Guarded u [ctor])] do
+      let decl := Declaration.inductDecl [] 0 [family] false
+      IO.println s!"PARAM reserved {name} {label} {(base.addDeclCore 1000000 1000 decl none).isOk}"
+
+#eval show CoreM Unit from do
+  let env := (← getEnv).toKernelEnv
+  let t := mkConst `BranchAt
+  let n := mkConst ``Nat
+  for (label, index) in [("fixed", mkRawNatLit 0), ("local", mkBVar 0)] do
+    let children := mkApp (mkConst ``List [.zero]) (mkApp t index)
+    let ctor := Constructor.mk `BranchAt.mk (bindParam n (bindParam children (mkApp t (mkBVar 1))))
+    let family := InductiveType.mk `BranchAt (bindParam n (mkSort .one)) [ctor]
+    let decl := Declaration.inductDecl [] 0 [family] false
+    IO.println s!"PARAM nestedIndex {label} {(env.addDeclCore 1000000 1000 decl none).isOk}"

@@ -20,6 +20,11 @@ module MiniLean
         @remaining_delta = 10_000
       end
       saved = [@schemes, @recursors, @records, @containers, @projections].map(&:dup)
+      # 内部の補助型を作る前に、元の宣言に紛れ込んだ参照を検出する。
+      families.each do |name, (type, constructors)|
+        validate_closed(name, type, inductive: true)
+        constructors.each { |ctor, signature| validate_closed(ctor, signature, inductive: true) }
+      end
       check_uniform_occurrences(families, parameters, levels)
       details = with_levels(levels) do
         parents, params = prepare_families(families, parameters, levels)
@@ -138,7 +143,6 @@ module MiniLean
         families.fetch(family.name).last.each do |name, type|
           check_name(name)
           reject(:alreadyDeclared, "duplicate: #{name}", name: name) if pending.key?(name)
-          validate_closed(name, type)
           universe(type)
           family.cases << analyze_branch(group, family, params, name, type, levels)
           pending[name] = [levels, type, nil]
@@ -152,7 +156,6 @@ module MiniLean
       params = telescope(families.values.first.first).first.take(count)
       raise Error, "missing parameters" unless params.size == count
       group = families.map do |name, (type, _)|
-        validate_closed(name, type)
         universe(type) # 相互参照はコンストラクタからのみ許す
         # 共通パラメータの後は、各添字と最後の Sort を弱頭簡約で見つける。
         indices, result = telescope(open_params(type, params)) { |part| whnf(part) }

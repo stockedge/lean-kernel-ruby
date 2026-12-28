@@ -96,6 +96,32 @@ module ParameterProbe
     false
   end
 
+  def reserved?(name, label)
+    k = MiniLean::Checker.new
+    field = k.declare(name, sort(1))
+    family = if label == :header
+               [pi(field, sort(1)), {}]
+             else
+               [sort(1), { "Guarded.mk" => pi(field, const("Guarded")) }]
+             end
+    k.inductive({ "Guarded" => family })
+    true
+  rescue MiniLean::Error
+    false
+  end
+
+  def nested_index?(index)
+    t = const("BranchAt")
+    n = const("Nat")
+    children = app(const("List", 0), app(t, index))
+    ctor = pi(n, pi(children, app(t, var(1))))
+    family = [pi(n, sort(1)), { "BranchAt.mk" => ctor }]
+    MiniLean::Prelude.new.inductive({ "BranchAt" => family })
+    true
+  rescue MiniLean::Error
+    false
+  end
+
   def compare
     require "open3"
     out, status = Open3.capture2e("lean", File.join(__dir__, "Parameters.lean"))
@@ -112,6 +138,11 @@ module ParameterProbe
       expected << "PARAM elimination #{label} #{elimination_arity(level)}"
     end
     expected << "PARAM sibling #{sibling_visible?}"
+    expected << "PARAM nestedIndex fixed #{nested_index?(nat(0))}"
+    expected << "PARAM nestedIndex local #{nested_index?(var(0))}"
+    %w[_nested _nested.X _nestedX Outer._nested.X].product(%i[header field]).each do |name, label|
+      expected << "PARAM reserved #{name} #{label} #{reserved?(name, label)}"
+    end
     %i[same other beta].product([false, true]).each do |label, flag|
       expected << "PARAM hidden #{label} #{flag} #{hidden?(label, flag)}"
     end
