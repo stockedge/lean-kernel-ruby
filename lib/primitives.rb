@@ -15,8 +15,6 @@ module MiniLean
 
     def install_primitives
       n = const("Nat")
-      declare("Nat.zero", n, nat(0))
-      declare("Nat.succ", pi(n, n))
       inductive({ "Bool" => [sort(1), { "Bool.false" => const("Bool"), "Bool.true" => const("Bool") }] })
       OPERATIONS.each_key do |op|
         result = %w[beq ble].include?(op) ? const("Bool") : n

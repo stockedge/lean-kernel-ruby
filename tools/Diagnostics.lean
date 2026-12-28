@@ -45,5 +45,17 @@ private def diagnose (label : String) (decl : Declaration) : CoreM Unit := do
   diagnose "badProj" (decl n (mkProj ``Nat 0 z))
   diagnose "loose" (decl n (mkBVar 0))
   diagnose "theorem" (.thmDecl {name := `Probe, levelParams := [], type := n, value := z})
+  let u := Level.param `u
+  let all := fun (body : Expr) ↦ mkForall `α .default (mkSort u)
+    (mkForall `x .default (mkBVar 0) body)
+  let statement := all (mkApp3 (mkConst ``Eq [u]) (mkBVar 1) (mkBVar 0) (mkBVar 0))
+  let proof := mkLambda `α .default (mkSort u) (mkLambda `x .default (mkBVar 0)
+    (mkApp2 (mkConst ``Eq.refl [u]) (mkBVar 1) (mkBVar 0)))
+  let thm := fun (t v : Expr) ↦ Declaration.thmDecl {
+    name := `Probe, levelParams := [`u], type := t, value := v }
+  diagnose "polyRefl" (thm statement proof)
+  diagnose "polyMismatch" (thm statement z)
+  diagnose "polyNotProp" (thm (mkSort u) proof)
   diagnose "arity" (decl n (mkConst ``Nat [.one]))
+  diagnose "missingRecLevel" (decl n (mkConst ``Nat.rec))
   diagnose "universe" (decl (mkSort (.param `u)) n)

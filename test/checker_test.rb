@@ -78,7 +78,7 @@ class CheckerTest < Minitest::Test
   def test_nat_recursion
     # double 3 = 6
     step = lam(@n, lam(@n, app(const("Nat.add"), var(0), nat(2))))
-    double = app(const("Nat.rec"), lam(@n, @n), nat(0), step)
+    double = app(const("Nat.rec", 1), lam(@n, @n), nat(0), step)
     assert @k.check(double, pi(@n, @n))
     assert_equal nat(0), @k.whnf(app(double, nat(0)))
     assert_equal nat(6), @k.whnf(app(double, nat(3)))

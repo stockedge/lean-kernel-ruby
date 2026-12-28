@@ -161,18 +161,16 @@ class ModuleReplay
     raise "unknown declaration" unless %w[definition opaque theorem axiom].include?(kind)
     raise "missing body" unless sig.proof || kind == "axiom"
     if kind == "theorem"
-      @checker.with_levels(sig.params) do
-        raise "not a proposition" unless MiniLean::Levels.equal?(@checker.universe(sig.type), 0)
-        entry.fetch("alternatives", []).each do |row|
-          other = signature(row)
-          raise "conflicting theorem type" unless sig.type == other.type
-          raise "missing alternative proof" unless other.proof
-          @checker.check(other.proof, sig.type)
-        end
+      alternatives = entry.fetch("alternatives", []).map do |row|
+        other = signature(row)
+        raise "conflicting theorem type" unless sig.type == other.type
+        other.proof
       end
+      @checker.theorem(sig.name, sig.type, sig.proof, levels: sig.params, alternatives: alternatives)
+    else
+      @checker.polymorphic(sig.name, sig.params, sig.type, sig.proof,
+                           opaque: kind != "definition", hint: hint(entry))
     end
-    @checker.polymorphic(sig.name, sig.params, sig.type, sig.proof,
-                         opaque: kind != "definition", hint: hint(entry))
     [kind == "axiom" ? "assumed" : "checked"]
   end
 end

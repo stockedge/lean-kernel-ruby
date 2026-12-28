@@ -68,20 +68,24 @@ module MiniLean
       const(name, *params)
     end
 
-    def theorem(name, type, proof)
+    # 同じ定理が複数のモジュールに現れた場合も、全証明を登録前に検査する。
+    def theorem(name, type, proof, levels: [], alternatives: [])
       closed_declaration!
-      key = const(name)
       check_name(name)
-      validate_closed(name, type)
-      unless Levels.equal?(universe(type), 0)
-        reject(:thmTypeIsNotProp, "expected proposition", name: name, term: type)
+      raise Error, "invalid parameters" unless levels.all?(Symbol) && levels.uniq == levels
+      with_levels(levels) do
+        validate_closed(name, type)
+        unless Levels.equal?(universe(type), 0)
+          reject(:thmTypeIsNotProp, "expected proposition", name: name, term: type)
+        end
+        [proof, *alternatives].each do |candidate|
+          raise Error, "missing proof" if candidate.nil?
+          validate_closed(name, candidate)
+          check(candidate, type, mismatch_kind: :declTypeMismatch)
+        end
       end
-      # nil は declare では公理を意味する。定理の証明には許さない。
-      raise Error, "missing proof" if proof.nil?
-      validate_closed(name, proof)
-      check(proof, type, mismatch_kind: :declTypeMismatch)
-      @types[key] = type
-      key
+      @schemes[name] = [levels.dup.freeze, type, nil]
+      const(name, *levels)
     end
 
     # 比較用に宣言時の宇宙変数名を返す。呼び出し元から環境を変更させない。
@@ -114,7 +118,6 @@ module MiniLean
 
     def lookup(key, body: false)
       _, name, levels = key
-      levels = [1] if name == "Nat.rec" && levels.empty? # デモの既定値
       restriction = @restrictions[name]
       if restriction && @safety != :unsafe && @safety != restriction
         raise Error, "#{@safety} cannot use #{restriction} declaration #{name}"

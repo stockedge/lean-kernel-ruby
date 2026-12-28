@@ -10,9 +10,10 @@ module MiniLean
 
     def initialize(nat_max_bytes: NatSize.configured_bytes)
       super(nat_max_bytes: nat_max_bytes)
-      n = declare("Nat", sort(1))
+      n = const("Nat")
+      constructors = { "Nat.zero" => n, "Nat.succ" => pi(n, n) }
+      inductive({ "Nat" => [sort(1), constructors] })
       declare("Nat.add", pi(n, pi(n, n)))
-      install_recursion(n)
       install_equality(:u)
       install_subtype(:u)
       install_quotient
@@ -31,17 +32,6 @@ module MiniLean
       inductive({ "List" => [pi(element, element), constructors] }, parameters: 1, levels: [:u])
       install_fixed_width
       install_string_record
-    end
-
-    def install_recursion(n)
-      # C : Nat → Sort u, z : C 0, s : (i : Nat) → C i → C (i+1)
-      motive = pi(n, sort(:u))
-      zero = app(var(0), nat(0))
-      successor = app(const("Nat.add"), var(1), nat(1))
-      step = pi(n, pi(app(var(2), var(0)), app(var(3), successor)))
-      result = pi(n, app(var(3), var(0)))
-      rec_type = pi(motive, pi(zero, pi(step, result)))
-      polymorphic("Nat.rec", [:u], rec_type)
     end
 
     def install_equality(u)

@@ -12,19 +12,24 @@ module DiagnosticProbe
     z = nat(0)
     f = ["fvar", :f]
     m = ["mvar", :m]
+    statement = pi(sort(:u), pi(var(0), app(const("Eq", :u), var(1), var(0), var(0))))
+    proof = lam(sort(:u), lam(var(0), app(const("Eq.refl", :u), var(1), var(0))))
     {
+      polyRefl: [statement, proof], polyMismatch: [statement, z], polyNotProp: [sort(:u), proof],
       valid: [n, z], unknown: [n, const("Absent")], duplicate: [n, nil],
       mismatch: [n, n], meta: [n, m], free: [n, f], both: [n, app(f, m)],
       badHead: [n, app(z, z)], badType: [z, z], badLet: [n, bind(n, n, z)],
       badArg: [n, app(const("Nat.succ"), n)], badProj: [n, proj("Nat", 0, z)],
       loose: [n, var(0)], theorem: [n, z], arity: [n, const("Nat", 1)],
-      universe: [sort(:u), n]
+      universe: [sort(:u), n], missingRecLevel: [n, const("Nat.rec")]
     }
   end
 
   def diagnose(label, type, value)
     k = MiniLean::Prelude.new
-    if label == :theorem
+    if label.to_s.start_with?("poly")
+      k.theorem("Probe", type, value, levels: [:u])
+    elsif label == :theorem
       k.theorem("Probe", type, value)
     else
       k.declare(label == :duplicate ? "Nat" : "Probe", type, value)
