@@ -1,0 +1,55 @@
+# frozen_string_literal: true
+
+module MiniLean
+  module NatReduction
+    private
+
+    # 加算は右引数で再帰する。弱頭正規形では succ を一段見せれば十分。
+    def reduce_add(left, right, ctx)
+      case whnf(right, ctx)
+      in ["nat", 0]
+        whnf(left, ctx)
+      in ["nat", n]
+        x = whnf(left, ctx)
+        return nat(x.last + n) if x.first == "nat"
+        app(const("Nat.succ"), add_offset(x, n - 1))
+      in ["app", ["const", "Nat.succ", []], pred]
+        app(const("Nat.succ"), app(const("Nat.add"), left, pred))
+      else
+        app(const("Nat.add"), left, right)
+      end
+    end
+
+    def add_offset(base, amount)
+      return base if amount.zero?
+      return nat(base.last + amount) if base.first == "nat"
+      app(const("Nat.add"), base, nat(amount))
+    end
+
+    # succ と右側の数値をまとめ、巨大な数を単項表現に展開しない。
+    def split_offset(term)
+      amount = 0
+      loop do
+        case term
+        in ["nat", n] then return [nat(0), amount + n]
+        in ["app", ["const", "Nat.succ", []], pred]
+          amount += 1
+          term = pred
+        in ["app", ["app", ["const", "Nat.add", []], base], ["nat", n]]
+          amount += n
+          term = base
+        else return [term, amount]
+        end
+      end
+    end
+
+    def compare_offsets(left, right, ctx)
+      x, m = split_offset(left)
+      return if m.zero?
+      y, n = split_offset(right)
+      return if n.zero?
+      common = [m, n].min
+      equal_terms?(add_offset(x, m - common), add_offset(y, n - common), ctx)
+    end
+  end
+end

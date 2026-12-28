@@ -87,3 +87,7 @@ theorem treeCount :
     ExprTree.rec (motive_1 := fun _ ↦ Nat) (motive_2 := fun _ ↦ Nat) (motive_3 := fun _ ↦ Nat)
       1 (fun _ ih ↦ ih) (fun _ ih ↦ ih) 0 (fun _ _ a b ↦ Nat.add a b)
       (.wrap (.seq [.atom, .wrap (.seq [.atom])])) = 2 := rfl
+
+theorem offsetLarge (n : Nat) : n + 100000 = (n + 99999).succ := rfl
+theorem offsetOpen (n m : Nat) : n + m.succ = (n + m).succ := rfl
+theorem offsetShift (n : Nat) : (n + 4) + 3 = n + 7 := rfl

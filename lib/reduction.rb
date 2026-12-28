@@ -1,7 +1,11 @@
 # frozen_string_literal: true
 
+require_relative "nat_reduction"
+
 module MiniLean
   module Reduction
+    include NatReduction
+
     # 弱頭正規形。λ の内側には入らず、関数の形が見えたら止まる。
     def whnf(term, ctx = [])
       case term
@@ -28,6 +32,8 @@ module MiniLean
       a = whnf(left, ctx)
       b = whnf(right, ctx)
       return true if a == b
+      offset = compare_offsets(a, b, ctx)
+      return offset unless offset.nil?
       return true if same_proposition?(a, b, ctx)
 
       return true if unit_like?(a, b, ctx)
@@ -58,12 +64,7 @@ module MiniLean
       in ["lam", _, body]
         whnf(substitute(body, arg), ctx) # β
       in ["app", ["const", "Nat.add", []], x]
-        case [whnf(x, ctx), whnf(arg, ctx)]
-        in [["nat", m], ["nat", n]] then nat(m + n)
-        in [a, ["nat", 0]] then a
-        in [a, ["nat", 1]] then app(const("Nat.succ"), a)
-        else app(fn, arg)
-        end
+        reduce_add(x, arg, ctx)
       in ["app", ["app", ["app", ["const", "Nat.rec", _], _], zero], step]
         recurse_nat(fn, zero, step, whnf(arg, ctx), ctx)
       else

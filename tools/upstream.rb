@@ -54,7 +54,7 @@ Dir.chdir(File.expand_path("..", __dir__))
 FileUtils.mkdir_p("tmp")
 sources = FILES.to_h { |name, hash| [name, fetch_source(name, hash)] }
 names = %w[a1 a2 a3 c1 c2 aux1 aux2 aux3 aux4 aux5 p pAdd] + (2..10).map { |i| "tst#{i}" }
-examples = %w[liftZero._proof_1 liftZero liftZero_mk quotientCases projectValue project_mk greeting subtypeEta etaIndexK utf8Bytes byteWrap scalarTea scalarOverflow scalarSurrogate Child Ignore arborCompute forestCount rowCount groveCount treeCount]
+examples = %w[liftZero._proof_1 liftZero liftZero_mk quotientCases projectValue project_mk greeting subtypeEta etaIndexK utf8Bytes byteWrap scalarTea scalarOverflow scalarSurrogate Child Ignore arborCompute forestCount rowCount groveCount treeCount offsetLarge offsetOpen offsetShift]
 names.concat(examples)
 commands = names.map { |name| "#eval dumpDecl `#{name} 0" }
 commands += ["#eval dumpDecl `ex 0", "#eval dumpDecl `ex 1"]
@@ -88,7 +88,8 @@ parts = ["import Lean.CoreM", sources["inductive1"].split("universe u v").first,
          sources["kernel2"].lines.grep(/^def c[12] /),
          sources["eta"].lines.grep(/^def aux/),
          File.read("tools/Cases.lean", encoding: "UTF-8"),
-         File.read("tools/Export.lean", encoding: "UTF-8"), commands]
+         File.read("tools/Export.lean", encoding: "UTF-8"),
+         File.read("tools/CompareNat.lean", encoding: "UTF-8"), commands]
 File.write("tmp/Run.lean", parts.join("\n"), encoding: "UTF-8")
 out, status = Open3.capture2e("lean", "tmp/Run.lean")
 abort out unless status.success?
@@ -96,6 +97,15 @@ rows = out.lines.grep(/^EXPORT /).map { |line| JSON.parse(line.delete_prefix("EX
 abort "unexpected declarations" unless rows.map(&:first) == names + %w[ex ex] + exports + ['ex'] + signatures
 
 checker = MiniLean::Prelude.new
+comparisons = out.lines.grep(/^COMPARE /)
+abort "missing Nat comparisons" unless comparisons.size == 6
+comparisons.each do |line|
+  label, left, right, expected = JSON.parse(line.delete_prefix("COMPARE "))
+  checker.check(left, checker.infer(right))
+  actual = checker.equal_terms?(left, right)
+  abort "#{label}: Lean #{expected}, Ruby #{actual}" unless actual == expected
+  puts "conversion #{label} #{actual}"
+end
 require_relative "signature"
 rows.pop(signatures.size).each do |row|
   name, type, params = row
