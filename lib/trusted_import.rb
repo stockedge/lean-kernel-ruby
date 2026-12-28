@@ -7,6 +7,9 @@ module MiniLean
     def add_decl_without_checking(kind, **data)
       extend_environment do |branch|
         branch.send(:import_declaration, kind, data)
+      rescue Error => error
+        error.capture_environment(branch)
+        raise
       end
     end
 

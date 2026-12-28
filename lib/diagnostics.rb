@@ -27,6 +27,30 @@ module MiniLean
       @scope ||= Context::DiagnosticScope.new(context, locals, details) if context
     end
 
+    # Lean.Kernel.Exception の各コンストラクタと同じ順で引数を返す。
+    # 局所文脈を伴う式には、その文脈と同じ自由変数を使う。
+    def kernel_arguments
+      case kind
+      when :other then [message]
+      when :deterministicTimeout, :excessiveMemory, :deepRecursion, :interrupted then []
+      when :unknownConstant, :alreadyDeclared then [environment, details.fetch(:name)]
+      when :declTypeMismatch then [environment, declaration, details.fetch(:actual)]
+      when :declHasMVars, :declHasFVars, :thmTypeIsNotProp
+        [environment, details.fetch(:name), details.fetch(:term)]
+      else
+        fields = case kind
+                 when :funExpected then [:application]
+                 when :typeExpected then [:term]
+                 when :letTypeMismatch then %i[name actual expected]
+                 when :exprTypeMismatch then %i[term expected]
+                 when :appTypeMismatch then %i[application fun_type actual]
+                 when :invalidProj then [:projection]
+                 else raise ArgumentError, "unknown kernel exception: #{kind}"
+                 end
+        [environment, scope.entries, *scope.details.fetch_values(*fields)]
+      end
+    end
+
     def initialize(message = nil, kind: :other, **details)
       @kind = kind
       @details = details
@@ -102,6 +126,15 @@ module MiniLean
 
   module Diagnostics
     private
+
+    # 単独の式を扱う三つの入口だけで、外へ伝わる例外に環境を添える。
+    def kernel_query(context, &query)
+      with_levels(nil, &query)
+    rescue Error => error
+      error.capture_context(context, @locals)
+      error.capture_environment(self)
+      raise
+    end
 
     def reject(kind, message, **details)
       raise Error.new(message, kind: kind, **details)

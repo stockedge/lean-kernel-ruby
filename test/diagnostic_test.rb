@@ -15,6 +15,40 @@ class DiagnosticTest < Minitest::Test
     @n = const("Nat")
   end
 
+  def test_kernel_arguments_use_the_same_locals_as_the_reported_term
+    assert DiagnosticProbe.applied_local
+    assert DiagnosticProbe.dependent_scope
+    error = assert_raises(MiniLean::Error) do
+      @k.kernel_check(lam(@n, bind(@n, @n, var(0), name: "y"), name: "x"))
+    end
+    env, locals, *args = error.kernel_arguments
+    assert_equal :letTypeMismatch, error.kind
+    assert_equal ["x"], locals.map(&:name)
+    assert_equal ["y", sort(1), @n], args
+    assert_equal @n, env.in_local_context(locals).kernel_check(locals.first.variable)
+  end
+
+  def test_kernel_arguments_preserve_the_original_declaration_and_environment
+    data = { name: "broken", type: @n, value: @n }
+    error = assert_raises(MiniLean::Error) { @k.add_decl_core(:definition, **data) }
+    @k.declare("broken", @n, nat(1))
+    env, decl, actual = error.kernel_arguments
+    assert_nil env.find_constant("broken")
+    assert_equal data.merge(kind: :definition), decl
+    assert_equal sort(1), actual
+    assert_equal [], MiniLean::Interrupted.new.kernel_arguments
+    assert_equal ["custom"], MiniLean::Error.new("custom").kernel_arguments
+  end
+
+  def test_kernel_whnf_preserves_the_environment_on_failure
+    empty = MiniLean::Checker.new
+    error = assert_raises(MiniLean::Error) { empty.kernel_whnf(proj("String", 0, string("a"))) }
+    env, name = error.kernel_arguments
+    assert_equal "String.ofList", name
+    assert_nil env.find_constant(name)
+    assert_equal nat(3), @k.kernel_whnf(app(lam(@n, var(0)), nat(3)))
+  end
+
   def test_rule_structure_keeps_variable_indices_and_domains
     plain = lam(@n, var(0))
     named = lam(@n, var(0), name: "n", info: :strictImplicit)

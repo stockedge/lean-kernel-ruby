@@ -2516,3 +2516,59 @@ flowchart LR
 `ruby tools/utf8_probe.rb` の VALID 行は、証明の先頭と全引数が期待した式と
 一致するかを示す。EXPLICIT 行の二つの真偽値は、順に証明の構造の一致と、
 文字列そのものの定義的等価性を示す。
+
+## 83. エラーが起きた場所で変数の型を調べ直す
+
+`fun (x : Nat) => x 0` は、自然数を関数として呼び出している。
+型検査が失敗して Ruby が rescue 節に入る頃には、ラムダの内側にいたときの
+束縛はもう使えない。そこで [例外](../lib/diagnostics.rb) が失敗時の環境と
+局所文脈を保存する。`kernel_arguments` を呼ぶと、公式の
+`Lean.Kernel.Exception` の各コンストラクタと同じ順で引数を取り出せる。
+
+```mermaid
+flowchart TD
+  A["ラムダの本体 #0 0 を検査"] --> B["#0 の型は Nat"]
+  B --> C["funExpected が発生"]
+  C --> D["env に大域宣言を保存"]
+  C --> E["entries に局所宣言 x を保存"]
+  C --> F["失敗した適用式 x 0 を復元"]
+  D --> G["env.in_local_context(entries)"]
+  E --> G
+  F --> H["関数の位置にある x を取り出す"]
+  G --> I["kernel_check で Nat を確認"]
+  H --> I
+```
+
+```ruby
+require_relative "lib/prelude"
+k = MiniLean::Prelude.new
+term = k.lam(k.const("Nat"), k.app(k.var(0), k.nat(0)), name: "x")
+begin
+  k.kernel_check(term)
+rescue MiniLean::Error => error
+  raise unless error.kind == :funExpected
+  env, entries, application = error.kernel_arguments
+  _, function, argument = application
+  p argument                                  # ["nat", 0]
+  p function == entries.first.variable         # true
+  p env.in_local_context(entries).kernel_check(function) # ["const", "Nat", []]
+end
+```
+
+`#0` は一番近い束縛を指す。復元時には式と文脈の両方に同じ自由変数を使う。
+同名の変数が二つあっても、名前の文字列を頼りに変数を探す必要はない。
+
+| 例外の種類 | Ruby で取り出す引数の順序 |
+| --- | --- |
+| funExpected | 環境、局所宣言の配列、適用式全体 |
+| appTypeMismatch | 環境、局所宣言の配列、適用式全体、関数の型、引数の型 |
+| letTypeMismatch | 環境、局所宣言の配列、名前、値の型、指定した型 |
+| declTypeMismatch | 環境、登録を試みた宣言、実際の型 |
+| unknownConstant | 環境、定数名 |
+| interrupted | 引数なし |
+
+単独の式には `kernel_check`、`kernel_whnf`、`kernel_is_def_eq?` を使う。
+宣言の検査には `add_decl_core` を使う。これらの入口で例外に環境を添える。
+内部メソッドを直接呼ぶと、環境や登録対象の宣言が nil になる場合がある。
+比較用の [Lean](../tools/Diagnostics.lean) と [Ruby](../tools/diagnostic_probe.rb)
+は、変数の識別子の表現が異なるため、それぞれの環境で参照先と型を確かめる。

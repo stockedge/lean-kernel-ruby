@@ -62,6 +62,16 @@ private def diagnose (label : String) (decl : Declaration) : CoreM Unit := do
   let decl := fun (t v : Expr) ↦ Declaration.defnDecl {
     name := `Probe, levelParams := [], type := t, value := v, hints := .opaque, safety := .safe }
   diagnose "valid" (decl n z)
+  let bad := mkLambda `x .default n (mkApp (mkBVar 0) z)
+  let original ← getEnv
+  let same := match Kernel.check original {} bad with
+    | .error (.funExpected env ctx expr) =>
+      match ctx.getFVarIds with
+      | #[x] => expr == mkApp (mkFVar x) z && (env.find? ``Nat).isSome &&
+          (Kernel.check original ctx (mkFVar x)).toOption == some n
+      | _ => false
+    | _ => false
+  IO.println s!"SCOPE appliedLocal {same}"
   diagnose "unknown" (decl n (mkConst `Absent))
   diagnose "duplicate" (.axiomDecl {name := ``Nat, levelParams := [], type := n, isUnsafe := false})
   diagnose "mismatch" (decl n n)

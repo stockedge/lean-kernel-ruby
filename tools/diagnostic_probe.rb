@@ -70,7 +70,7 @@ module DiagnosticProbe
                 else [first, second.merge(safety: :partial)]
                 end
       k.add_decl_core(:mutual, members: members)
-    elsif label == :mismatch
+    elsif %i[mismatch badHead badType badLet badArg badProj].include?(label)
       k.add_decl_core(:definition, name: "Probe", type: type, value: value, hint: :opaque)
     elsif label == :theorem
       k.theorem("Probe", type, value)
@@ -150,14 +150,24 @@ module DiagnosticProbe
     false
   rescue MiniLean::Error => error
     raise unless error.kind == :appTypeMismatch
-    scope = error.scope
-    t, x, y = scope.entries
-    same = scope.entries.map(&:name) == %w[T x y] && t.info == "implicit" &&
+    env, entries, application, _, actual = error.kernel_arguments
+    t, x, y = entries
+    same = entries.map(&:name) == %w[T x y] && t.info == "implicit" &&
       x.type == t.variable && y.type == t.variable && y.value == x.variable &&
-      scope.details.fetch(:actual) == t.variable &&
-      scope.details.fetch(:application) == app(const("Nat.succ"), y.variable)
-    branch = error.environment.in_local_context(scope.entries)
+      actual == t.variable && application == app(const("Nat.succ"), y.variable)
+    branch = env.in_local_context(entries)
     same && branch.kernel_check(y.variable) == t.variable && branch.whnf(y.variable) == x.variable
+  end
+
+  def applied_local
+    n = const("Nat")
+    MiniLean::Prelude.new.kernel_check(lam(n, app(var(0), nat(0)), name: "x"))
+    false
+  rescue MiniLean::Error => error
+    raise unless error.kind == :funExpected
+    env, entries, expr = error.kernel_arguments
+    x = entries.fetch(0).variable
+    entries.size == 1 && expr == app(x, nat(0)) && env.in_local_context(entries).kernel_check(x) == n
   end
 
   def binder_cases
@@ -188,8 +198,8 @@ module DiagnosticProbe
     abort "binder mismatch: #{binders} vs #{binder_cases}" unless binders == binder_cases
     puts binders
     scopes = out.lines.grep(/^SCOPE /).map(&:strip)
-    expected_scopes = ["SCOPE dependent true", "SCOPE recheck true"]
-    abort "local context mismatch" unless scopes == expected_scopes && dependent_scope
+    expected_scopes = ["SCOPE appliedLocal true", "SCOPE dependent true", "SCOPE recheck true"]
+    abort "local context mismatch" unless scopes == expected_scopes && dependent_scope && applied_local
     puts scopes
     local_rows = out.lines.grep(/^(LOCAL|LETEXPR) /).map(&:strip)
     abort "nondep mismatch: #{local_rows} vs #{nondep_cases}" unless local_rows == nondep_cases

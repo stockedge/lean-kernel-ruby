@@ -59,8 +59,12 @@ module MiniLean
     end
 
     # 単独の式では宇宙パラメータの宣言を要求しない。例外は呼び出し側で扱える。
+    def kernel_whnf(term, ctx = [])
+      kernel_query(ctx) { whnf(term, ctx) }
+    end
+
     def kernel_is_def_eq?(left, right, ctx = [])
-      with_levels(nil) { equal_terms?(left, right, ctx) }
+      kernel_query(ctx) { equal_terms?(left, right, ctx) }
     end
 
     def kernel_is_def_eq_guarded?(left, right, ctx = [])

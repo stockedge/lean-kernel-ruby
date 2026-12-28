@@ -61,10 +61,12 @@ module Utf8Probe
     k = MiniLean::Prelude.new
     expected = out.lines.grep(/^(VALID|EXPLICIT) /).map(&:strip)
     begin
-      MiniLean::Checker.new.whnf(proj("String", 0, string("a")))
+      MiniLean::Checker.new.kernel_whnf(proj("String", 0, string("a")))
       abort "missing String.ofList accepted"
     rescue MiniLean::Error => e
-      raise unless e.kind == :unknownConstant && out.lines.map(&:strip).include?("BARESTR #{e.details.fetch(:name)}")
+      env, name = e.kernel_arguments
+      raise unless e.kind == :unknownConstant && env.find_constant(name).nil?
+      raise unless out.lines.map(&:strip).include?("BARESTR #{name}")
     end
     rows_core, = ModuleReplay.export("Init.Core")
     replay = ModuleReplay.new(ModuleReplay.merge_modules(rows_core))
