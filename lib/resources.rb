@@ -1,0 +1,73 @@
+# frozen_string_literal: true
+
+module MiniLean
+  class Interrupted < Error; end
+  class DepthExceeded < Error; end
+  class HeartbeatExceeded < Error; end
+
+  class Budget
+    attr_reader :depth, :steps
+
+    def initialize(max_depth, max_steps, cancelled)
+      unless [max_depth, max_steps].all? { |n| n.is_a?(Integer) && n >= 0 }
+        raise Error, "limits must be natural numbers"
+      end
+      @max_depth = 16 * max_depth
+      @max_steps = max_steps
+      @cancelled = cancelled
+      @depth = @steps = 0
+    end
+
+    def tick
+      raise Interrupted, "interrupted" if @cancelled&.call
+      @steps += 1
+      raise HeartbeatExceeded, "deterministic timeout" if @max_steps.positive? && @steps > @max_steps
+    end
+
+    def enter
+      tick
+      raise DepthExceeded, "deep recursion detected" if @max_depth.positive? && @depth >= @max_depth
+      @depth += 1
+    end
+
+    def restore(depth)
+      @depth = depth
+    end
+
+    def frame
+      before = depth
+      enter
+      yield
+    ensure
+      restore(before)
+    end
+  end
+
+  # 型推論・弱頭簡約・等価性判定は同じ予算を共有する。
+  module Resources
+    def with_limits(max_rec_depth: 0, max_heartbeats: 0, cancelled: nil)
+      previous = @budget
+      @budget = Budget.new(max_rec_depth, max_heartbeats, cancelled)
+      yield @budget
+    rescue SystemStackError
+      raise DepthExceeded, "Ruby stack exhausted"
+    ensure
+      @budget = previous
+    end
+
+    def infer(...)
+      return super unless @budget
+      @budget.frame { super }
+    end
+
+    def whnf(...)
+      return super unless @budget
+      @budget.frame { super }
+    end
+
+    def equal_terms?(...)
+      return super unless @budget
+      @budget.frame { super }
+    end
+  end
+end

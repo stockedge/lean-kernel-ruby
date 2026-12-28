@@ -1,0 +1,57 @@
+# frozen_string_literal: true
+
+require "minitest/autorun"
+require_relative "../lib/prelude"
+
+class ResourceTest < Minitest::Test
+  include MiniLean::Terms
+
+  def setup
+    @k = MiniLean::Prelude.new
+    @n = const("Nat")
+  end
+
+  def deep(count, base = nat(0))
+    count.times.reduce(base) { |x, _| app(const("Nat.succ"), x) }
+  end
+
+  def test_exact_depth_and_recovery
+    @k.with_limits(max_rec_depth: 1) do |budget|
+      assert_equal @n, @k.infer(deep(15))
+      assert_raises(MiniLean::DepthExceeded) { @k.infer(deep(16)) }
+      assert_equal 0, budget.depth
+      assert_equal @n, @k.infer(nat(2))
+    end
+  end
+
+  def test_large_depth_does_not_wrap
+    @k.with_limits(max_rec_depth: 2**64 + 1) do
+      assert_equal @n, @k.infer(deep(8000))
+      assert_raises(MiniLean::Error) { @k.infer(deep(8000, @n)) }
+    end
+  end
+
+  def test_shared_budget
+    @k.with_limits(max_heartbeats: 2) do |budget|
+      @k.whnf(nat(0))
+      @k.infer(nat(1))
+      assert_equal 2, budget.steps
+      assert_raises(MiniLean::HeartbeatExceeded) { @k.equal_terms?(nat(1), nat(2)) }
+    end
+    assert @k.equal_terms?(nat(1), nat(1))
+  end
+
+  def test_cancel_during_registration
+    family = const("Stop")
+    calls = 0
+    cancel = -> { (calls += 1) > 6 }
+    assert_raises(MiniLean::Interrupted) do
+      @k.with_limits(cancelled: cancel) do
+        @k.inductive({ "Stop" => [sort(1), { "stop" => family }] })
+      end
+    end
+    assert_raises(MiniLean::Error) { @k.infer(family) }
+    @k.inductive({ "Stop" => [sort(1), { "stop" => family }] })
+    assert @k.check(const("stop"), family)
+  end
+end

@@ -61,6 +61,7 @@ module MiniLean
 
     def lazy_delta(left, right, ctx)
       loop do
+        @budget&.tick
         left, f, xs = expose_head(left)
         right, g, ys = expose_head(right)
         return [left, left] if left == right

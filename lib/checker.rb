@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "terms"
+require_relative "resources"
 require_relative "context"
 require_relative "binders"
 require_relative "levels"
@@ -14,6 +15,7 @@ require_relative "reduction"
 
 module MiniLean
   class Checker
+    prepend Resources
     include Terms
     include Context
     include Environment
@@ -94,7 +96,7 @@ module MiniLean
         universe(domain, context)
         pi(domain, infer(body, [domain, *context]))
       in ["app", fn, arg]
-        apply_type(whnf(infer(fn, context), context), arg, context)
+        infer_application(fn, arg, context)
       in ["let", type, value, body]
         universe(type, context)
         check(value, type, context)
@@ -106,14 +108,31 @@ module MiniLean
 
     private
 
-    def apply_type(fn_type, arg, context)
-      case fn_type
-      in ["pi", domain, result]
-        check(arg, domain, context)
-        substitute(result, arg)
-      else
-        raise Error, "expected a function"
+    # f (g (... x)) の途中で待つ型を Ruby のコールスタックから配列に移す。
+    def infer_application(fn, arg, context)
+      initial = @budget&.depth
+      pending = []
+      loop do
+        type = whnf(infer(fn, context), context)
+        raise Error, "expected a function" unless type.first == "pi"
+        pending << [type, arg]
+        break unless arg.is_a?(Array) && arg.first == "app" && arg.size == 3
+        @budget&.enter
+        _, fn, arg = arg
       end
+
+      actual = infer(arg, context)
+      until pending.empty?
+        (_, domain, result), value = pending.pop
+        unless equal_terms?(actual, domain, context)
+          raise Error, "expected #{domain.inspect}, inferred #{actual.inspect}"
+        end
+        actual = substitute(result, value)
+        @budget&.restore(initial + pending.size - 1) unless pending.empty?
+      end
+      actual
+    ensure
+      @budget&.restore(initial)
     end
   end
 end

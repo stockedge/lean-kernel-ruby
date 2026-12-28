@@ -450,3 +450,36 @@ flowchart TD
 [直接比較](../tools/Safety.lean) の forward は x の本体で、T 型の値を受け取る恒等関数に 3 を渡す。T の宣言が後にあっても本体の検査時には展開できる。header では宣言の型そのものに T が現れるため、最初の段階で拒否される。
 
 [実装](../lib/environment.rb) では mutual の delta_limit がグループの検査中に partial と unsafe の本体を展開できる回数を制限する。既定値は 10000。公式のハートビートとは単位が異なる。[テスト](../test/safety_test.rb) では上限を 8 に下げて循環参照を止め、失敗したグループの名前が再利用できることを確認する。
+
+## 23　深い式と検査の中断
+
+[with_limits](../lib/resources.rb) に渡す三つの設定は、異なる理由で検査を止める。
+
+| 設定 | 何を検査するか | 例外 |
+|---|---|---|
+| max_rec_depth | 同時に開いている処理の深さ | DepthExceeded |
+| max_heartbeats | 計算の累計ステップ | HeartbeatExceeded |
+| cancelled | 呼び出し側からの中断要求 | Interrupted |
+
+例えば f (g (h x)) の型を求めるとき、外側の関数から必要な引数型を調べ、内側から順に照合する。[infer_application](../lib/checker.rb) はこの待ち行列を配列で表す。最後に積んだ型から取り出すため、Ruby のメソッドを一段ずつ再帰呼び出しする必要がない。
+
+```mermaid
+flowchart LR
+  F["f の型を積む"] --> G["g の型を積む"]
+  G --> H["h の型を積む"]
+  H --> X["x の型を推論"]
+  X --> A["h の引数型と照合"]
+  A --> B["g の引数型と照合"]
+  B --> C["f の引数型と照合"]
+```
+
+深さは内側へ進むと増え、戻ると減る。ステップ数は戻っても減らない。公式カーネルの深さ設定は内部で16倍される。設定が 1 の場合、Nat.succ を15段重ねると末尾の Nat.zero も含めて深さ16となる。もう一段加えると拒否される。
+
+```ruby
+k.with_limits(max_rec_depth: 256, max_heartbeats: 100_000) do |budget|
+  k.check(term, expected)
+  puts budget.steps
+end
+```
+
+数値設定の 0 はこの教材では無制限を表す。ハートビートは Ruby の型推論・簡約・比較などの処理回数で近似している。深い関数適用以外には Ruby 自体のスタック制限が残る。[回帰テスト](../test/resource_test.rb) では中断後に仮登録を取り消し、同じ名前を使えることも確認する。

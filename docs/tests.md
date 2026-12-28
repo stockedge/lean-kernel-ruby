@@ -9,10 +9,12 @@ elan toolchain install leanprover/lean4:v4.37.1
 ruby tools/upstream.rb
 ```
 
-初回は [Lean 4 の tests/elab](https://github.com/leanprover/lean4/tree/6be762c4573d467cf3159beda61a8e74cc269a36/tests/elab) から6ファイルを tmp に取得します。再実行時も SHA-256 を照合します。ハッシュが一致しない場合は停止します。ローカルで修正したファイルがあれば別の場所に保存してから、該当するキャッシュを取り除いて再取得してください。
+初回は [Lean 4 の tests/elab](https://github.com/leanprover/lean4/tree/6be762c4573d467cf3159beda61a8e74cc269a36/tests/elab) から8ファイルを tmp に取得します。再実行時も SHA-256 を照合します。ハッシュが一致しない場合は停止します。ローカルで修正したファイルがあれば別の場所に保存してから、該当するキャッシュを取り除いて再取得してください。
 
 | ファイル | 使う箇所 | Ruby が確認すること |
 |---|---|---|
+| kernelMaxRecDepth.lean | mkDeepNat の定義 | 深さ20件とハートビート2件の結果 |
+| kernelInterrupt.lean | ファイル全体を Lean で実行 | 中断済みの宣言を拒否 |
 | inductive1.lean | L1 と L2 と各コンストラクタ | Ruby が生成した再帰子2個の型と公式の型を比較 |
 | kernel1.lean | a1〜a3 と期待値2件 | 100 + 100 は 200 と等しく、20 と異なる |
 | kernel2.lean | c1、c2 と期待値1件 | 30000000000 + 10000000000 は 40000000000 と等しい |
@@ -82,3 +84,9 @@ PARAM に続く最初の二つの値は、コンストラクタのパラメー�
 `ruby tools/safety_probe.rb` で23件を比較する。[Lean 側](../tools/Safety.lean) から Environment.addDeclCore に直接渡し、[Ruby 側](../tools/safety_probe.rb) では同じ型と本体を組み立てる。SAFETY の次に元の安全性区分、ケース名、公式の受理結果が並ぶ。
 
 single は一要素の相互定義、header は同一グループの名前を型で使用、forward は後続の名前を本体で使用、self は自己参照、duplicate は名前の重複を試す。safe は相互定義グループの区分として許されない。partial と unsafe にはさらに登録済みの型の展開と、各区分からの参照の4件ずつがある。
+
+## 深さ制限と中断
+
+[比較スクリプト](../tools/limit_probe.rb) は公式の mkDeepNat を [Limits.lean](../tools/Limits.lean) と組み合わせる。Nat.succ の段数を 15、16、31、32、8000、深さ設定を 1、2、256、100000 に変えた20組で、受理と深さ超過を区別する。8000段でのハートビート上限は 1 と 10000000 の二つを試す。両端の結果の一致は途中の全しきい値の一致を意味しない。
+
+中断の公式テストは別タスクでのトークンの通知と例外種別も検証する。Ruby 側は中断済みの状態で同じ宣言を検査し、Interrupted を確認する。Ruby のコールバックは Lean のスレッド間通知を再現するものではない。
