@@ -110,12 +110,10 @@ module MiniLean
         sort(Levels.succ(u))
       in ["proj", name, index, value]
         projection_type(name, index, value, context)
-      in ["str", String]
-        lookup(const("String"))
-        const("String")
+      # リテラルの型名はカーネルが知っている。型名そのものの検査は別の操作。
+      in ["str", String] then const("String")
       in ["nat", Integer => n] if n >= 0
         check_nat_bytes(nat_bytes(n))
-        lookup(const("Nat"))
         const("Nat")
       in ["const", String, Array]
         lookup(term)

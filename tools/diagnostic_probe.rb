@@ -75,6 +75,19 @@ module DiagnosticProbe
     ruby = cases.map { |label, args| "DIAG #{label} #{diagnose(label, *args)}" }
     abort "Lean only: #{official - ruby}, Ruby only: #{ruby - official}" unless official.sort == ruby.sort
     puts official
+    bare = out.lines.grep(/^BARE /).map(&:strip)
+    abort "empty environment mismatch: #{bare}" unless bare == bare_cases
+    puts bare
+  end
+
+  def bare_cases
+    k = MiniLean::Checker.new
+    terms = { nat: nat(7), str: ["str", "abc"], natType: const("Nat"), strType: const("String") }
+    terms.map do |label, term|
+      "BARE #{label} #{k.infer(term).fetch(1)}"
+    rescue MiniLean::Error => error
+      "BARE #{label} #{error.kind}"
+    end
   end
 end
 

@@ -82,3 +82,12 @@ private def diagnose (label : String) (decl : Declaration) : CoreM Unit := do
   diagnose "recursive" (projection ``ProbeLoop 0 loopType loopType)
   diagnose "dependent" (projection ``ProbeDependent 1 (mkConst ``ProbeDependent) eqZero)
   diagnose "independent" (projection ``ProbeIndependent 1 (mkConst ``ProbeIndependent) eqZero)
+
+#eval show IO Unit from do
+  let env ← mkEmptyEnvironment
+  for (label, term) in [("nat", mkRawNatLit 7), ("str", mkStrLit "abc"),
+      ("natType", mkConst ``Nat), ("strType", mkConst ``String)] do
+    let result := match Kernel.check env {} term with
+      | .ok t => toString t
+      | .error e => category e
+    IO.println s!"BARE {label} {result}"

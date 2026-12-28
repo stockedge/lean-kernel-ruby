@@ -26,6 +26,11 @@ class DiagnosticTest < Minitest::Test
     assert_raises(MiniLean::Error) { @k.infer(local) }
   end
 
+  def test_builtin_literal_types_in_an_empty_environment
+    assert_equal ["BARE nat Nat", "BARE str String", "BARE natType unknownConstant",
+                  "BARE strType unknownConstant"], DiagnosticProbe.bare_cases
+  end
+
   def test_single_constructor_projections
     DiagnosticProbe.install_projection_types(@k)
     value = app(const("ProbeIndexed.mk"), nat(7))

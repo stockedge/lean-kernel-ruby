@@ -1142,3 +1142,31 @@ flowchart LR
 この方法ではファイルを二度読む。日本語の名前や Windows の改行があっても
 位置がずれないよう、長さはバイト単位で数える。読み直した行の SHA-256 は
 入力の変更を検出するために使う。証明が正しいかは毎回カーネルが検査する。
+
+## 42. 空の環境で 7 の型を調べる
+
+Ruby で `MiniLean::Checker.new` を作ると、まだ Nat も String も
+宣言されていない。ここで数値 7 の型を尋ねると Nat が返る。
+続けて、その Nat 自体の型を尋ねると例外になる。
+
+```ruby
+require_relative "lib/checker"
+k = MiniLean::Checker.new
+t = k.infer(k.nat(7)) # ["const", "Nat", []]
+k.infer(t)            # unknownConstant
+```
+
+```mermaid
+flowchart TD
+  I["infer に入力"] --> L["リテラル 7"]
+  I --> C["定数 Nat"]
+  L --> S["大きさの上限を検査"]
+  S --> N["Nat という型を表す項を返す"]
+  C --> E{"環境に Nat の宣言があるか"}
+  E -->|ある| T["宣言された型を返す"]
+  E -->|ない| X["unknownConstant"]
+```
+
+文字列リテラルと定数 String にも同じ違いがある。型名を返すだけでは
+宣言は追加されない。[公式版](../tools/Diagnostics.lean) と
+[Ruby 版](../tools/diagnostic_probe.rb) の BARE という出力で4件を照合できる。
