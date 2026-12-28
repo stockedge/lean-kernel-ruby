@@ -2,6 +2,7 @@
 
 require "open3"
 require_relative "../lib/prelude"
+require_relative "module_replay"
 
 module DiagnosticProbe
   extend MiniLean::Terms
@@ -109,6 +110,35 @@ module DiagnosticProbe
     actual = count_cases
     abort "unfold counts: #{counts} vs #{actual}" unless counts == actual
     puts counts
+    eager = out.lines.grep(/^EAGER /).map(&:strip)
+    actual = eager_cases
+    abort "eager reduction: #{eager} vs #{actual}" unless eager.size == 3 && eager == actual
+    puts eager
+  end
+
+  # 簡略版 Prelude の Nat.mul は公理なので、公式の再帰定義を読み込む。
+  def eager_cases
+    rows, = ModuleReplay.export("Init.Core")
+    replay = ModuleReplay.new(ModuleReplay.merge_modules(rows))
+    roots = %w[Nat.mul eagerReduce]
+    results = replay.run(roots: roots)
+    abort "missing eager dependencies" unless roots.all? { |name| results.fetch(name).first == "checked" }
+    k = replay.checker
+    n = const("Nat")
+    k.definition("EagerTwo", pi(n, n), lam(n, nat(2)))
+    predicate = k.declare("EagerP", pi(n, sort(0)))
+    product = app(const("Nat.mul"), app(const("EagerTwo"), var(0)), nat(3))
+    type = app(predicate, product)
+    give = k.declare("EagerGive", pi(n, type))
+    take = k.declare("EagerTake", pi(app(predicate, nat(6)), n))
+    k.enable_diagnostics
+    [false, true, false].each_with_index.map do |eager, index|
+      k.reset_diagnostics
+      proof = app(give, var(0))
+      proof = app(const("eagerReduce", 0), type, proof) if eager
+      k.definition("TryEager#{index}", pi(n, n), lam(n, app(take, proof)))
+      "EAGER #{eager} #{k.unfold_counts.fetch('Nat.mul', 0)}"
+    end
   end
 
   def count_cases

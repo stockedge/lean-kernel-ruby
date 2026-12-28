@@ -69,6 +69,9 @@ module MiniLean
       in [["mdata", _, x], ["mdata", _, y]]
         return equal_terms?(x, y, ctx)
       else
+        if right == const("Bool.true") && (@eager_reduce || !@comparisons.has_local?(left))
+          return true if whnf(left, ctx) == right
+        end
         proof_result = compare_proofs(left, right, ctx)
         return proof_result unless proof_result.nil?
       end

@@ -136,3 +136,25 @@ def CountOuter := CountAlias
   for env in [off, one, two, recEnv, recEnv.enableDiag false, recEnv.resetDiag] do
     let count := fun n ↦ ((env.getDiagnostics.unfoldCounter.find? n).getD 0)
     IO.println s!"COUNT {env.isDiagnosticsEnabled} {count ``CountOuter} {count ``CountAlias} {count ``Bool.rec}"
+
+def EagerTwo (_ : Nat) := 2
+axiom EagerP : Nat → Prop
+axiom EagerGive (x : Nat) : EagerP (Nat.mul (EagerTwo x) 3)
+axiom EagerTake : EagerP 6 → Nat
+
+#eval show CoreM Unit from do
+  let base := ((← getEnv).toKernelEnv.enableDiag true).resetDiag
+  let n := mkConst ``Nat
+  let x := mkBVar 0
+  let product := mkApp2 (mkConst ``Nat.mul) (mkApp (mkConst ``EagerTwo) x) (mkRawNatLit 3)
+  let ty := mkApp (mkConst ``EagerP) product
+  let proof := mkApp (mkConst ``EagerGive) x
+  for eager in [false, true, false] do
+    let arg := if eager then mkApp2 (mkConst ``eagerReduce [.zero]) ty proof else proof
+    let decl := Declaration.defnDecl {
+      name := `TryEager, levelParams := [], type := mkForall `x .default n n,
+      value := mkLambda `x .default n (mkApp (mkConst ``EagerTake) arg),
+      hints := .opaque, safety := .safe }
+    let .ok env := base.addDeclCore 1000000 1000 decl none | throwError "eager probe"
+    let count := (env.getDiagnostics.unfoldCounter.find? ``Nat.mul).getD 0
+    IO.println s!"EAGER {eager} {count}"

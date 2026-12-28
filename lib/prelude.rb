@@ -15,6 +15,8 @@ module MiniLean
       inductive({ "Nat" => [sort(1), constructors] })
       declare("Nat.add", pi(n, pi(n, n)))
       install_equality(:u)
+      polymorphic("eagerReduce", [:u], pi(sort(:u), pi(var(0), var(1))),
+                  lam(sort(:u), lam(var(0), var(0))))
       install_subtype(:u)
       install_quotient
       install_primitives

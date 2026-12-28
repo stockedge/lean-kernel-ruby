@@ -1650,3 +1650,35 @@ flowchart TD
 [比較試験](../tools/diagnostic_probe.rb) は `ruby tools/diagnostic_probe.rb` で実行できる。
 三つの DETAIL 行は [Lean 側](../tools/Diagnostics.lean) と Ruby 側が
 それぞれ例外から該当する式を取り出して期待値と比較した結果を示す。
+
+## 58. eagerReduce が変えるのは計算の順序
+
+自然数を受け取って常に 2 を返す関数を `EagerTwo` とする。
+変数 x の値が分からなくても、`Nat.mul (EagerTwo x) 3` は 6 になる。
+では、この式を含む命題の証明を、6 を使って書いた命題の証明として渡すとき、
+カーネルはいつ掛け算を計算するだろうか。
+
+```mermaid
+flowchart TD
+  A["引数の型 P (Nat.mul (EagerTwo x) 3) と P 6 を比較"] --> B{"引数は eagerReduce α h ?"}
+  B -->|通常の h| C["x が残るので Nat.mul の定義を展開"]
+  B -->|はい| D["EagerTwo x を先に 2 へ簡約"]
+  C --> E["計算結果は 6"]
+  D --> F["数値演算で 2 × 3 を計算"]
+  F --> E
+  E --> G["比較を終えて元の設定に戻す"]
+```
+
+`eagerReduce` 自身は受け取った値をそのまま返す関数だ。
+[argument_matches?](../lib/checker.rb) は型と値の二引数がそろった形を検出し、
+比較中だけ先に計算することを許す。例外が出ても Ruby の `ensure` が設定を戻す。
+この設定は [自然数演算](../lib/delta.rb) と
+[右辺が Bool.true の比較](../lib/reduction.rb) で参照する。
+
+[TermIndex](../lib/term_index.rb) は式の外の変数を参照するか記録する。
+`lam(n, var(0))` の変数はこの λ に束縛されているので、式全体は閉じている。
+一方、λ の本体だけを比較するときの `var(0)` は外の変数を指す。
+
+`ruby tools/diagnostic_probe.rb` は公式の掛け算の定義を読み込み、
+通常、指定あり、再び通常の順に同じ比較を行う。EAGER 行の末尾は
+`Nat.mul` の展開回数で、公式版も Ruby 版も 1、0、1 となる。

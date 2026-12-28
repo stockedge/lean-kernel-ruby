@@ -70,7 +70,7 @@ module MiniLean
         left, f, xs = expose_head(left)
         right, g, ys = expose_head(right)
         return [left, left] if @comparisons.same_syntax?(left, right)
-        if @lean_nat
+        if @lean_nat && (@eager_reduce || !(@comparisons.has_local?(left) || @comparisons.has_local?(right)))
           x = literal_call(f, xs, ctx)
           y = literal_call(g, ys, ctx)
           if (x && x != left) || (y && y != right)

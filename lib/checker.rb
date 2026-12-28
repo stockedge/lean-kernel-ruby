@@ -160,6 +160,17 @@ module MiniLean
       end
     end
 
+    # eagerReduce α x の型を期待する型と比べる間だけ、開いた式も先に計算する。
+    def argument_matches?(value, actual, domain, context)
+      previous = @eager_reduce
+      if value in ["app", ["app", ["const", "eagerReduce", _], _], _]
+        @eager_reduce = true
+      end
+      equal_terms?(actual, domain, context)
+    ensure
+      @eager_reduce = previous
+    end
+
     # f (g (... x)) の途中で待つ型を Ruby のコールスタックから配列に移す。
     def infer_application(application, context)
       initial = @budget&.depth
@@ -188,7 +199,7 @@ module MiniLean
         type, application = pending.pop
         _, domain, result = type
         value = application.last
-        unless equal_terms?(actual, domain, context)
+        unless argument_matches?(value, actual, domain, context)
           mismatch(:appTypeMismatch, value, domain, actual, application: application, fun_type: type)
         end
         actual = substitute(result, value)

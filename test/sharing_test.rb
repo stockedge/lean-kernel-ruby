@@ -7,6 +7,16 @@ require "tempfile"
 class SharingTest < Minitest::Test
   include MiniLean::Terms
 
+  def test_local_variables_for_eager_reduction
+    index = MiniLean::TermIndex.new
+    n = const("Nat")
+    assert index.has_local?(var(0))
+    refute index.has_local?(lam(n, var(0)))
+    assert index.has_local?(lam(n, var(1)))
+    assert index.has_local?(lam(n, app(["fvar", :f], var(0))))
+    refute index.has_local?(bind(n, nat(0), var(0)))
+  end
+
   def test_equal_independently_built_shared_terms
     k = MiniLean::Checker.new
     n = k.declare("Nat", sort(1))

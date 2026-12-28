@@ -190,6 +190,21 @@ class ModuleReplay
   end
 end
 
+def ModuleReplay.export(target)
+  raise ArgumentError unless target.match?(/\AInit(?:\.[A-Za-z0-9_]+)*\z/)
+  directory = "tmp/#{target}"
+  FileUtils.mkdir_p(directory)
+  parts = %w[Export TermTable Module].map { |file| File.read("tools/#{file}.lean", encoding: "UTF-8") }
+  script = "#{directory}/Module.lean"
+  File.write(script, (["import Lean.CoreM", "import #{target}"] + parts).join("\n"), encoding: "UTF-8")
+  path = "#{directory}/modules.jsonl"
+  out, status = Open3.capture2e({ "REPLAY_MODULE" => target }, "lean", script)
+  abort out unless status.success?
+  rows = ModuleNodes.read_rows(path)
+  abort "incomplete export" unless out.lines.map(&:strip).include?("EXPORTED #{rows.size}") && rows.any?
+  [rows, out]
+end
+
 if $PROGRAM_NAME == __FILE__
   Dir.chdir(File.expand_path("..", __dir__))
   require "optparse"
@@ -209,15 +224,7 @@ if $PROGRAM_NAME == __FILE__
   target = targets.first || "Init.Prelude"
   abort "expected one Init module" unless targets.size <= 1 && target.match?(/\AInit(?:\.[A-Za-z0-9_]+)*\z/)
   directory = "tmp/#{target}"
-  FileUtils.mkdir_p(directory)
-  parts = %w[Export TermTable Module].map { |file| File.read("tools/#{file}.lean", encoding: "UTF-8") }
-  script = "#{directory}/Module.lean"
-  File.write(script, (["import Lean.CoreM", "import #{target}"] + parts).join("\n"), encoding: "UTF-8")
-  path = "#{directory}/modules.jsonl"
-  out, status = Open3.capture2e({ "REPLAY_MODULE" => target }, "lean", script)
-  abort out unless status.success?
-  rows = ModuleNodes.read_rows(path)
-  abort "incomplete export" unless out.lines.map(&:strip).include?("EXPORTED #{rows.size}") && rows.any?
+  rows, out = ModuleReplay.export(target)
   entries = ModuleReplay.merge_modules(rows)
   module_names = JSON.parse(out.lines.find { |line| line.start_with?("MODULES ") }.delete_prefix("MODULES "))
   indices = module_names.each_with_index.to_h

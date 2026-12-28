@@ -9,6 +9,7 @@ module MiniLean
       @by_object = ObjectSpace::WeakMap.new
       @by_shape = {}
       @ranges = []
+      @has_fvar = []
     end
 
     def id(root)
@@ -31,7 +32,13 @@ module MiniLean
         key = [current.class]
         children.each { |child| key << shape_component(child) }
         @by_object[current] = @by_shape[key] ||= @by_shape.length
-        @ranges[@by_object[current]] ||= loose_range(children)
+        index = @by_object[current]
+        unless @ranges[index]
+          @ranges[index] = loose_range(children)
+          @has_fvar[index] = children.first == "fvar" || children.any? do |child|
+            composite?(child) && @has_fvar.fetch(@by_object[child])
+          end
+        end
         stack.pop
       end
       @by_object[root]
@@ -40,6 +47,12 @@ module MiniLean
     # 外の束縛を一つも参照しない式は、どの文脈でも同じ意味を持つ。
     def context_id(context, *ids)
       id(context) if ids.any? { |i| @ranges[i].positive? }
+    end
+
+    # Ruby の束縛変数も、現在の式の外を指せば公式版の局所変数に相当する。
+    def has_local?(term)
+      index = id(term)
+      @ranges[index].positive? || @has_fvar[index]
     end
 
     def closed_at?(term, depth)
