@@ -1751,3 +1751,47 @@ flowchart TD
 `Nat.pow 2 3` を再帰の回数として使う。8 バイトと 16 バイトの上限では
 累乗の計算前にサイズの見積もりが上限を超える。`PROJ true false` の
 最初の値は両辺が等しいこと、次の値は左辺単独の弱頭簡約が失敗したことを表す。
+
+## 61. 型検査で拒否する射影を簡約するとどうなるか
+
+Ruby で `proj("List", 0, xs)` を作ってみよう。xs は `List.cons Nat 0 []` とする。
+配列を作るだけなら自由だが、これを宣言の中で使えるかどうかは型検査が決める。
+
+```mermaid
+flowchart TD
+  A["List の第 0 フィールドを要求"] --> B["infer で型検査"]
+  A --> C["whnf で簡約だけを実行"]
+  B --> D["List には nil と cons がある"]
+  D --> E["invalidProj で拒否"]
+  C --> F["List.cons の所属は List"]
+  F --> G["型パラメータ Nat を飛ばす"]
+  G --> H["先頭の要素 0 が得られる"]
+```
+
+簡約が進んでも、式が正しいことの証明にはならない。
+[projection_type と constructor_field](../lib/recursor.rb) を読み比べると、
+前者は型の定義を、後者は目の前のコンストラクタの引数を調べることが分かる。
+構造体名が違う場合や番号が範囲外の場合は元の射影が残る。
+[比較試験](../tools/Diagnostics.lean) の FIELD 行には型検査の結果と、
+簡約結果が元の式、リスト、数値 0 のどれに一致したかを順に表示する。
+
+### 文字列の第 1 フィールドは証明
+
+文字列の第 0 フィールドにはバイト列が、第 1 フィールドにはそのバイト列が
+正しい UTF-8 であることの証明が入る。`"茶🍵"` の場合を追ってみよう。
+
+```mermaid
+flowchart TD
+  A["茶🍵"] --> B["chars = Char.ofNat 33590 と Char.ofNat 127861 のリスト"]
+  B --> C["bytes = List.utf8Encode chars"]
+  C --> D["rfl ByteArray bytes"]
+  B --> E["ByteArray.IsValidUTF8.intro bytes chars 証明"]
+  C --> E
+  D --> E
+```
+
+[expand_string](../lib/strings.rb) はこの証明を直接組み立てる。
+公式の String.ofList を展開して得る補助定理とは、弱頭簡約したときの形が違う。
+同じ命題の証明は定義的等価性の判定で区別できないので、
+[比較試験](../tools/utf8_probe.rb) では型を検査した後、配列の構造も比較する。
+教材の Prelude と公式モジュールを再構築した環境の両方で実行する。

@@ -3,6 +3,7 @@
 require "open3"
 require "json"
 require_relative "../lib/prelude"
+require_relative "module_replay"
 
 module Utf8Probe
   extend MiniLean::Terms
@@ -31,12 +32,41 @@ module Utf8Probe
     [record, k.equal_terms?(tail, expected_tail), bytes]
   end
 
+  # 定義的に等しくても証明の形は違い得るので、ここでは配列を直接比較する。
+  def literal_proofs(k)
+    ["", "a", "茶🍵"].map do |text|
+      char = const("Char")
+      chars = app(const("List.nil", 0), char)
+      text.codepoints.reverse_each do |code|
+        chars = app(const("List.cons", 0), char, app(const("Char.ofNat"), nat(code)), chars)
+      end
+      bytes = app(const("List.utf8Encode"), chars)
+      refl = app(const("rfl", 1), const("ByteArray"), bytes)
+      expected = app(const("ByteArray.IsValidUTF8.intro"), bytes, chars, refl)
+      field = proj("String", 1, ["str", text])
+      proof = k.whnf(field)
+      k.check(proof, k.infer(field))
+      "VALID #{text.length} #{proof == expected}"
+    end
+  end
+
   def compare
     out, status = Open3.capture2e("lean", "tools/Utf8.lean")
     abort out unless status.success?
     rows = out.lines.grep(/^UTF8 /)
     abort "incomplete UTF-8 checks" unless rows.size == 13
     k = MiniLean::Prelude.new
+    expected = out.lines.grep(/^VALID /).map(&:strip)
+    rows_core, = ModuleReplay.export("Init.Core")
+    replay = ModuleReplay.new(ModuleReplay.merge_modules(rows_core))
+    roots = %w[String.ofList Char.ofNat rfl]
+    result = replay.run(roots: roots)
+    abort "missing string dependencies" unless roots.all? { |name| result.fetch(name).first == "checked" }
+    abort "unexpected Lean proof" unless expected == (0..2).map { |i| "VALID #{i} true" }
+    [k, replay.checker].each do |checker|
+      abort "string proof mismatch" unless literal_proofs(checker) == expected
+    end
+    puts expected
     k.assuming(app(const("List", 0), const("Char"))) do |xs|
       rows.each do |line|
         _, code, record, same, bytes = line.split

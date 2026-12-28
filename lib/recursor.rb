@@ -164,16 +164,27 @@ module MiniLean
     end
 
     def reduce_projection(name, index, value, ctx)
+      return unless projection_index?(index)
       constructor_field(name, index, whnf(value, ctx))
+    end
+
+    # 64 ビット版 Lean の小さい Nat はタグを除く 63 ビットに収まる。
+    def projection_index?(index)
+      index.is_a?(Integer) && index.between?(0, (1 << 63) - 1)
     end
 
     # すでにコンストラクタが見えている場合だけ、他のフィールドに触れずに取り出す。
     def constructor_field(name, index, subject)
-      count, ctor, = @projections.fetch(name)
+      return unless projection_index?(index)
       subject = expand_string(subject.last) if subject.first == "str"
       head, args = spine(subject)
-      return args.fetch(count + index) if head.first == "const" && head[1] == ctor
-      nil
+      return unless head.first == "const" && @declaration_kinds[head[1]] == :constructor
+
+      # 型検査と違い、簡約では実際のコンストラクタの所属と引数列を見る。
+      info = @family_details.fetch(head[1])
+      return unless info.fetch(:inductive) == name
+      position = info.fetch(:params) + index
+      args[position] if position < args.size
     end
   end
 end

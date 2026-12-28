@@ -12,6 +12,10 @@ class Utf8Test < Minitest::Test
     @chars = app(const("List", 0), @char)
   end
 
+  def test_literal_validity_proof_structure
+    assert_equal ["VALID 0 true", "VALID 1 true", "VALID 2 true"], Utf8Probe.literal_proofs(@k)
+  end
+
   def test_unresolved_tail_is_preserved
     @k.assuming(@chars) do |xs|
       [0, 127, 128, 2047, 2048, 0xd7ff, 0xe000, 65535, 65536, 0x1f375, 0x10ffff].each do |code|

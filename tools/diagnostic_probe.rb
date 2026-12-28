@@ -100,6 +100,10 @@ module DiagnosticProbe
     expected = %w[badHead badArg badProj].map { |name| "DETAIL #{name} true" }
     abort "exception details: #{details} vs #{actual}" unless details == expected && actual == expected
     puts details
+    fields = out.lines.grep(/^FIELD /).map(&:strip)
+    actual = field_cases
+    abort "projection fields: #{fields} vs #{actual}" unless fields == actual
+    puts fields
     bare = out.lines.grep(/^BARE /).map(&:strip)
     abort "empty environment mismatch: #{bare}" unless bare == bare_cases
     puts bare
@@ -114,6 +118,27 @@ module DiagnosticProbe
     actual = eager_cases
     abort "eager reduction: #{eager} vs #{actual}" unless eager.size == 3 && eager == actual
     puts eager
+  end
+
+  def field_cases
+    k = MiniLean::Prelude.new
+    n = const("Nat")
+    z = nat(0)
+    xs = app(const("List.cons", 0), n, z, app(const("List.nil", 0), n))
+    arr = app(const("Array.mk", 0), n, xs)
+    terms = { field: proj("Array", 0, arr), missing: proj("Array", 1, arr),
+              wrong: proj("String", 0, arr), unknown: proj("Absent", 0, arr),
+              many: proj("List", 0, xs), huge: proj("Array", 2**80, arr) }
+    terms.map do |label, expr|
+      kind = begin
+        k.infer(expr)
+        :ok
+      rescue MiniLean::Error => e
+        e.kind
+      end
+      result = k.whnf(expr)
+      "FIELD #{label} #{kind} #{result == expr} #{result == xs} #{result == z}"
+    end
   end
 
   # 簡略版 Prelude の Nat.mul は公理なので、公式の再帰定義を読み込む。

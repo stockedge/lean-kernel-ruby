@@ -1,6 +1,21 @@
 import Lean.CoreM
 open Lean
 
+#eval show CoreM Unit from do
+  let env ← getEnv
+  for text in ["", "a", "茶🍵"] do
+    let char := mkConst ``Char
+    let mut chars := mkApp (mkConst ``List.nil [.zero]) char
+    for c in text.toList.reverse do
+      let item := mkApp (mkConst ``Char.ofNat) (mkRawNatLit c.toNat)
+      chars := mkApp3 (mkConst ``List.cons [.zero]) char item chars
+    let bytes := mkApp (mkConst ``List.utf8Encode) chars
+    let refl := mkApp2 (mkConst ``rfl [.one]) (mkConst ``ByteArray) bytes
+    let expected := mkApp3 (mkConst ``ByteArray.IsValidUTF8.intro) bytes chars refl
+    let field := mkProj ``String 1 (mkStrLit text)
+    let proof ← ofExceptKernelException (Kernel.whnf env {} field)
+    IO.println s!"VALID {text.length} {proof == expected}"
+
 -- xs は中身の分からないリスト。先頭にだけ既知の文字を置く。
 #eval show CoreM Unit from do
   let env ← getEnv

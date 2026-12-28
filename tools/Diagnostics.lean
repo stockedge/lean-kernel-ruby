@@ -117,6 +117,24 @@ private def diagnose (label : String) (decl : Declaration) : CoreM Unit := do
     IO.println s!"BRANCH {value.map toString |>.getD "none"} {(add env 3).isOk}"
 
 def CountAlias := Nat
+
+-- 型検査に失敗した式も、簡約単独の振る舞いは別に測る。
+#eval show CoreM Unit from do
+  let env ← getEnv
+  let n := mkConst ``Nat
+  let z := mkRawNatLit 0
+  let nil := mkApp (mkConst ``List.nil [.zero]) n
+  let xs := mkApp3 (mkConst ``List.cons [.zero]) n z nil
+  let arr := mkApp2 (mkConst ``Array.mk [.zero]) n xs
+  for (label, expr) in [("field", mkProj ``Array 0 arr), ("missing", mkProj ``Array 1 arr),
+      ("wrong", mkProj ``String 0 arr), ("unknown", mkProj `Absent 0 arr),
+      ("many", mkProj ``List 0 xs), ("huge", mkProj ``Array (2^80) arr)] do
+    let kind := match Kernel.check env {} expr with
+      | .ok _ => "ok"
+      | .error e => category e
+    let result ← ofExceptKernelException (Kernel.whnf env {} expr)
+    IO.println s!"FIELD {label} {kind} {result == expr} {result == xs} {result == z}"
+
 def CountOuter := CountAlias
 
 #eval show CoreM Unit from do

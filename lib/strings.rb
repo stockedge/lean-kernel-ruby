@@ -96,15 +96,16 @@ module MiniLean
       tail
     end
 
-    # 正当性の証拠は元の文字列と、再符号化した結果との等式から作る。
+    # String.ofList を展開すると補助定理で止まる。リテラルは証明も直接組み立てる。
     def expand_string(text)
       chars = literal_list(const("Char"), text.codepoints, "Char.ofNat")
       string_record(chars)
     end
 
+    # 正当性の証拠を再符号化した結果との等式から作る。
     def string_record(chars)
       bytes = app(const("List.utf8Encode"), chars)
-      refl = app(const("Eq.refl", 1), const("ByteArray"), bytes)
+      refl = app(const("rfl", 1), const("ByteArray"), bytes)
       proof = app(const("ByteArray.IsValidUTF8.intro"), bytes, chars, refl)
       app(const("String.ofByteArray"), bytes, proof)
     end
