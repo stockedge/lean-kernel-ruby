@@ -174,12 +174,18 @@ module MiniLean
       in ["app", _, _]
         head, args = spine(term)
         type = known_type(head, ctx)
+        pending = []
         args.each do |arg|
-          type = whnf(type, ctx) unless type.first == "pi"
+          # Π が見える間は本体だけをたどる。次の Π が隠れたら一度代入する。
+          unless type.first == "pi"
+            type = whnf(substitute_many(type, pending), ctx)
+            pending.clear
+          end
           reject(:funExpected, "expected a function", term: head) unless type.first == "pi"
-          type = substitute(type[2], arg)
+          pending << arg
+          type = type[2]
         end
-        type
+        substitute_many(type, pending)
       in ["pi", domain, body]
         sort(Levels.imax(known_sort(domain, ctx), known_sort(body, [domain, *ctx])))
       in ["lam", domain, body]

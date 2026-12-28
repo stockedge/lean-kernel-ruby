@@ -128,17 +128,7 @@ module MiniLean
       body = rule.fetch(:rhs)
       arguments.size.times { body = body.fetch(2) }
       levels = @schemes.fetch(head[1]).first.zip(head[2]).to_h
-      instantiate_rule(Levels.replace(body, levels), arguments)
-    end
-
-    # 規則の先頭の λ をまとめて消す。内側の λ が束縛する変数は残す。
-    def instantiate_rule(body, arguments)
-      shifted = {}
-      map_vars(body) do |i, depth|
-        next var(i) if i < depth
-        position = arguments.size - 1 - (i - depth)
-        shifted[[position, depth]] ||= shift(arguments.fetch(position), depth)
-      end
+      substitute_many(Levels.replace(body, levels), arguments)
     end
 
     def projection_type(name, index, value, ctx)

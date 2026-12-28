@@ -55,6 +55,23 @@ module MiniLean
       map_vars(term, 0, { skip_bound: true }) { |i, depth| var(i < depth ? i : i + amount) }
     end
 
+    # 引数を左から並べる。最後の引数が最も内側の束縛に対応する。
+    def substitute_many(body, arguments)
+      return body if arguments.empty?
+      return substitute(body, arguments.first) if arguments.one?
+
+      count = arguments.size
+      shifted = {}
+      map_vars(body, 0, { skip_bound: true }) do |i, depth|
+        offset = i - depth
+        next var(i) if offset.negative?
+        next var(i - count) if offset >= count
+
+        position = count - 1 - offset
+        shifted[[position, depth]] ||= shift(arguments.fetch(position), depth)
+      end
+    end
+
     # 一番内側の束縛を一つ取り除く。外側の変数は一段近くなる。
     def substitute(body, value)
       shifted = {}

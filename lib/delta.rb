@@ -22,7 +22,12 @@ module MiniLean
         head, args = spine(term)
         case head
         in ["lam", _, body] if !args.empty?
-          term = app(substitute(body, args.shift), *args)
+          consumed = 1
+          while consumed < args.size && body.first == "lam"
+            body = body[2]
+            consumed += 1
+          end
+          term = app(substitute_many(body, args.take(consumed)), *args.drop(consumed))
         in ["let", _, value, body]
           term = app(substitute(body, value), *args)
         in ["mdata", _, body]

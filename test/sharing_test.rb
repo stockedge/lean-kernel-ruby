@@ -7,6 +7,34 @@ require "tempfile"
 class SharingTest < Minitest::Test
   include MiniLean::Terms
 
+  def test_simultaneous_substitution_under_binders
+    n = const("Nat")
+    body = lam(n, app(var(3), var(2), var(1), var(0)))
+    expected = lam(n, app(var(1), var(2), nat(7), var(0)))
+    assert_equal expected, substitute_many(body, [var(1), nat(7)])
+    assert_same body, substitute_many(body, [])
+    (1..5).each do |count|
+      args = Array.new(count) { |i| app(const("f"), var(i)) }
+      term = bind(n, var(0), lam(n, app(const("g"), *(0..count + 3).map { |i| var(i) })))
+      sequential = term
+      args.each_index.reverse_each do |i|
+        sequential = substitute(sequential, shift(args[i], i))
+      end
+      assert_equal sequential, substitute_many(term, args)
+    end
+  end
+
+  def test_known_type_flushes_arguments_before_exposing_a_function
+    k = MiniLean::Checker.new
+    n = k.declare("Nat", sort(1))
+    identity = lam(sort(1), lam(var(0), var(0)))
+    # id (Nat → Nat) を適用して初めて、三つ目の引数を取る Π が現れる。
+    call = app(identity, pi(n, n), lam(n, var(0)), nat(4))
+    assert_equal n, k.infer(call)
+    k.send(:with_comparisons) { assert_equal n, k.send(:known_type, call, []) }
+    assert_equal nat(4), k.whnf(call)
+  end
+
   def test_lazy_node_tables_compare_content_and_detect_replaced_exports
     Tempfile.create("module") do |file|
       rows = %w[A B].map do |source|
