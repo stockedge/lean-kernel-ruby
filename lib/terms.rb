@@ -11,7 +11,11 @@ module MiniLean
     def nat(n) = ["nat", n]
     def lam(domain, body) = ["lam", domain, body]
     def pi(domain, body) = ["pi", domain, body]
-    def bind(type, value, body) = ["let", type, value, body]
+    def bind(type, value, body, name: nil)
+      term = ["let", type, value, body]
+      term << name unless name.nil?
+      term
+    end
     def app(fn, *args) = args.reduce(fn) { |f, a| ["app", f, a] }
 
     # depth は根からここまでに通過した束縛の数。
@@ -40,12 +44,12 @@ module MiniLean
         right = map_vars(b, tag == "app" ? depth : depth + 1, memo, &visit)
         return term if left.equal?(a) && right.equal?(b)
         [tag, left, right]
-      in ["let", a, v, b]
+      in ["let", a, v, b, *]
         type = map_vars(a, depth, memo, &visit)
         value = map_vars(v, depth, memo, &visit)
         body = map_vars(b, depth + 1, memo, &visit)
         return term if type.equal?(a) && value.equal?(v) && body.equal?(b)
-        bind(type, value, body)
+        bind(type, value, body, name: term[4])
       else term
       end
     end

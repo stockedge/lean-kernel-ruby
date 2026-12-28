@@ -2,7 +2,7 @@
 
 module MiniLean
   module Context
-    LocalDefinition = Struct.new(:type, :value)
+    LocalDefinition = Struct.new(:type, :value, :name)
     # 開いた項を調べるための局所仮定。ブロックを抜けたら名前は無効になる。
     def assuming(type, value = nil)
       universe(type)
@@ -21,11 +21,12 @@ module MiniLean
     # 各定義の型と値は、その名前を追加する前の文脈で検査する。
     def infer_let(term, context)
       definitions = []
-      while term.is_a?(Array) && term.first == "let" && term.size == 4
-        _, type, value, term = term
+      while term.is_a?(Array) && term.first == "let"
+        raise Error, "invalid let" unless term.size == 4 || (term.size == 5 && term[4].is_a?(String))
+        _, type, value, term, name = term
         universe(type, context)
-        check(value, type, context, mismatch_kind: :letTypeMismatch)
-        entry = LocalDefinition.new(type, value)
+        check(value, type, context, mismatch_kind: :letTypeMismatch, let_name: name)
+        entry = LocalDefinition.new(type, value, name)
         definitions << entry
         context = [entry, *context]
       end
@@ -65,7 +66,7 @@ module MiniLean
         used = true if i == depth
         var(i > depth ? i - 1 : i)
       end
-      used ? bind(entry.type, entry.value, result) : lowered
+      used ? bind(entry.type, entry.value, result, name: entry.name) : lowered
     end
 
     def closed_declaration!

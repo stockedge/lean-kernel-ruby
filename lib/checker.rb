@@ -78,12 +78,13 @@ module MiniLean
       key
     end
 
-    def check(term, expected, context = [], mismatch_kind: :exprTypeMismatch)
+    def check(term, expected, context = [], mismatch_kind: :exprTypeMismatch, let_name: nil)
       with_comparisons do
         actual = infer(term, context)
         return true if equal_terms?(actual, expected, context)
 
-        mismatch(mismatch_kind, term, expected, actual)
+        details = mismatch_kind == :letTypeMismatch ? { name: let_name } : {}
+        mismatch(mismatch_kind, term, expected, actual, **details)
       end
     rescue Error => error
       error.capture_context(context, @locals)
@@ -142,7 +143,7 @@ module MiniLean
         infer_binders(term, context)
       in ["app", _, _]
         infer_application(term, context)
-      in ["let", _, _, _]
+      in ["let", _, _, _, *]
         infer_let(term, context)
       else
         raise Error, "invalid term: #{term.inspect}"

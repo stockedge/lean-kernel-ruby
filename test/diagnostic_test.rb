@@ -15,6 +15,25 @@ class DiagnosticTest < Minitest::Test
     @n = const("Nat")
   end
 
+  def test_named_let_keeps_names_across_substitution_and_dependency_closing
+    term = bind(@n, var(0), var(0), name: "count")
+    closed = substitute(term, nat(3))
+    assert_equal bind(@n, nat(3), var(0), name: "count"), closed
+    assert_equal nat(3), @k.whnf(closed)
+    assert @k.equal_terms?(closed, bind(@n, nat(3), var(0), name: "other"))
+    dependent = bind(sort(1), @n, lam(var(0), var(0)), name: "T")
+    assert_equal bind(sort(1), @n, pi(var(0), var(1)), name: "T"), @k.infer(dependent)
+  end
+
+  def test_named_let_reports_the_failing_binder_before_extending_the_context
+    inner = bind(@n, @n, var(0), name: "inner")
+    error = assert_raises(MiniLean::Error) { @k.infer(bind(@n, nat(0), inner, name: "outer")) }
+    assert_equal :letTypeMismatch, error.kind
+    assert_equal "inner", error.details.fetch(:name)
+    assert_equal ["outer"], error.context.map(&:name)
+    assert_raises(MiniLean::Error) { @k.infer(["let", @n, nat(0), var(0), 3]) }
+  end
+
   def test_mutual_headers_are_checked_in_order_before_any_body
     { earlyHeaderSafety: :unknownConstant, earlyHeaderLevels: :unknownConstant,
       sameHeaderSafety: :other, earlyBodySafety: :other }.each do |label, expected|

@@ -19,7 +19,7 @@ private partial def encodeTerm : Expr → Json
   | .app f a => node "app" [encodeTerm f, encodeTerm a]
   | .lam _ a b _ => node "lam" [encodeTerm a, encodeTerm b]
   | .forallE _ a b _ => node "pi" [encodeTerm a, encodeTerm b]
-  | .letE _ a v b _ => node "let" [encodeTerm a, encodeTerm v, encodeTerm b]
+  | .letE n a v b _ => node "let" [encodeTerm a, encodeTerm v, encodeTerm b, toJson n.toString]
   | .lit (.natVal n) => node "nat" [toJson n]
   | .lit (.strVal s) => node "str" [toJson s]
   | .proj n i e => node "proj" [toJson n.toString, toJson i, encodeTerm e]

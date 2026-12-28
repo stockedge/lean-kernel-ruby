@@ -45,6 +45,9 @@ private def diagnose (label : String) (decl : Declaration) : CoreM Unit := do
       IO.println s!"DETAIL {label} {expr == d.value}"
     | .error (.invalidProj _ _ expr) =>
       if label == "badProj" then IO.println s!"DETAIL {label} {expr == d.value}"
+    | .error (.letTypeMismatch _ _ name given expected) =>
+      let same := name == `x && given == mkSort .one && expected == mkConst ``Nat
+      IO.println s!"DETAIL {label} {same}"
     | .error (.appTypeMismatch _ _ expr fnTy argTy) =>
       let n := mkConst ``Nat
       let same := expr == d.value && fnTy == mkForall `x .default n n && argTy == mkSort .one

@@ -2144,3 +2144,34 @@ B の安全性の不一致が先に見つかる。B 自身に両方の誤りが�
 各宣言の注釈と型を続けて検査するのは、この順序を保つためである。
 [公式版との比較](../tools/Diagnostics.lean) では、B の宇宙パラメータだけが
 異なる場合も含めて四つの組み合わせを確かめている。
+
+## 72. let の名前はいつ必要になるか
+
+次の項は内側の定義で失敗する。`Nat` は型なので、自然数を期待する場所に
+そのまま渡すと、推論した型が `Sort 1` になる。
+
+```ruby
+n = const("Nat")
+inner = bind(n, n, var(0), name: "inner")
+term = bind(n, nat(0), inner, name: "outer")
+```
+
+```mermaid
+flowchart TD
+  A["outer の値 0 を検査"] --> B["文脈に outer を追加"]
+  B --> C["inner の値 Nat を検査"]
+  C --> D{"型は Nat か"}
+  D -->|いいえ| E["letTypeMismatch を返す"]
+  E --> F["details の name は inner"]
+  E --> G["context にあるのは outer だけ"]
+  D -->|はい| H["inner を追加して本体を検査"]
+```
+
+[bind](../lib/terms.rb) は名前を配列の末尾に置く。名前を省略したときは
+従来の四要素の配列を使える。どちらの形式でも `var(0)` は一番近い束縛を
+指す。名前の違いだけで計算結果が変わることはない。
+
+[infer_let](../lib/context.rb) は名前を局所定義に保存する。たとえば
+`let T := Nat; fun x : T => x` の推論結果には T が現れるため、
+`close_let` が結果の型を再び同じ名前の let で包む。結果の型が T を
+参照しなければ、この束縛を取り除く。

@@ -30,7 +30,7 @@ module MiniLean
       in ["proj", name, i, value]
         field = reduce_projection(name, i, value, ctx)
         field ? whnf(field, ctx) : term
-      in ["let", _, value, body]
+      in ["let", _, value, body, *]
         whnf(substitute(body, value), ctx) # ζ
       in ["app", fn, arg]
         return reduce_spine(term, ctx) if @lean_nat
@@ -236,8 +236,8 @@ module MiniLean
         sort(Levels.imax(known_sort(domain, ctx), known_sort(body, [domain, *ctx])))
       in ["lam", domain, body]
         pi(domain, cheap_beta(known_type(body, [domain, *ctx])))
-      in ["let", type, value, body]
-        entry = Context::LocalDefinition.new(type, value)
+      in ["let", type, value, body, *]
+        entry = Context::LocalDefinition.new(type, value, term[4])
         close_let(entry, cheap_beta(known_type(body, [entry, *ctx])))
       in ["mdata", _, body]
         known_type(body, ctx)

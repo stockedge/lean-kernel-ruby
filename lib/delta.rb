@@ -36,7 +36,7 @@ module MiniLean
             consumed += 1
           end
           term = app(substitute_many(body, args.take(consumed)), *args.drop(consumed))
-        in ["let", _, value, body]
+        in ["let", _, value, body, *]
           term = app(substitute(body, value), *args)
         in ["mdata", _, body]
           term = app(body, *args)

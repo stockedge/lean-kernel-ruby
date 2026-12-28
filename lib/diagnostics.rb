@@ -118,7 +118,7 @@ module MiniLean
           stack << [x, depth] << [f, depth]
         in ["lam" | "pi", type, body]
           stack << [body, depth + 1] << [type, depth]
-        in ["let", type, value, body]
+        in ["let", type, value, body, *]
           stack << [body, depth + 1] << [value, depth] << [type, depth]
         in ["proj", _, _, body]
           stack << [body, depth]

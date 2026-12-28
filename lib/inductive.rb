@@ -88,7 +88,7 @@ module MiniLean
         case head
         in ["pi" | "lam", domain, body]
           stack << [domain, depth] << [body, depth + 1]
-        in ["let", type, value, body]
+        in ["let", type, value, body, *]
           stack << [type, depth] << [value, depth] << [body, depth + 1]
         in ["proj", _, _, body]
           stack << [body, depth]

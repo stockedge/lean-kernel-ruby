@@ -21,7 +21,7 @@ module DiagnosticProbe
       mismatch: [n, n], meta: [n, m], free: [n, f], both: [n, app(f, m)],
       earlyHeaderSafety: [const("Absent"), z], earlyHeaderLevels: [const("Absent"), z],
       sameHeaderSafety: [const("Absent"), z], earlyBodySafety: [n, const("Absent")],
-      badHead: [n, app(z, z)], badType: [z, z], badLet: [n, bind(n, n, z)],
+      badHead: [n, app(z, z)], badType: [z, z], badLet: [n, bind(n, n, z, name: "x")],
       badArg: [n, app(const("Nat.succ"), n)], badProj: [n, proj("Nat", 0, z)],
       loose: [n, var(0)], theorem: [n, z], arity: [n, const("Nat", 1)],
       universe: [sort(:u), n], missingRecLevel: [n, const("Nat.rec")]
@@ -102,7 +102,7 @@ module DiagnosticProbe
 
   def detail_cases
     n = const("Nat")
-    cases.slice(:mismatch, :badHead, :badArg, :badProj).map do |label, (type, value)|
+    cases.slice(:mismatch, :badHead, :badLet, :badArg, :badProj).map do |label, (type, value)|
       diagnose(label, type, value) do |error|
         info = error.details
         matches = case error.kind
@@ -111,6 +111,8 @@ module DiagnosticProbe
                       info.fetch(:actual) == sort(1) && error.environment.find_constant("Probe").nil?
                   when :funExpected then info.fetch(:application) == value
                   when :invalidProj then info.fetch(:projection) == value
+                  when :letTypeMismatch
+                    info.fetch(:name) == "x" && info.fetch(:actual) == sort(1) && info.fetch(:expected) == n
                   when :appTypeMismatch
                     info.fetch(:application) == value && info.fetch(:fun_type) == pi(n, n) &&
                       info.fetch(:actual) == sort(1)
@@ -131,7 +133,7 @@ module DiagnosticProbe
     details = out.lines.grep(/^DETAIL /).map(&:strip)
     actual = detail_cases
     actual.insert(1, "DETAIL mutual #{mutual_detail}")
-    expected = %w[mismatch mutual badHead badArg badProj].map { |name| "DETAIL #{name} true" }
+    expected = %w[mismatch mutual badHead badLet badArg badProj].map { |name| "DETAIL #{name} true" }
     abort "exception details: #{details} vs #{actual}" unless details == expected && actual == expected
     puts details
     fields = out.lines.grep(/^FIELD /).map(&:strip)
