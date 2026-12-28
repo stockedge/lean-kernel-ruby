@@ -32,12 +32,9 @@ module MiniLean
         head, args = spine(whnf(chars, ctx))
         return string(text) if head == const("List.nil", 0)
         return unless head == const("List.cons", 0) && args.size == 3
-        char, codes = spine(whnf(args[1], ctx))
-        return unless char == const("Char.ofNat") && codes.one?
-        code = whnf(codes.first, ctx)
+        code = whnf(app(const("Char.toNat"), args[1]), ctx)
         return unless code.first == "nat"
-        n = code.last
-        text << (n <= 0x10ffff && !n.between?(0xd800, 0xdfff) ? n : 0)
+        text << code.last
         chars = args.last
       end
     end
@@ -48,12 +45,12 @@ module MiniLean
         literal = decode_string(args.first, ctx)
         return literal && byte_array(literal.last)
       end
-      if name == "UInt8.toNat" && args.one?
-        ctor, fields = spine(whnf(args.first, ctx))
-        if ctor == const("UInt8.ofNat")
-          n = whnf(fields.first, ctx)
-          return nat(n.last % 256) if n.first == "nat"
-        end
+      if name == "MiniLean.scalar" && args.one?
+        code = whnf(args.first, ctx)
+        return unless code.first == "nat"
+        n = code.last
+        valid = n <= 0x10ffff && !n.between?(0xd800, 0xdfff)
+        return app(const("UInt32.ofNat"), nat(valid ? n : 0))
       end
       return unless name.start_with?("Nat.")
       if name == "Nat.succ" && args.one?

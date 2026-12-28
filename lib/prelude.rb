@@ -2,11 +2,13 @@
 
 require_relative "checker"
 require_relative "strings"
+require_relative "fixed_width"
 
 module MiniLean
   # Eq・Subtype・List も利用者の定義と同じ帰納型検査を通す。
   class Prelude < Checker
     include Strings
+    include FixedWidth
 
     def initialize
       super
@@ -29,8 +31,7 @@ module MiniLean
       cons = forall(element) { |a| pi(a, pi(app(list, a), app(list, a))) }
       constructors = { "List.nil" => empty, "List.cons" => cons }
       inductive({ "List" => [pi(element, element), constructors] }, parameters: 1, levels: [:u])
-      char = declare("Char", sort(1))
-      declare("Char.ofNat", pi(const("Nat"), char))
+      install_fixed_width
       install_string_record
     end
 

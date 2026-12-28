@@ -5,9 +5,7 @@ module MiniLean
     private
 
     def install_byte_arrays
-      byte = declare("UInt8", sort(1))
-      declare("UInt8.ofNat", pi(const("Nat"), byte))
-      declare("UInt8.toNat", pi(byte, const("Nat")))
+      byte = const("UInt8")
 
       element = sort(Levels.succ(:u))
       array = const("Array", :u)

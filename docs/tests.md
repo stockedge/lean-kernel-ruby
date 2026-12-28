@@ -38,7 +38,7 @@ flowchart TD
 
 Lean は構文解析、暗黙引数の補完、証明項生成を担当し、Lean 自身も宣言を検査します。Ruby には判定結果を渡さず、項の木と期待する型を渡します。たとえば a1 の本体は数値 200 に前計算せず、二つの 100 を加える式として渡します。
 
-`translate` は特定の辞書を伴う OfNat.ofNat を数値へ、Add.add と HAdd.hAdd を Nat.add へ変換します。定数の一般的な展開や型クラス探索は行いません。Lean のメタデータや束縛名も捨てます。これらの変換、Prelude の公理、入力の整形式性を信頼しています。
+`translate` は特定の辞書を伴う OfNat.ofNat を数値へ、Add.add と HAdd.hAdd を Nat.add へ、Nat 専用の HPow.hPow を Nat.pow へ変換します。定数の一般的な展開や型クラス探索は行いません。Lean のメタデータや束縛名も捨てます。これらの変換、Prelude の公理、入力の整形式性を信頼しています。
 
 ### 実行結果の読み方
 
@@ -48,7 +48,7 @@ Lean は構文解析、暗黙引数の補完、証明項生成を担当し、Lea
 | matched | 2 | L1.rec と L2.rec の宇宙変数をすべて 0 にして型を比較 |
 | upstream checked | 21 | 公式テスト由来の定義10件と証明項11件 |
 | upstream assumed | 2 | 型だけを登録した p と pAdd |
-| lesson checked | 10 | [教材用の宣言](../tools/Cases.lean)9件と Lean が作った補助証明1件 |
+| lesson checked | 14 | [教材用の宣言](../tools/Cases.lean)13件と Lean が作った補助証明1件 |
 
 signature では Quot、Quot.mk、Quot.lift、Quot.ind、Quot.sound、Eq、Eq.refl、Eq.rec、Nat.rec、Subtype、Subtype.mk、Subtype.val、Subtype.property、List、List.cons、List.rec、Bool.rec を比較します。同じ宇宙レベルを使う具体例なので、複数のレベル変数の入れ替わりまでは検出できません。
 

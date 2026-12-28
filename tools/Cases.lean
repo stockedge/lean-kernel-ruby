@@ -25,3 +25,8 @@ theorem etaIndexK (f : Nat → Nat) (h : f = (fun x ↦ f x)) :
 theorem utf8Bytes : "あ🍵".toByteArray.data.toList =
     [UInt8.ofNat 227, UInt8.ofNat 129, UInt8.ofNat 130, UInt8.ofNat 240,
      UInt8.ofNat 159, UInt8.ofNat 141, UInt8.ofNat 181] := rfl
+
+theorem byteWrap : (UInt8.ofNat 259).toBitVec.toFin.val = 3 := rfl
+theorem scalarTea : (Char.ofNat 127861).val.toBitVec.toFin.val = 127861 := rfl
+theorem scalarOverflow : (Char.ofNat 4294967361).toNat = 0 := rfl
+theorem scalarSurrogate : (Char.ofNat 55296).toNat = 0 := rfl

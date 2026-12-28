@@ -27,6 +27,12 @@ end
 # 型クラス辞書のうち、この入力で現れる Nat 専用の形だけを翻訳する。
 def translate(tree)
   case tree
+  in ["app", ["app", ["app", ["app", ["const", "HPow.hPow", [0, 0, 0]],
+      ["const", "Nat", []]], ["const", "Nat", []]], ["const", "Nat", []]],
+      ["app", ["app", ["app", ["const", "instHPow", [0, 0]], ["const", "Nat", []]],
+      ["const", "Nat", []]], ["app", ["app", ["const", "instPowNat", [0]],
+      ["const", "Nat", []]], ["const", "instNatPowNat", []]]]]
+    ["const", "Nat.pow", []]
   in ["app", ["app", ["app", ["const", "OfNat.ofNat", [0]], ["const", "Nat", []]], n],
       ["app", ["const", "instOfNatNat", []], ^n]]
     translate(n)
@@ -48,7 +54,7 @@ Dir.chdir(File.expand_path("..", __dir__))
 FileUtils.mkdir_p("tmp")
 sources = FILES.to_h { |name, hash| [name, fetch_source(name, hash)] }
 names = %w[a1 a2 a3 c1 c2 aux1 aux2 aux3 aux4 aux5 p pAdd] + (2..10).map { |i| "tst#{i}" }
-examples = %w[liftZero._proof_1 liftZero liftZero_mk quotientCases projectValue project_mk greeting subtypeEta etaIndexK utf8Bytes]
+examples = %w[liftZero._proof_1 liftZero liftZero_mk quotientCases projectValue project_mk greeting subtypeEta etaIndexK utf8Bytes byteWrap scalarTea scalarOverflow scalarSurrogate]
 names.concat(examples)
 commands = names.map { |name| "#eval dumpDecl `#{name} 0" }
 commands += ["#eval dumpDecl `ex 0", "#eval dumpDecl `ex 1"]
