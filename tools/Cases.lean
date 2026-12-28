@@ -21,3 +21,7 @@ theorem subtypeEta (p : Nat → Prop) (x : Subtype p) :
 -- η 等価な関数を添字に持つ等式の除去
 theorem etaIndexK (f : Nat → Nat) (h : f = (fun x ↦ f x)) :
     Eq.rec (motive := fun _ _ ↦ Nat) 7 h = 7 := rfl
+
+theorem utf8Bytes : "あ🍵".toByteArray.data.toList =
+    [UInt8.ofNat 227, UInt8.ofNat 129, UInt8.ofNat 130, UInt8.ofNat 240,
+     UInt8.ofNat 159, UInt8.ofNat 141, UInt8.ofNat 181] := rfl

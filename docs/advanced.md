@@ -231,3 +231,23 @@ flowchart TD
 ```
 
 両辺を弱頭正規形にしても、片方は変数、もう片方はラムダ式のままだ。そこで reduce_recursor は equal_terms? に文脈も渡す。文脈には h と f があり、さらに η 比較で x が加わる。[回帰テスト](../test/conversion_test.rb) ではこの例を Ruby の項から組み立て、公式 Lean が生成した証明項も別途 upstream.rb で検査する。
+
+## 11　文字列の中のデータと証明
+
+[utf8Bytes](../tools/Cases.lean) は「あ🍵」のバイト列が特定の7個の値になることを反射律だけで示す。二つの文字がなぜ7個の値になるのか、[strings.rb](../lib/strings.rb) の expand_string から追ってみよう。
+
+```mermaid
+flowchart TD
+  S["文字列リテラル あ🍵"] --> C["List Char に展開"]
+  C --> B["List.utf8Encode で ByteArray を作る"]
+  C --> H["元の文字リストと Eq.refl で IsValidUTF8.intro を組み立てる"]
+  B --> F["String.ofByteArray の第1引数"]
+  H --> G["第2引数はそのバイト列の正当性の証明"]
+  F --> A["ByteArray.data → Array.toList"]
+  A --> U["あ は 227, 129, 130"]
+  A --> V["🍵 は 240, 159, 141, 181"]
+```
+
+文字列は必要になったときだけ展開する。第2フィールドの型は第1フィールドの値に依存する。証明無関係性を使えるのは同じ命題の証明どうしなので、別のバイト列の正当性を示す証明を流用することはできない。[テスト](../test/string_test.rb) はこの誤りの拒否、空文字、途中にゼロを含む文字列も確認する。
+
+この実装では具体的な文字リストの符号化に Ruby の UTF-8 表現を使う。UInt8 の内部をさらに BitVec や Fin まで展開する処理は含まない。

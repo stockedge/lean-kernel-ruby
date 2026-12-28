@@ -1,10 +1,13 @@
 # frozen_string_literal: true
 
 require_relative "checker"
+require_relative "strings"
 
 module MiniLean
   # Eq・Subtype・List も利用者の定義と同じ帰納型検査を通す。
   class Prelude < Checker
+    include Strings
+
     def initialize
       super
       n = declare("Nat", sort(1))
@@ -28,7 +31,7 @@ module MiniLean
       inductive({ "List" => [pi(element, element), constructors] }, parameters: 1, levels: [:u])
       char = declare("Char", sort(1))
       declare("Char.ofNat", pi(const("Nat"), char))
-      declare("String.ofList", pi(app(const("List", 0), char), const("String")))
+      install_string_record
     end
 
     def install_recursion(n)

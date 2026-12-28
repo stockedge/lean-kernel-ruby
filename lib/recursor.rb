@@ -70,7 +70,9 @@ module MiniLean
         actual = args[prefix...-1]
         return args[prefix - 1] if expected.zip(actual).all? { |x, y| equal_terms?(x, y, ctx) }
       end
-      ctor, all_fields = spine(whnf(args.last, ctx))
+      subject = whnf(args.last, ctx)
+      subject = expand_string(subject.last) if subject.first == "str"
+      ctor, all_fields = spine(subject)
       return unless ctor.first == "const" && branches.key?(ctor[1])
       position, branch = branches.fetch(ctor[1])
       count = branch.skip || count
@@ -115,7 +117,9 @@ module MiniLean
 
     def reduce_projection(name, index, value, ctx)
       count, ctor, = @records.fetch(name)
-      head, args = spine(whnf(value, ctx))
+      subject = whnf(value, ctx)
+      subject = expand_string(subject.last) if subject.first == "str"
+      head, args = spine(subject)
       return args.fetch(count + index) if head.first == "const" && head[1] == ctor
       nil
     end

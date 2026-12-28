@@ -15,7 +15,6 @@ module MiniLean
 
     def install_primitives
       n = const("Nat")
-      declare("String", sort(1))
       declare("Nat.zero", n, nat(0))
       declare("Nat.succ", pi(n, n))
       inductive({ "Bool" => [sort(1), { "Bool.false" => const("Bool"), "Bool.true" => const("Bool") }] })
@@ -45,6 +44,17 @@ module MiniLean
 
     def primitive(name, args, ctx)
       return decode_string(args.first, ctx) if name == "String.ofList" && args.one?
+      if name == "List.utf8Encode" && args.one?
+        literal = decode_string(args.first, ctx)
+        return literal && byte_array(literal.last)
+      end
+      if name == "UInt8.toNat" && args.one?
+        ctor, fields = spine(whnf(args.first, ctx))
+        if ctor == const("UInt8.ofNat")
+          n = whnf(fields.first, ctx)
+          return nat(n.last % 256) if n.first == "nat"
+        end
+      end
       return unless name.start_with?("Nat.")
       if name == "Nat.succ" && args.one?
         arg = whnf(args.first, ctx)
