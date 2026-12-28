@@ -18,6 +18,21 @@ class SignatureTest < Minitest::Test
     assert_equal partial, consume_type_annotations(partial)
   end
 
+  def test_quotient_relation_is_explicit_only_for_type_and_constructor
+    k = MiniLean::Prelude.new
+    %w[Quot Quot.mk Quot.lift Quot.ind Quot.sound].each do |name|
+      info = k.constant_info(name)
+      assert_equal ["α", "implicit"], info.type.drop(3)
+      visibility = %w[Quot Quot.mk].include?(name) ? "default" : "implicit"
+      assert_equal ["r", visibility], info.type[2].drop(3)
+    end
+    type = MiniLean::Levels.replace(k.constant_info("Quot").type, { u: ["param", "u"] })
+    type[2][4] = "implicit"
+    changed = Signature.new("Quot", type, ["u"])
+    assert changed.compare(k)
+    assert_raises(RuntimeError) { changed.compare(k, exact_binders: true) }
+  end
+
   def test_recursor_annotations_are_checked_in_module_replay
     k = MiniLean::Prelude.new
     info = k.constant_info("Nat.rec")

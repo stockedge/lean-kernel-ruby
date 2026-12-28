@@ -127,7 +127,8 @@ require_relative "signature"
 rows.pop(signatures.size).each do |row|
   name, type, params = row
   signature = Signature.new(name, translate(type), params)
-  signature.compare(checker)
+  exact = MiniLean::Quotient::KINDS.key?(name) || name == "Quot.sound"
+  signature.compare(checker, exact_binders: exact)
   puts "signature #{signature.name}"
 end
 

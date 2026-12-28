@@ -19,7 +19,12 @@ class Signature
     checker.polymorphic(name, params, type, @proof, opaque: true)
   end
 
-  def compare(checker)
+  def compare(checker, exact_binders: false)
+    if exact_binders
+      info = checker.constant_info(name)
+      generated = MiniLean::Levels.replace(info.type, info.levels.zip(params).to_h)
+      raise "signature mismatch for #{name}" unless generated == type
+    end
     checker.with_levels(params) do
       checker.universe(type)
       checker.check(checker.const(name, *params), type)

@@ -39,6 +39,12 @@ class RegistrationTest < Minitest::Test
     assert QuotientProbe.accepted?(QuotientProbe.prepare("valid"))
   end
 
+  def test_quotient_reports_missing_equality_and_duplicate_names
+    assert_equal "QUOT missing false unknownConstant Eq", QuotientProbe.report("missing")
+    assert_equal "QUOT axiom false other", QuotientProbe.report("axiom")
+    assert_equal "QUOT Quot.ind false alreadyDeclared Quot.ind", QuotientProbe.report("Quot.ind")
+  end
+
   def test_last_collision_does_not_leave_earlier_declarations
     k = QuotientProbe.prepare("Quot.ind")
     e = assert_raises(MiniLean::Error) { k.install_quotient(include_sound: false) }

@@ -134,7 +134,7 @@ class ModuleReplay
         ["generated"]
       when "quotient"
         @checker.install_quotient(include_sound: false)
-        signature(entry).compare(@checker)
+        signature(entry).compare(@checker, exact_binders: true)
         ["primitive"]
       else
         return install_restricted(entry, members, safety) if safety
@@ -322,6 +322,7 @@ if $PROGRAM_NAME == __FILE__
   expected << "propext" if rows.any? { |source, _| source == "Init.Core" }
   abort "unexpected axioms" unless axioms == expected.sort
   totals = {
+    "Init" => [67950, 1456, 4, 12],
     "Init.Prelude" => [2051, 285, 4, 11],
     "Init.Core" => [4040, 437, 4, 12],
     "Init.Data.Nat.Basic" => [4931, 439, 4, 12],

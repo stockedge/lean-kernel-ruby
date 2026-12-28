@@ -42,6 +42,17 @@ module QuotientProbe
     false
   end
 
+  def report(mode)
+    checker = prepare(mode)
+    begin
+      checker.install_quotient(include_sound: false)
+      "QUOT #{mode} true ok"
+    rescue MiniLean::Error => error
+      detail = [error.kind, error.details[:name]].compact.join(" ")
+      "QUOT #{mode} false #{detail}"
+    end
+  end
+
   def compare
     out, status = Open3.capture2e("lean", "tools/Quotient.lean")
     abort out unless status.success?
@@ -49,9 +60,8 @@ module QuotientProbe
     modes = %w[missing axiom empty two extra mono type beta valid repeat Quot Quot.mk Quot.lift Quot.ind Quot.sound]
     abort "missing quotient probes" unless rows.map { |line| line.split[1] } == modes
     rows.each do |line|
-      _, mode, expected = line.split
-      actual = accepted?(prepare(mode))
-      abort "#{line.strip} Ruby #{actual}" unless actual.to_s == expected
+      actual = report(line.split[1])
+      abort "#{line.strip} Ruby #{actual}" unless actual == line.strip
       puts line
     end
   end

@@ -25,17 +25,26 @@ private def equality (mode : String) : Declaration := Id.run do
     | _ => [⟨`Eq.otherName, refl⟩]
   return .inductDecl levels 2 [⟨`Eq, family, ctors⟩] false
 
+private def reportQuot (mode : String) (result : Except Kernel.Exception Kernel.Environment) : IO Unit := do
+  let detail := match result with
+    | .ok _ => "ok"
+    | .error (.unknownConstant _ name) => s!"unknownConstant {name}"
+    | .error (.alreadyDeclared _ name) => s!"alreadyDeclared {name}"
+    | .error (.other _) => "other"
+    | .error _ => "unexpected"
+  IO.println s!"QUOT {mode} {result.isOk} {detail}"
+
 #eval show IO Unit from do
   let bare := (← mkEmptyEnvironment).toKernelEnv
   for mode in ["missing", "axiom", "empty", "two", "extra", "mono", "type", "beta", "valid"] do
     let .ok env := (if mode == "missing" then .ok bare else add bare (equality mode))
       | throw (IO.userError s!"bad fixture {mode}")
     let result := add env .quotDecl
-    IO.println s!"QUOT {mode} {result.isOk}"
+    reportQuot mode result
     if mode == "valid" then
       let .ok ready := result | throw (IO.userError "missing quotient")
-      IO.println s!"QUOT repeat {(add ready .quotDecl).isOk}"
+      reportQuot "repeat" (add ready .quotDecl)
       for name in [`Quot, `Quot.mk, `Quot.lift, `Quot.ind, `Quot.sound] do
         let .ok occupied := add env (.axiomDecl ⟨⟨name, [], mkSort .zero⟩, false⟩)
           | throw (IO.userError "could not reserve name")
-        IO.println s!"QUOT {name} {(add occupied .quotDecl).isOk}"
+        reportQuot name.toString (add occupied .quotDecl)

@@ -10,6 +10,7 @@ module MiniLean
       return if @quotient_initialized
 
       check_equality_family
+      KINDS.each_key { |name| check_name(name) }
       previous = @schemes
       @schemes = previous.dup
       begin
@@ -24,46 +25,55 @@ module MiniLean
     private
 
     def check_equality_family
-      # 再帰子の分岐表は帰納型の登録時にだけ作られる。
-      branches = @recursors.dig("Eq.rec", 3)
-      raise Error, "expected inductive Eq with one constructor" unless branches&.one?
-
-      levels, type = @schemes.fetch("Eq")
-      raise Error, "expected one universe for Eq" unless levels.one?
-      u = levels.first
+      # 未登録の Eq は unknownConstant、登録済みだが形が異なる Eq は other。
+      eq = constant_info("Eq")
+      raise Error, "expected inductive Eq" unless eq.kind == :inductive
+      raise Error, "expected one universe for Eq" unless eq.levels.one?
+      constructors = eq.details.fetch(:constructors)
+      raise Error, "expected one constructor for Eq" unless constructors.one?
+      u = eq.levels.first
       expected = pi(sort(u), pi(var(0), pi(var(1), sort(0))))
-      raise Error, "invalid Eq type" unless Terms.structure(type) == expected
+      raise Error, "invalid Eq type" unless Terms.structure(eq.type) == expected
 
       # 名前は問わず、結論の左右に同じ束縛変数を要求する。
-      _, constructor = @schemes.fetch(branches.keys.first)
+      constructor = constant_info(constructors.first)
+      u = constructor.levels.first
       target = app(const("Eq", u), var(1), var(0), var(0))
       refl = pi(sort(u), pi(var(0), target))
-      raise Error, "invalid Eq constructor" unless Terms.structure(constructor) == refl
+      raise Error, "invalid Eq constructor" unless Terms.structure(constructor.type) == refl
     end
 
     def declare_quotient(include_sound)
       a, r, b, f, x, y, p, q = Array.new(8) { local }
-      relation = pi(a, pi(a, sort(0)))
-      base = [[a, sort(:u)], [r, relation]]
+      relation = pi(a, pi(a, sort(0), name: "a"), name: "a")
+      alpha = [a, sort(:u), "α", "implicit"]
+      base = [alpha, [r, relation, "r"]]
       quotient = app(const("Quot", :u), a, r)
       mk = app(const("Quot.mk", :u), a, r)
       polymorphic("Quot", [:u], close(base, sort(:u)))
-      polymorphic("Quot.mk", [:u], close(base, pi(a, quotient)))
+      polymorphic("Quot.mk", [:u], close(base, pi(a, quotient, name: "a")))
 
+      # lift と ind は商の値から関係 r を推論できる。
+      implicit_base = [alpha, [r, relation, "r", "implicit"]]
       # lift は、関連する二つの代表元が同じ像を持つ証拠を要求する。
       images = app(const("Eq", :v), b, app(f, x), app(f, y))
-      respects = close([[x, a], [y, a]], pi(app(r, x, y), images))
-      inputs = base + [[b, sort(:v)], [f, pi(a, b)], [local, respects]]
-      polymorphic("Quot.lift", %i[u v], close(inputs, pi(quotient, b)))
+      respects = close([[x, a, "a"], [y, a, "b"]], pi(app(r, x, y), images, name: "a"))
+      inputs = implicit_base + [[b, sort(:v), "β", "implicit"], [f, pi(a, b, name: "a"), "f"],
+                                [local, respects, "a"]]
+      polymorphic("Quot.lift", %i[u v], close(inputs, pi(quotient, b, name: "a")))
 
-      predicate = pi(quotient, sort(0))
-      case_mk = close([[x, a]], app(p, app(mk, x)))
-      induction = base + [[p, predicate], [local, case_mk], [q, quotient]]
+      predicate = pi(quotient, sort(0), name: "a")
+      case_mk = close([[x, a, "a"]], app(p, app(mk, x)))
+      induction = implicit_base + [[p, predicate, "β", "implicit"], [local, case_mk, "mk"], [q, quotient, "q"]]
       polymorphic("Quot.ind", [:u], close(induction, app(p, q)))
 
       return unless include_sound
       equality = app(const("Eq", :u), quotient, app(mk, x), app(mk, y))
-      sound = close(base + [[x, a], [y, a]], pi(app(r, x, y), equality))
+      # Prelude の公理では、無名の矢印にエラボレータ由来の名前が付く。
+      anon = "a._@._internal._hyg.0"
+      rel = pi(a, pi(a, sort(0), name: anon), name: anon)
+      args = [alpha, [r, rel, "r", "implicit"], [x, a, "a", "implicit"], [y, a, "b", "implicit"]]
+      sound = close(args, pi(app(r, x, y), equality, name: anon))
       polymorphic("Quot.sound", [:u], sound)
     end
 
