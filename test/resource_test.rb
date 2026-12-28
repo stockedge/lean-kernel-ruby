@@ -2,6 +2,7 @@
 
 require "minitest/autorun"
 require_relative "../lib/prelude"
+require_relative "../tools/limit_probe"
 
 class ResourceTest < Minitest::Test
   include MiniLean::Terms
@@ -49,6 +50,13 @@ class ResourceTest < Minitest::Test
       assert_raises(MiniLean::HeartbeatExceeded) { @k.equal_terms?(nat(1), nat(2)) }
     end
     assert @k.equal_terms?(nat(1), nat(1))
+  end
+
+  def test_cached_arguments_and_binders_match_lean_heartbeat_boundaries
+    expected = { lambda: 7, apply: 8, let: 10, shared: 12, nested: 18, letShared: 16,
+                 body: 16, shadow: 13, dependent: 9, borrowed: 17 }
+    rows = expected.map { |name, beats| "COST #{name} #{beats} ok" }
+    assert_equal rows, LimitProbe.expression_costs
   end
 
   def test_kernel_heartbeats_belong_to_the_thread

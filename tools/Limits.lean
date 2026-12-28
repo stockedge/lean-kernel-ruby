@@ -6,6 +6,39 @@ private def outcome : Except Kernel.Exception Environment → String
   | .error .interrupted => "interrupt"
   | .error _ => "other"
 
+-- Nat.add の引数には borrowed 注釈が付く。注釈の影響を分けて測る。
+axiom combine : Nat → Nat → Nat
+
+#eval show CoreM Unit from do
+  let env ← getEnv
+  let n := mkConst ``Nat
+  let x := mkBVar 0
+  let z := mkRawNatLit 0
+  let succ := mkApp (mkConst ``Nat.succ) z
+  let twice := fun a => mkApp2 (mkConst ``combine) a a
+  let fn := mkForall `x .default n n
+  let id := mkLambda `x .default n x
+  let letx := fun a b => mkLet `x n a b
+  let depType := mkForall `a .default (mkSort .one) (mkForall `x .default x (mkBVar 1))
+  let depId := mkLambda `a .default (mkSort .one) (mkLambda `x .default x x)
+  let cases := [
+    ("lambda", fn, id), ("apply", n, mkApp id z), ("let", n, letx succ x),
+    ("shared", n, twice succ), ("nested", n, twice (twice succ)),
+    ("letShared", n, letx succ (twice succ)),
+    ("body", fn, mkLambda `x .default n (twice (mkApp (mkConst ``Nat.succ) x))),
+    ("shadow", n, letx succ (letx succ x)), ("dependent", depType, depId),
+    ("borrowed", n, mkApp2 (mkConst ``Nat.add) succ succ)]
+  for (label, type, value) in cases do
+    let decl := Declaration.defnDecl {
+      name := `beatProbe, levelParams := [], type, value,
+      hints := .opaque, safety := .safe }
+    for b in [1:51] do
+      let result := (Task.spawn (prio := .dedicated) fun _ =>
+        outcome (env.addDeclCore b.toUSize 100000 decl none)).get
+      if result != "timeout" then
+        IO.println s!"COST {label} {b} {result}"
+        break
+
 #eval show CoreM Unit from do
   let env ← getEnv
   let n := mkConst ``Nat

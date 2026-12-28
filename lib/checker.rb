@@ -206,11 +206,13 @@ module MiniLean
         pending << [type, application]
         break unless arg.is_a?(Array) && arg.first == "app" && arg.size == 3
         # 右側の適用は反復処理で降りるため、infer の入口を通らない。
-        # すでに同じ文脈で検査した引数なら、その型から外へ戻れる。
-        actual = @comparisons&.cached_type(arg, context)
-        break if actual
-
+        # 公式の infer_type_core はキャッシュを読む前に深さと計算量を確認する。
         @budget&.enter
+        actual = @comparisons&.cached_type(arg, context)
+        if actual
+          @budget&.restore(initial + pending.size - 1)
+          break
+        end
         application = arg
       end
 

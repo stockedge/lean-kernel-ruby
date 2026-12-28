@@ -24,7 +24,37 @@ module LimitProbe
     "interrupt"
   end
 
+  def expression_costs
+    k = MiniLean::Prelude.new
+    n, x, z = const("Nat"), var(0), nat(0)
+    k.declare("combine", pi(n, pi(n, n)))
+    borrowed = ["mdata", { borrowed: true }, n]
+    k = k.add_decl_without_checking(:axiom, name: "Nat.add", type: pi(borrowed, pi(borrowed, n)))
+    succ = app(const("Nat.succ"), z)
+    twice = ->(a) { app(const("combine"), a, a) }
+    fn, id = pi(n, n), lam(n, x)
+    cases = {
+      lambda: [fn, id], apply: [n, app(id, z)], let: [n, bind(n, succ, x)],
+      shared: [n, twice.call(succ)], nested: [n, twice.call(twice.call(succ))],
+      letShared: [n, bind(n, succ, twice.call(succ))],
+      body: [fn, lam(n, twice.call(app(const("Nat.succ"), x)))],
+      shadow: [n, bind(n, succ, bind(n, succ, x))],
+      dependent: [pi(sort(1), pi(x, var(1))), lam(sort(1), lam(x, x))],
+      borrowed: [n, app(const("Nat.add"), succ, succ)]
+    }
+    cases.map do |label, (type, value)|
+      Thread.new do
+        k.add_decl_core(:definition, name: "beatProbe", type: type, value: value, hint: :opaque)
+        "COST #{label} #{MiniLean::Budget.kernel_counter.total} ok"
+      end.value
+    end
+  end
+
   def compare_heartbeats(checker, lines)
+    costs = lines.grep(/^COST /).map(&:strip)
+    actual_costs = expression_costs
+    abort "Lean #{costs - actual_costs} Ruby #{actual_costs - costs}" unless costs == actual_costs
+    puts costs
     expected = lines.grep(/^(SHARED|FRESH) /).map(&:strip)
     shared = Thread.new do
       [1, 1, 2, 4, 0, 5, 7].map do |limit|

@@ -87,5 +87,11 @@ module MiniLean
       return super unless @budget
       @budget.frame { super }
     end
+
+    # 検査済みの式でも infer_type_core に入る深さと回数は同じ。
+    private def known_type(...)
+      return super unless @budget
+      @budget.frame { super }
+    end
   end
 end

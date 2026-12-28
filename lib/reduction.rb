@@ -254,7 +254,6 @@ module MiniLean
     end
 
     def known_type_core(term, ctx)
-      @budget&.tick
       case term
       in ["proj", name, index, value]
         projection_type(name, index, value, ctx, infer_only: true)
@@ -285,7 +284,8 @@ module MiniLean
       in ["mdata", _, body]
         known_type(body, ctx)
       else
-        infer(term, ctx)
+        # 原子式の規則は共通。known_type の入口で既に一回数えている。
+        infer_core(term, ctx)
       end
     end
 
@@ -343,8 +343,7 @@ module MiniLean
     # nil は通常の比較を続ける合図。異なる命題の証明なら false で確定する。
     def compare_proofs(a, b, ctx)
       type = known_type(a, ctx)
-      kind = whnf(known_type(type, ctx), ctx)
-      return nil unless kind.first == "sort" && Levels.equal?(kind.last, 0)
+      return nil unless Levels.equal?(known_sort(type, ctx), 0)
 
       equal_terms?(type, known_type(b, ctx), ctx)
     end

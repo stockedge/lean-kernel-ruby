@@ -39,6 +39,7 @@ module MiniLean
         in ["let", _, value, body, *]
           term = app(substitute(body, value), *args)
         in ["mdata", _, body]
+          @budget&.tick
           term = app(body, *args)
         else
           return [term, head, args]
@@ -93,8 +94,10 @@ module MiniLean
     # 判定できたら真偽値、ほかの比較規則が必要なら簡約後の二項を返す。
     def lazy_delta(left, right, ctx)
       loop do
+        # 公式の whnf_core は左右の式に一回ずつ入る。
         @budget&.tick
         left, f, xs = expose_head(left)
+        @budget&.tick
         right, g, ys = expose_head(right)
         return true if @comparisons.same_syntax?(left, right)
         return true if nat_zero?(left) && nat_zero?(right)
