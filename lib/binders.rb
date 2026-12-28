@@ -50,10 +50,24 @@ module MiniLean
         type = yield(type) if block_given?
         break unless type.first == "pi"
         x = local
-        fields << [x, type[1]]
+        fields << [x, consume_type_annotations(type[1])]
         type = substitute(type[2], x)
       end
       [fields, type]
+    end
+
+    # 帰納型の局所変数を作るとき、型の外側に連なる引数注釈だけを外す。
+    def consume_type_annotations(type)
+      loop do
+        case type
+        in ["app", ["const", "outParam" | "semiOutParam", _], inner]
+          type = inner
+        in ["app", ["app", ["const", "optParam" | "autoParam", _], inner], _]
+          type = inner
+        else
+          return type
+        end
+      end
     end
 
     def close(fields, result, tag = "pi")

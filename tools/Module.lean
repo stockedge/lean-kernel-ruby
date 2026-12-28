@@ -31,10 +31,18 @@ private def exportEntry (c : ConstantInfo) : Json := Id.run do
   let body := c.value? true
   let (typeRef, table) := (internTerm c.type).run {}
   let (bodyRef, table) := (body.mapM internTerm).run table
+  let mut nodes := table
+  let mut rules := #[]
+  if let .recInfo recInfo := c then
+    for rule in recInfo.rules do
+      let (rhs, updated) := (internTerm rule.rhs).run nodes
+      nodes := updated
+      rules := rules.push (Json.arr #[toJson rule.ctor.toString, toJson rule.nfields, rhs])
   let deps := c.type.getUsedConstants ++ (body.map Expr.getUsedConstants).getD #[]
   return Json.mkObj [
     ("name", toJson c.name.toString), ("kind", toJson kind), ("hint", hint),
-    ("levels", toJson (c.levelParams.map Name.toString)), ("type", typeRef), ("nodes", .arr table.nodes),
+    ("levels", toJson (c.levelParams.map Name.toString)), ("type", typeRef), ("nodes", .arr nodes.nodes),
+    ("rules", .arr rules),
     ("body", toJson bodyRef), ("params", toJson params),
     ("group", toJson (group.map Name.toString)), ("ctors", toJson (ctors.map Name.toString)),
     ("deps", toJson (deps.map Name.toString)), ("unsafe", toJson c.isUnsafe),

@@ -198,6 +198,14 @@ ruby tools/module_replay.rb Init.Data.Array.Lemmas --steps=2000000
 progress.jsonl は中間経過で、終了時に全件の結果を replay.json に保存する。
 宣言ごとの nodes と ref の読み方は図解の第32節を参照。
 
+### 計算規則の照合
+
+`ruby tools/module_replay.rb Init.Prelude --negative` は129個の再帰子から
+159個の計算規則を読み出す。RULES 行は比較が通った再帰子と規則の件数を示す。
+規則は宣言ごとの nodes に格納し、[Signature](../tools/signature.rb) が
+コンストラクタの順序、フィールド数、右辺を比較する。
+[負例](../test/signature_test.rb) では順序の反転、規則の欠落、右辺の改変を試す。
+
 ## 宣言と依存先だけを再検査する
 
 ~~~sh

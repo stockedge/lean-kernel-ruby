@@ -103,6 +103,7 @@ class ModuleReplay
       when "constructor", "recursor"
         sig = signature(entry)
         @checker.verify_signature(sig.name, sig.params, sig.type, unsafe: entry["unsafe"])
+        sig.compare_rules(@checker, entry.fetch("rules")) if kind == "recursor"
         ["generated"]
       when "quotient"
         @checker.install_quotient(include_sound: false)
@@ -244,6 +245,8 @@ if $PROGRAM_NAME == __FILE__
   File.write("#{directory}/replay.json", JSON.pretty_generate(results.sort.to_h))
   counts = results.values.map(&:first).tally
   p counts
+  recursors = entries.select { |entry| entry["kind"] == "recursor" && results.fetch(entry["name"]).first == "generated" }
+  puts "RULES #{recursors.size} recursors, #{recursors.sum { |entry| entry.fetch('rules').size }} rules"
   # 証明が公理に置き換わっても件数だけでは気づけない。公理名も固定する。
   axioms = results.select { |_, result| result.first == "assumed" }.keys.sort
   expected = %w[Classical.choice Quot.lcInv Quot.sound isScalarObj lcAny lcCast

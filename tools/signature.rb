@@ -26,6 +26,21 @@ class Signature
     end
   end
 
+  # 公式の規則と生成した規則の宇宙変数を宣言順に対応させる。
+  def compare_rules(checker, rows)
+    info = checker.constant_info(name)
+    rules = info.details.fetch(:rules)
+    raise "rule count mismatch for #{name}" unless rules.size == rows.size
+    mapping = info.levels.zip(params).to_h
+    rules.zip(rows).each do |rule, (ctor, fields, rhs)|
+      unless rule.fetch(:constructor) == ctor && rule.fetch(:fields) == fields
+        raise "rule header mismatch for #{name} at #{ctor}"
+      end
+      generated = MiniLean::Levels.replace(rule.fetch(:rhs), mapping)
+      raise "rule body mismatch for #{name} at #{ctor}" unless generated == decode(rhs)
+    end
+  end
+
   private
 
   def decode(tree)
