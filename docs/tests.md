@@ -76,3 +76,9 @@ PARAM に続く最初の二つの値は、コンストラクタのパラメー�
 ## 定義的等価性を直接比較する
 
 [CompareNat.lean](../tools/CompareNat.lean) は自然数変数をラムダで束縛し、Kernel.isDefEq に二つの関数を渡す。左右の項と公式判定を一緒に出力する。Ruby 側で同じ項を型検査し、等価性を比較する。conversion の8行は一致する例4件と一致しない例4件である。最後の2件では、同じ番号の変数を証明と自然数で使い分ける。
+
+## 相互定義と安全性区分
+
+`ruby tools/safety_probe.rb` で23件を比較する。[Lean 側](../tools/Safety.lean) から Environment.addDeclCore に直接渡し、[Ruby 側](../tools/safety_probe.rb) では同じ型と本体を組み立てる。SAFETY の次に元の安全性区分、ケース名、公式の受理結果が並ぶ。
+
+single は一要素の相互定義、header は同一グループの名前を型で使用、forward は後続の名前を本体で使用、self は自己参照、duplicate は名前の重複を試す。safe は相互定義グループの区分として許されない。partial と unsafe にはさらに登録済みの型の展開と、各区分からの参照の4件ずつがある。

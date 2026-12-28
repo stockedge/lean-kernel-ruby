@@ -150,3 +150,6 @@ end
 
 require_relative "parameter_probe"
 ParameterProbe.compare
+
+require_relative "safety_probe"
+SafetyProbe.compare

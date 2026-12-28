@@ -4,25 +4,36 @@ module MiniLean
   module Environment
     def unsafe_mutual(definitions) = mutual(definitions, safety: :unsafe)
 
-    # 先に全員の型を検査し、それから仮登録して相互参照を許す。
-    # 非停止の可能性がある本体は、通常の簡約では展開しない。
-    def mutual(definitions, safety:, levels: [])
+    # 型は旧環境で検査し、本体は全員を仮登録した環境で検査する。
+    # 名前の重複を検出できるように、Hash のほかにペアの配列も受け取る。
+    def mutual(definitions, safety:, levels: [], delta_limit: 10_000)
       closed_declaration!
-      previous = @safety
-      saved = @schemes.dup
-      raise Error, "invalid mutual group" if definitions.empty? || !%i[unsafe partial].include?(safety)
+      entries = definitions.to_a
+      names = entries.map(&:first)
+      raise Error, "invalid mutual group" if entries.empty? || !%i[unsafe partial].include?(safety)
+      raise Error, "duplicate mutual name" unless names.uniq == names
+      raise Error, "invalid delta limit" unless delta_limit.is_a?(Integer) && delta_limit.positive?
+
+      previous = [@safety, @remaining_delta]
+      saved = [@schemes, @restrictions, @priorities].map(&:dup)
       @safety = safety
+      @remaining_delta = delta_limit
       with_levels(levels) do
-        definitions.each_value { |type, _| universe(type) }
-        definitions.each { |name, (type, _)| polymorphic(name, levels, type) }
-        definitions.each_value { |type, body| check(body, type) }
+        entries.each { |_, (type, _)| universe(type) }
+        entries.each do |name, (type, body, hint)|
+          polymorphic(name, levels, type)
+          @schemes.fetch(name)[2] = body
+          @restrictions[name] = safety
+          register_hint(name, hint || 0)
+        end
+        entries.each { |_, (type, body)| check(body, type) }
       end
-      definitions.each_key { |name| @restrictions[name] = safety }
-    rescue Error
-      @schemes = saved if saved
-      raise
+      committed = true
+    rescue SystemStackError
+      raise Error, "recursive definition exceeded stack depth"
     ensure
-      @safety = previous if previous
+      @schemes, @restrictions, @priorities = saved if saved && !committed
+      @safety, @remaining_delta = previous if previous
     end
 
     def polymorphic(name, params, type, body = nil, opaque: false, hint: 0)
@@ -64,6 +75,10 @@ module MiniLean
       restriction = @restrictions[name]
       if restriction && @safety != :unsafe && @safety != restriction
         raise Error, "#{@safety} cannot use #{restriction} declaration #{name}"
+      end
+      if restriction && body
+        raise Error, "recursive unfolding limit reached" if @remaining_delta.zero?
+        @remaining_delta -= 1
       end
       levels.each { |level| validate_level(level) }
       if @schemes.key?(name)
