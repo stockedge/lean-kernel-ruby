@@ -1,8 +1,56 @@
 # frozen_string_literal: true
 
+require_relative "terms"
+
 module MiniLean
   module Context
+    LocalAssumption = Struct.new(:type, :name, :info)
     LocalDefinition = Struct.new(:type, :value, :name)
+
+    # 失敗した項を、Lean の LocalContext と同じく自由変数を使う形で読む。
+    # 検査中には構築せず、診断を表示するときだけ外側から順に束縛を開く。
+    class DiagnosticScope
+      include Terms
+      Entry = Data.define(:variable, :name, :info, :type, :value)
+      attr_reader :entries, :details
+
+      def initialize(context, locals, details)
+        @entries = locals.map do |variable, (type, value, name, info)|
+          Entry.new(variable, name, info || "default", type, value)
+        end
+        variables = []
+        context.reverse_each do |entry|
+          case entry
+          when LocalAssumption
+            type, name, info = entry.to_a
+            value = nil
+          when LocalDefinition
+            type, value, name = entry.to_a
+            info = "default"
+          else
+            type, name, info, value = entry, nil, "default", nil
+          end
+          variable = ["fvar", Object.new].freeze
+          @entries << Entry.new(variable, name, info, substitute_many(type, variables),
+                                value && substitute_many(value, variables))
+          variables << variable
+        end
+        @entries.freeze
+        @details = details.transform_values do |term|
+          term.is_a?(Array) ? substitute_many(term, variables) : term
+        end.freeze
+      end
+    end
+
+    # 外側から順に検査して専用の環境に入れる。元の環境には変数を残さない。
+    def in_local_context(entries)
+      branch = dup
+      branch.with_levels(nil) do
+        entries.each { |entry| branch.send(:install_local, entry) }
+      end
+      branch
+    end
+
     # 開いた項を調べるための局所仮定。ブロックを抜けたら名前は無効になる。
     def assuming(type, value = nil)
       universe(type)
@@ -17,6 +65,16 @@ module MiniLean
     end
 
     private
+
+    def install_local(entry)
+      variable = entry.variable
+      raise Error, "expected a free variable" unless variable in ["fvar", _]
+      raise Error, "duplicate free variable" if @locals.key?(variable)
+
+      universe(entry.type)
+      check(entry.value, entry.type) unless entry.value.nil?
+      @locals[variable] = [entry.type, entry.value, entry.name, entry.info]
+    end
 
     # 各定義の型と値は、その名前を追加する前の文脈で検査する。
     def infer_let(term, context)

@@ -33,6 +33,56 @@ class DiagnosticTest < Minitest::Test
     assert_raises(MiniLean::Error) { @k.kernel_check(["lam", @n, var(0), "x", "invalid"]) }
   end
 
+  def test_dependent_scope_uses_free_variables_for_the_error_and_local_types
+    assert DiagnosticProbe.dependent_scope
+  end
+
+  def test_recheck_the_offending_argument_in_an_independent_context
+    body = bind(var(1), var(0), app(const("Nat.succ"), var(0)), name: "y")
+    term = lam(sort(1), lam(var(0), body, name: "x"), name: "T")
+    error = assert_raises(MiniLean::Error) { @k.kernel_check(term) }
+    scope = error.scope
+    t, x, y = scope.entries
+    branch = error.environment.in_local_context(scope.entries)
+    assert_equal t.variable, branch.kernel_check(scope.details.fetch(:term))
+    assert_equal x.variable, branch.whnf(y.variable)
+    again = assert_raises(MiniLean::Error) { branch.kernel_check(scope.details.fetch(:application)) }
+    assert_equal scope.entries, again.scope.entries
+    assert_raises(MiniLean::Error) { @k.kernel_check(y.variable) }
+    assert_raises(MiniLean::Error) { @k.in_local_context([t, t]) }
+    assert_raises(MiniLean::Error) { @k.in_local_context([x, t]) }
+    assert_raises(MiniLean::Error) { @k.in_local_context([t, x, y.with(value: nat(0))]) }
+  end
+
+  def test_shadowed_binders_have_distinct_identities_in_the_diagnostic_scope
+    bad = app(const("Nat.succ"), var(1))
+    fn = lam(sort(1), lam(@n, bad, name: "x"), name: "x", info: :strictImplicit)
+    error = assert_raises(MiniLean::Error) { @k.kernel_check(fn) }
+    outer, inner = error.scope.entries
+    assert_equal %w[x x], [outer.name, inner.name]
+    refute_equal outer.variable, inner.variable
+    assert_equal "strictImplicit", outer.info
+    assert_equal outer.variable, error.scope.details.fetch(:term)
+    assert_equal var(1), error.details.fetch(:term)
+    assert_same error.scope, error.scope
+    assert_equal :constructor, error.environment.constant_info("Nat.succ").kind
+  end
+
+  def test_scope_retains_external_locals_after_their_block_ends
+    saved = nil
+    error = assert_raises(MiniLean::Error) do
+      @k.assuming(sort(1)) do |t|
+        saved = t
+        @k.kernel_check(lam(t, app(const("Nat.succ"), var(0)), name: "x"))
+      end
+    end
+    type, arg = error.scope.entries
+    assert_equal saved, type.variable
+    assert_equal saved, arg.type
+    assert_equal arg.variable, error.scope.details.fetch(:term)
+    assert_raises(MiniLean::Error) { @k.infer(saved) }
+  end
+
   def test_named_let_keeps_names_across_substitution_and_dependency_closing
     term = bind(@n, var(0), var(0), name: "count")
     closed = substitute(term, nat(3))

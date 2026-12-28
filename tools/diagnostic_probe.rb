@@ -123,6 +123,24 @@ module DiagnosticProbe
     end
   end
 
+  def dependent_scope
+    bad = app(const("Nat.succ"), var(0))
+    body = bind(var(1), var(0), bad, name: "y")
+    fn = lam(sort(1), lam(var(0), body, name: "x"), name: "T", info: :implicit)
+    MiniLean::Prelude.new.kernel_check(fn)
+    false
+  rescue MiniLean::Error => error
+    raise unless error.kind == :appTypeMismatch
+    scope = error.scope
+    t, x, y = scope.entries
+    same = scope.entries.map(&:name) == %w[T x y] && t.info == "implicit" &&
+      x.type == t.variable && y.type == t.variable && y.value == x.variable &&
+      scope.details.fetch(:actual) == t.variable &&
+      scope.details.fetch(:application) == app(const("Nat.succ"), y.variable)
+    branch = error.environment.in_local_context(scope.entries)
+    same && branch.kernel_check(y.variable) == t.variable && branch.whnf(y.variable) == x.variable
+  end
+
   def binder_cases
     checker = MiniLean::Prelude.new
     n = const("Nat")
@@ -150,6 +168,10 @@ module DiagnosticProbe
     binders = out.lines.grep(/^BINDER /).map(&:strip)
     abort "binder mismatch: #{binders} vs #{binder_cases}" unless binders == binder_cases
     puts binders
+    scopes = out.lines.grep(/^SCOPE /).map(&:strip)
+    expected_scopes = ["SCOPE dependent true", "SCOPE recheck true"]
+    abort "local context mismatch" unless scopes == expected_scopes && dependent_scope
+    puts scopes
     fields = out.lines.grep(/^FIELD /).map(&:strip)
     actual = field_cases
     abort "projection fields: #{fields} vs #{actual}" unless fields == actual

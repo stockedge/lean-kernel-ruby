@@ -2355,3 +2355,52 @@ r は型と構築子では明示、二つの除去規則では暗黙にする。
 `alreadyDeclared` で返す。`Quot.sound` は別の公理なので、
 その名前だけが使用中でも四つの組み込み定数を登録できる。
 [比較試験](../tools/Quotient.lean) はこの違いを例外の対象名まで調べる。
+
+## 79. 型エラーが起きた場所の変数を調べ直す
+
+`fun {T : Type} (x : T) => let y : T := x; Nat.succ y` を考える。
+`Nat.succ` は自然数を受け取るが、ここでは T が何型か決まっていない。
+エラーを調べるときは y の型を知りたい。式の中での番号は、どの束縛の
+内側にいるかで変わるため、そのまま別の式と見比べるのは難しい。
+
+```mermaid
+flowchart LR
+  T["T : Type（暗黙）"]
+  X["x : T"] -->|型| T
+  Y["y : T := x"] -->|型| T
+  Y -->|値| X
+  A["Nat.succ y"] -->|引数| Y
+  A -->|期待する引数の型| N["Nat"]
+```
+
+[DiagnosticScope](../lib/context.rb) は外側から順に束縛を開き、
+変数ごとに一つの識別子を割り当てる。名前が同じでも識別子は別になる。
+元の項は `error.details`、識別子に置き換えた項は `error.scope.details`
+で読める。次の例はリポジトリのルートで Ruby から実行できる。
+
+```ruby
+require_relative "lib/prelude"
+include MiniLean::Terms
+
+checker = MiniLean::Prelude.new
+bad = app(const("Nat.succ"), var(0))
+body = bind(var(1), var(0), bad, name: "y")
+fn = lam(sort(1), lam(var(0), body, name: "x"), name: "T", info: :implicit)
+
+begin
+  checker.kernel_check(fn)
+rescue MiniLean::Error => error
+  raise unless error.kind == :appTypeMismatch
+  scope = error.scope
+  t, x, y = scope.entries
+  branch = error.environment.in_local_context(scope.entries)
+  p scope.entries.map(&:name)                        # ["T", "x", "y"]
+  p branch.kernel_check(y.variable) == t.variable     # true
+  p branch.whnf(y.variable) == x.variable             # true
+end
+```
+
+`in_local_context` は環境を複製し、各変数の型と値を検査してから追加する。
+たとえば T より前に x を追加すると、x の型を調べる段階で失敗する。
+検査中に使う文脈の先頭は最も内側の変数だが、復元用の `entries` は
+依存先を先に登録できるよう外側から並べてある。

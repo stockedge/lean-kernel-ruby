@@ -229,3 +229,20 @@ axiom EagerTake : EagerP 6 → Nat
     let .ok (.forallE name domain body bi) := Kernel.check env {} fn | throwError "binder probe"
     let kept := name == `value && bi == info && domain == n && body == n
     IO.println s!"BINDER {label} {kept} {Kernel.isDefEqGuarded env {} fn plain}"
+
+#eval show CoreM Unit from do
+  let bad := mkApp (mkConst ``Nat.succ) (mkBVar 0)
+  let body := mkLet `y (mkBVar 1) (mkBVar 0) bad
+  let fn := mkLambda `T .implicit (mkSort .one) (mkLambda `x .default (mkBVar 0) body)
+  let .error (.appTypeMismatch _ ctx expr _ actual) := Kernel.check (← getEnv) {} fn
+    | throwError "expected application mismatch"
+  let #[t, x, y] := ctx.getFVarIds | throwError "expected three locals"
+  let names := ctx.getFVarIds.toList.map fun id => (ctx.get! id).userName
+  let same := names == [`T, `x, `y] && (ctx.get! t).binderInfo == .implicit &&
+    (ctx.get! x).type == mkFVar t && (ctx.get! y).type == mkFVar t &&
+    (ctx.get! y).value? == some (mkFVar x) && actual == mkFVar t &&
+    expr == mkApp (mkConst ``Nat.succ) (mkFVar y)
+  IO.println s!"SCOPE dependent {same}"
+  let .ok ty := Kernel.check (← getEnv) ctx (mkFVar y) | throwError "recheck y"
+  let .ok val := Kernel.whnf (← getEnv) ctx (mkFVar y) | throwError "reduce y"
+  IO.println s!"SCOPE recheck {ty == mkFVar t && val == mkFVar x}"

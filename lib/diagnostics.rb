@@ -23,6 +23,10 @@ module MiniLean
       @locals = locals.transform_values { |entry| entry.dup.freeze }.freeze
     end
 
+    def scope
+      @scope ||= Context::DiagnosticScope.new(context, locals, details) if context
+    end
+
     def initialize(message = nil, kind: :other, **details)
       @kind = kind
       @details = details

@@ -24,7 +24,7 @@ module MiniLean
       in ["var", i] if ctx[i].is_a?(Context::LocalDefinition)
         whnf(shift(ctx[i].value, i + 1), ctx)
       in ["fvar", _]
-        value = @locals[term]&.last
+        value = @locals[term]&.at(1)
         value ? whnf(value, ctx) : term
       in ["const", _, _]
         value = lookup(term, body: true)

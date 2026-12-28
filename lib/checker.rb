@@ -106,6 +106,9 @@ module MiniLean
     # Lean.Kernel.check は単独の式を調べるため、宣言の宇宙パラメータ一覧を持たない。
     def kernel_check(term, context = [])
       with_levels(nil) { with_comparisons { infer(term, context) } }
+    rescue Error => error
+      error.capture_environment(self)
+      raise
     end
 
     # context[0] は直近の束縛。各型はその束縛を追加する直前の文脈で保存する。
@@ -138,7 +141,8 @@ module MiniLean
         lookup(term)
       in ["var", Integer => i] if i >= 0 && i < context.size
         entry = context[i]
-        shift(entry.is_a?(LocalDefinition) ? entry.type : entry, i + 1)
+        type = entry.is_a?(LocalDefinition) || entry.is_a?(LocalAssumption) ? entry.type : entry
+        shift(type, i + 1)
       in ["pi" | "lam", _, _, *]
         infer_binders(term, context)
       in ["app", _, _]
@@ -161,7 +165,8 @@ module MiniLean
         _, domain, body = term
         level = universe(domain, context)
         pending << (tag == "pi" ? level : term)
-        context = [domain, *context]
+        entry = term.size == 3 ? domain : LocalAssumption.new(domain, term[3], term[4]).freeze
+        context = [entry, *context]
         term = body
       end
 
