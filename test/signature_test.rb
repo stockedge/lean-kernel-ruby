@@ -18,6 +18,26 @@ class SignatureTest < Minitest::Test
     assert_equal partial, consume_type_annotations(partial)
   end
 
+  def test_recursor_annotations_are_checked_in_module_replay
+    k = MiniLean::Prelude.new
+    info = k.constant_info("Nat.rec")
+    mapping = { u: ["param", "u"] }
+    type = MiniLean::Levels.replace(info.type, mapping)
+    signature = Signature.new(info.name, type, ["u"])
+    rows = info.details.fetch(:rules).map do |rule|
+      [rule[:constructor], rule[:fields], MiniLean::Levels.replace(rule[:rhs], mapping)]
+    end
+    assert_equal ["motive", "implicit"], type.drop(3)
+    assert_equal ["motive", "default"], rows.first.last.drop(3)
+    signature.compare_rules(k, rows, exact_binders: true)
+    rows.first.last[3] = "wrong"
+    assert_raises(RuntimeError) { signature.compare_rules(k, rows, exact_binders: true) }
+    rows.first.last[3] = "motive"
+    type[4] = "default"
+    changed = Signature.new(info.name, type, ["u"])
+    assert_raises(RuntimeError) { changed.compare_rules(k, rows, exact_binders: true) }
+  end
+
   def test_rule_comparison_detects_an_incorrect_body_or_header
     k = MiniLean::Prelude.new
     info = k.constant_info("Nat.rec")

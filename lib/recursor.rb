@@ -29,24 +29,28 @@ module MiniLean
       arguments = params.map(&:first)
       motives = group.to_h { |family| [family.name, family.motive] }
       prefix = params.dup
-      group.each do |family|
+      group.each_with_index do |family, index|
         subject = family_term(family, levels, arguments)
-        prefix << [family.motive, close(family.indices, pi(subject, sort(output)))]
+        label = group.one? ? "motive" : "motive_#{index + 1}"
+        motive_type = close(family.indices, pi(subject, sort(output), name: "t"))
+        prefix << [family.motive, motive_type, label]
       end
       branches = {}
       group.each do |family|
         family.cases.each do |branch|
           branches[family.name] ||= {}
           branches[family.name][branch.name] = [prefix.size, branch]
-          prefix << [local, branch_type(branch, family, levels, arguments, motives)]
+          parent = family.specialization ? spine(family.specialization).first[1] : family.name
+          label = branch.name.delete_prefix("#{parent}.")
+          prefix << [local, branch_type(branch, family, levels, arguments, motives), label]
         end
       end
       group.each do |family|
         name = recursor_name(family)
         major = local
-        inputs = prefix + family.indices + [[major, family_term(family, levels, arguments)]]
+        inputs = prefix + family.indices + [[major, family_term(family, levels, arguments), "t"]]
         result = app(family.motive, *family.indices.map(&:first), major)
-        polymorphic(name, rec_levels, close(inputs, result))
+        polymorphic(name, rec_levels, close(infer_implicit_inputs(inputs), result))
         branch = family.cases.first
         k_rule = group.one? && family.cases.one? && branch.fields.empty? && Levels.equal?(family.level, 0)
         cases = branches.fetch(family.name, {})
@@ -64,6 +68,33 @@ module MiniLean
       end
     end
 
+    # 後続の明示引数の型から分かる変数を、右から左へ集める。
+    # 結果の型だけに現れる変数は暗黙にしない。計算規則には元の指定を使う。
+    def infer_implicit_inputs(inputs)
+      needed = {}
+      inputs.reverse_each.map do |x, domain, name, info|
+        explicit = info.nil? || info == "default"
+        collect_dependencies(domain, needed) if explicit || needed[x]
+        info = "implicit" if explicit && needed[x]
+        [x, domain, name, info]
+      end.reverse
+    end
+
+    def collect_dependencies(domain, needed)
+      stack = [domain]
+      seen = {}.compare_by_identity
+      until stack.empty?
+        node = stack.pop
+        next unless node.is_a?(Array) && !seen[node]
+        seen[node] = true
+        if node.first == "local"
+          needed[node] = true
+        else
+          stack.concat(node)
+        end
+      end
+    end
+
     def family_term(family, levels, params)
       return app(family.specialization, *family.indices.map(&:first)) if family.specialization
       app(const(family.name, *levels), *params, *family.indices.map(&:first))
@@ -76,7 +107,10 @@ module MiniLean
       hypotheses = branch.calls.map do |call|
         child = app(xs.fetch(call.position), *call.arguments.map(&:first))
         goal = app(motives.fetch(call.target.name), *call.indices, child)
-        [local, close(call.arguments, goal)]
+        field_name = branch.fields.fetch(call.position)[2] || "_"
+        # Lean のマクロが付けたスコープは名前の末尾に残す。
+        base, marker, scope = field_name.partition("._@.")
+        [local, close(call.arguments, goal), "#{base}_ih#{marker}#{scope}"]
       end
       close(branch.fields + hypotheses, app(family.motive, *branch.indices, value))
     end

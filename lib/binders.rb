@@ -50,7 +50,7 @@ module MiniLean
         type = yield(type) if block_given?
         break unless type.first == "pi"
         x = local
-        fields << [x, consume_type_annotations(type[1])]
+        fields << [x, consume_type_annotations(type[1]), *type.drop(3)]
         type = substitute(type[2], x)
       end
       [fields, type]
@@ -71,8 +71,8 @@ module MiniLean
     end
 
     def close(fields, result, tag = "pi")
-      fields.reverse_each do |x, type|
-        result = [tag, type, abstract_local(result, x)]
+      fields.reverse_each do |x, type, name, info|
+        result = binding_term(tag, type, abstract_local(result, x), name, info || :default)
       end
       result
     end

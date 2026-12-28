@@ -130,7 +130,7 @@ class ModuleReplay
       when "constructor", "recursor"
         sig = signature(entry)
         @checker.verify_signature(sig.name, sig.params, sig.type, unsafe: entry["unsafe"])
-        sig.compare_rules(@checker, entry.fetch("rules")) if kind == "recursor"
+        sig.compare_rules(@checker, entry.fetch("rules"), exact_binders: true) if kind == "recursor"
         ["generated"]
       when "quotient"
         @checker.install_quotient(include_sound: false)

@@ -12,6 +12,24 @@ class RegistrationTest < Minitest::Test
     assert_equal :unknownConstant, error.kind
   end
 
+  def test_recursor_uses_field_names_and_keeps_macro_scopes_at_the_end
+    k = MiniLean::Prelude.new
+    tree = const("Tree")
+    child = pi(tree, tree, name: "child._@._internal._hyg.0")
+    k.inductive({ "Tree" => [sort(1), { "Tree.step" => child }] })
+    rec = k.constant_info("Tree.rec").type
+    assert_equal ["motive", "implicit"], rec.drop(3)
+    assert_equal ["step", "default"], rec[2].drop(3)
+    assert_equal ["child_ih._@._internal._hyg.0", "default"], rec[2][1][2].drop(3)
+    assert_equal ["t", "default"], rec[2][2].drop(3)
+  end
+
+  def test_empty_family_motive_is_not_inferred_from_the_result
+    k = MiniLean::Prelude.new
+    k.inductive({ "VoidCase" => [sort(1), {}] })
+    assert_equal ["motive", "default"], k.constant_info("VoidCase.rec").type.drop(3)
+  end
+
   def test_quotient_needs_equality_and_one_reflexive_constructor
     %w[missing axiom empty two extra mono type beta].each do |mode|
       k = QuotientProbe.prepare(mode)
@@ -106,7 +124,7 @@ class RegistrationTest < Minitest::Test
     k.inductive({ "Left" => [sort(0), { "Left.intro" => const("Left") }],
                   "Right" => [sort(0), {}] })
     assert_raises(MiniLean::Error) { k.infer(const("Left.rec", 1)) }
-    assert_equal pi(const("Left"), sort(0)), k.infer(const("Left.rec"))[1]
-    assert_equal pi(const("Left"), sort(0)), k.infer(const("Right.rec"))[1]
+    assert_equal pi(const("Left"), sort(0), name: "t"), k.infer(const("Left.rec"))[1]
+    assert_equal pi(const("Left"), sort(0), name: "t"), k.infer(const("Right.rec"))[1]
   end
 end
