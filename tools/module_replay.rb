@@ -127,7 +127,11 @@ class ModuleReplay
     else
       raise "unsupported safety" unless safety == :unsafe && %w[axiom opaque].include?(entry["kind"])
       raise "missing body" unless sig.proof || entry["kind"] == "axiom"
-      @checker.unsafe_opaque(sig.name, sig.params, sig.type, sig.proof)
+      if entry["kind"] == "axiom"
+        @checker.unsafe_axiom(sig.name, sig.params, sig.type)
+      else
+        @checker.unsafe_opaque(sig.name, sig.params, sig.type, sig.proof)
+      end
     end
     [entry["kind"] == "axiom" ? "assumed" : "checked", safety]
   end

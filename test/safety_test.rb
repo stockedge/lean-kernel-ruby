@@ -7,13 +7,36 @@ class SafetyTest < Minitest::Test
   include MiniLean::Terms
 
   def test_mutual_rules
-    refute SafetyProbe.cases(:safe).values.any?
+    assert_equal [:singleClosed], SafetyProbe.cases(:safe).select { |_, ok| ok }.keys
     %i[partial unsafe].each do |mode|
       result = SafetyProbe.cases(mode)
       %i[single forward self conversion unsafe].each { |key| assert result.fetch(key) }
       %i[header duplicate safe].each { |key| refute result.fetch(key) }
       assert_equal mode == :partial, result.fetch(:partial)
+      %i[singleClosed unsafeAxiom opaqueClosed].each { |key| assert result.fetch(key) }
+      %i[opaqueType opaqueBody].each { |key| refute result.fetch(key) }
+      %i[singleSelf singleRef].each { |key| assert_equal mode == :unsafe, result.fetch(key) }
     end
+  end
+
+  def test_unsafe_opaque_checks_before_restricting_access
+    k = MiniLean::Prelude.new
+    n = const("Nat")
+    k.unsafe_axiom("secret", [], n)
+    assert_raises(MiniLean::Error) { k.unsafe_opaque("hidden", [], n, const("secret")) }
+    key = k.unsafe_opaque("hidden", [], n, nat(7))
+    assert_raises(MiniLean::Error) { k.infer(key) }
+    assert k.definition("read", n, key, safety: :unsafe)
+    assert_raises(MiniLean::Error) { k.definition("readPartial", n, key, safety: :partial) }
+  end
+
+  def test_mutual_checks_closed_headers_before_registering_any_member
+    k = MiniLean::Prelude.new
+    error = assert_raises(MiniLean::Error) do
+      k.mutual({ "bad" => [["mvar", :m], nat(0)] }, safety: :partial)
+    end
+    assert_equal :declHasMVars, error.kind
+    assert k.declare("bad", const("Nat"), nat(0))
   end
 
   def test_recursive_unfolding_restores_environment

@@ -2,15 +2,41 @@
 
 module MiniLean
   module Environment
-    # unsafe な公理・不透明宣言も型と、存在する場合は本体を検査する。
-    def unsafe_opaque(name, levels, type, body = nil)
+    # unsafe 公理だけは型にも unsafe 宣言を使える。
+    def unsafe_axiom(name, levels, type)
       previous = [@safety, @remaining_delta]
       @safety = :unsafe
       @remaining_delta = 10_000
-      polymorphic(name, levels, type, body, opaque: true)
+      key = polymorphic(name, levels, type)
       @restrictions[name] = :unsafe
+      key
     ensure
       @safety, @remaining_delta = previous
+    end
+
+    # 不透明宣言の unsafe は登録後の参照を制限する。検査自体は safe で行う。
+    def unsafe_opaque(name, levels, type, body)
+      raise Error, "missing opaque body" if body.nil?
+
+      key = polymorphic(name, levels, type, body, opaque: true)
+      @restrictions[name] = :unsafe
+      key
+    end
+
+    # 単独の defnDecl が自分自身を参照できるのは unsafe の場合だけ。
+    def definition(name, type, body, levels: [], safety: :safe, hint: 0)
+      raise Error, "missing definition body" if body.nil?
+      case safety
+      when :unsafe
+        mutual({ name => [type, body, hint] }, levels: levels, safety: :unsafe)
+        const(name, *levels)
+      when :safe, :partial
+        key = polymorphic(name, levels, type, body, hint: hint)
+        @restrictions[name] = :partial if safety == :partial
+        key
+      else
+        raise Error, "invalid definition safety"
+      end
     end
 
     def unsafe_mutual(definitions) = mutual(definitions, safety: :unsafe)
@@ -20,9 +46,7 @@ module MiniLean
     def mutual(definitions, safety:, levels: [], delta_limit: 10_000)
       closed_declaration!
       entries = definitions.to_a
-      names = entries.map(&:first)
       raise Error, "invalid mutual group" if entries.empty? || !%i[unsafe partial].include?(safety)
-      raise Error, "duplicate mutual name" unless names.uniq == names
       raise Error, "invalid delta limit" unless delta_limit.is_a?(Integer) && delta_limit.positive?
 
       previous = [@safety, @remaining_delta]
@@ -30,10 +54,17 @@ module MiniLean
       @safety = safety
       @remaining_delta = delta_limit
       with_levels(levels) do
-        entries.each { |_, (type, _)| universe(type) }
+        seen = {}
+        entries.each do |name, (type, _)|
+          raise Error, "duplicate mutual name" if seen.key?(name)
+          seen[name] = true
+          check_name(name)
+          validate_parameters(levels)
+          validate_closed(name, type)
+          universe(type)
+        end
         entries.each do |name, (type, body, hint)|
-          polymorphic(name, levels, type)
-          @schemes.fetch(name)[2] = body
+          @schemes[name] = [levels.dup.freeze, type, body]
           @restrictions[name] = safety
           register_hint(name, hint || 0)
         end
@@ -52,9 +83,8 @@ module MiniLean
 
     def polymorphic(name, params, type, body = nil, opaque: false, hint: 0)
       closed_declaration!
-      valid = params.all?(Symbol) && params.uniq == params
-      raise Error, "invalid parameters" unless valid
       check_name(name)
+      validate_parameters(params)
       with_levels(params) do
         validate_closed(name, type)
         universe(type)
@@ -64,7 +94,7 @@ module MiniLean
         end
       end
       register_hint(name, hint) if body && !opaque
-      @schemes[name] = [params, type, opaque ? nil : body]
+      @schemes[name] = [params.dup.freeze, type, opaque ? nil : body]
       const(name, *params)
     end
 
@@ -72,7 +102,7 @@ module MiniLean
     def theorem(name, type, proof, levels: [], alternatives: [])
       closed_declaration!
       check_name(name)
-      raise Error, "invalid parameters" unless levels.all?(Symbol) && levels.uniq == levels
+      validate_parameters(levels)
       with_levels(levels) do
         validate_closed(name, type)
         unless Levels.equal?(universe(type), 0)
@@ -105,6 +135,10 @@ module MiniLean
     end
 
     private
+
+    def validate_parameters(levels)
+      raise Error, "invalid parameters" unless levels.all?(Symbol) && levels.uniq == levels
+    end
 
     def check_name(name)
       return unless @schemes.key?(name) || @types.each_key.any? { |key| key[1] == name }

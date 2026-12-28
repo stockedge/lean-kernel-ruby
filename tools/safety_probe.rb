@@ -26,9 +26,17 @@ module SafetyProbe
     results = groups.transform_values do |group|
       accepted? { MiniLean::Prelude.new.mutual(group, safety: safety) }
     end
+    results[:singleSelf] = accepted? { k.definition("ProbeSelf", *self_ref.last, safety: safety) }
+    results[:singleClosed] = accepted? { k.definition("Closed", *ty.last, safety: safety) }
     return results if safety == :safe
 
     k.mutual([ty], safety: safety)
+    ref = const("ProbeTy")
+    results[:unsafeAxiom] = accepted? { k.unsafe_axiom("A", [], ref) }
+    results[:opaqueType] = accepted? { k.unsafe_opaque("O1", [], ref, nat(0)) }
+    results[:opaqueBody] = accepted? { k.unsafe_opaque("O2", [], sort(1), ref) }
+    results[:opaqueClosed] = accepted? { k.unsafe_opaque("O3", [], sort(1), const("Nat")) }
+    results[:singleRef] = accepted? { k.definition("SingleX", *x.last, safety: safety) }
     results[:conversion] = accepted? { k.mutual([x], safety: safety) }
     %i[safe partial unsafe].each do |mode|
       name = "ProbeY_#{mode}"

@@ -18,8 +18,21 @@ private def probe (label : String) (s : DefinitionSafety) : CoreM Unit := do
   IO.println s!"SAFETY {label} forward {(add env [use,ty]).isOk}"
   let self := member `ProbeSelf s nat (mkConst `ProbeSelf)
   IO.println s!"SAFETY {label} self {(add env [self]).isOk}"
+  let single := fun (e : Environment) d ↦ (e.addDeclCore 1000000 1000 (.defnDecl d) none).isOk
+  IO.println s!"SAFETY {label} singleSelf {single env self}"
+  IO.println s!"SAFETY {label} singleClosed {single env ty}"
   IO.println s!"SAFETY {label} duplicate {(add env [ty,ty]).isOk}"
   if let .ok e := someEnv then
+    let ref := mkConst `ProbeTy
+    let ax := Declaration.axiomDecl { name := `A, levelParams := [], type := ref, isUnsafe := true }
+    let op := fun t v ↦ Declaration.opaqueDecl {
+      name := `O, levelParams := [], type := t, value := v, isUnsafe := true }
+    let check := fun d ↦ (e.addDeclCore 1000000 1000 d none).isOk
+    IO.println s!"SAFETY {label} unsafeAxiom {check ax}"
+    IO.println s!"SAFETY {label} opaqueType {check (op ref (mkRawNatLit 0))}"
+    IO.println s!"SAFETY {label} opaqueBody {check (op (mkSort .one) ref)}"
+    IO.println s!"SAFETY {label} opaqueClosed {check (op (mkSort .one) nat)}"
+    IO.println s!"SAFETY {label} singleRef {single e x}"
     IO.println s!"SAFETY {label} conversion {(add e [x]).isOk}"
     for (mode, tag) in [("safe", DefinitionSafety.safe), ("partial", .partial), ("unsafe", .unsafe)] do
       let y := member `ProbeY tag (mkSort .one) (mkConst `ProbeTy)

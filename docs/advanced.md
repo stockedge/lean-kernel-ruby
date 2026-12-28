@@ -962,3 +962,46 @@ flowchart LR
 は全証明が通るまで登録を待つ。登録後も簡約用の本体は nil にしておくので、
 定理の名前を展開して証明の中身を取り出すことはできない。
 この二つの性質は[診断テスト](../test/diagnostic_test.rb)で確認できる。
+
+## 38. 自分の名前を使えるのはいつか
+
+同じ `partial` でも、カーネルに渡す宣言の形式によって検査順が変わる。
+例として `f : Nat := f` を考える。Ruby の [Environment](../lib/environment.rb)
+で次の二つを別々の空の教材環境に渡してみよう。
+
+```ruby
+k = MiniLean::Prelude.new
+n = k.const("Nat")
+f = k.const("f")
+# 一つずつ実行する。最初の呼び出しでは unknownConstant になる。
+k.definition("f", n, f, safety: :partial)
+k.mutual({ "f" => [n, f] }, safety: :partial)
+```
+
+```mermaid
+flowchart TD
+  A["f の型 Nat を検査"] --> B{"カーネルに渡す形式"}
+  B -->|"単独の safe または partial"| C["旧環境で本体 f を検査"]
+  C --> D["まだ f がないため拒否"]
+  B -->|"単独の unsafe または相互定義"| E["全員の名前と型を仮登録"]
+  E --> F["本体 f の型が Nat と分かる"]
+  F --> G["全員が通れば登録を確定"]
+  E --> H["一つでも失敗したら旧環境に戻す"]
+```
+
+相互定義に渡せるのは partial と unsafe だけで、メンバーは一つでもよい。
+ここで検査したのは型であり、計算が終了する保証はない。
+
+### unsafe 宣言を検査する側と使う側
+
+すでに `T : Type := Nat` が unsafe で登録されているとする。
+[公式版との比較](../tools/Safety.lean)では次の違いが出る。
+
+| 登録する宣言 | 結果 | 理由 |
+|---|---|---|
+| unsafe 公理 a : T | 受理 | 公理の型を unsafe で検査する |
+| unsafe 不透明宣言 b : T := 0 | 拒否 | 型の検査で T を参照できない |
+| unsafe 不透明宣言 c : Type := T | 拒否 | 本体の検査でも T を参照できない |
+| unsafe 不透明宣言 d : Type := Nat | 受理 | 型と本体の両方が safe で通る |
+
+最後の d も登録後は unsafe になる。safe な定義から d を使うことはできない。
