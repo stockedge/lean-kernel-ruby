@@ -2091,3 +2091,33 @@ flowchart TD
 右辺の式まで比較する。`Init.Core` の依存先を含む 4,493 宣言では、
 再帰子 199 個に対して計算規則が 241 個ある。部分検査でも選択した
 宣言とその依存先のうち、登録に成功した宣言の情報を照合する。
+
+## 70. 失敗した相互定義は、どの環境から見えるか
+
+`firstProbe : Nat` の本体が `secondProbe` を参照し、`secondProbe : Nat`
+の本体には誤って型そのものの `Nat` を書いたとする。最初の参照を検査するには
+両方の名前が必要になる。二つ目の検査で、期待した `Nat` と実際の
+`Sort 1` が一致せず、グループ全体が失敗する。
+
+```mermaid
+flowchart TD
+  A["元の環境"] --> B["枝を作り、二つの型を検査"]
+  B --> C["両方の名前を仮登録"]
+  C --> D["firstProbe から secondProbe を参照できる"]
+  D --> E["secondProbe の本体で型不一致"]
+  E --> F["例外に検査中の環境を複製"]
+  F --> G["ensure で仮登録を取り消す"]
+  G --> H["呼び出し元の環境には両方とも存在しない"]
+  F --> I["例外の環境では両方の型を調べられる"]
+```
+
+[相互定義の処理](../lib/environment.rb) は Ruby の `rescue` が
+`ensure` より先に実行されることを利用する。[add_decl_core](../lib/declaration.rb)
+の外側で `MiniLean::Error` を捕まえたら、`error.environment` で検査時の環境、
+`error.declaration` で型不一致になった宣言全体、`error.details[:actual]` で
+本体から推論した型を読める。通常の安全な定義では登録前に本体を検査するため、
+この環境から失敗した定義自身は見えない。環境の表は複製し、項は共有するので、
+入力の配列は変更しないこと。
+
+`ruby tools/diagnostic_probe.rb` で公式版と比較する。`DETAIL mismatch true`
+が通常の定義、`DETAIL mutual true` が上の相互定義の結果である。

@@ -37,6 +37,10 @@ private def diagnose (label : String) (decl : Declaration) : CoreM Unit := do
   IO.println s!"DIAG {label} {kind}"
   if let .defnDecl d := decl then
     match result with
+    | .error (.declTypeMismatch env (.defnDecl bad) given) =>
+      let same := bad.name == d.name && bad.type == d.type && bad.value == d.value &&
+        given == mkSort .one && (env.find? d.name).isNone
+      IO.println s!"DETAIL {label} {same}"
     | .error (.funExpected _ _ expr) =>
       IO.println s!"DETAIL {label} {expr == d.value}"
     | .error (.invalidProj _ _ expr) =>
@@ -58,6 +62,17 @@ private def diagnose (label : String) (decl : Declaration) : CoreM Unit := do
   diagnose "unknown" (decl n (mkConst `Absent))
   diagnose "duplicate" (.axiomDecl {name := ``Nat, levelParams := [], type := n, isUnsafe := false})
   diagnose "mismatch" (decl n n)
+  let member := fun (name : Name) (value : Expr) ↦ ({
+    name, levelParams := [], type := n, value, hints := .opaque, safety := .unsafe
+  } : DefinitionVal)
+  let group := [member `firstProbe (mkConst `secondProbe), member `secondProbe n]
+  let original ← getEnv
+  let matchesGroup := match original.addDeclCore 1000000 1000 (.mutualDefnDecl group) none with
+    | .error (.declTypeMismatch env (.mutualDefnDecl ds) given) =>
+      given == mkSort .one && ds.map (fun (d : DefinitionVal) => d.name) == [`firstProbe, `secondProbe] &&
+        group.all fun d => (env.find? d.name).isSome && (original.find? d.name).isNone
+    | _ => false
+  IO.println s!"DETAIL mutual {matchesGroup}"
   diagnose "meta" (decl n m)
   diagnose "free" (decl n f)
   diagnose "both" (decl n (mkApp f m))

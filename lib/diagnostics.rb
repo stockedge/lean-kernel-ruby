@@ -3,6 +3,16 @@
 module MiniLean
   class Error < StandardError
     attr_reader :kind, :details, :context, :locals
+    attr_reader :environment, :declaration
+
+    # 仮登録を取り消す前の環境を優先する。外側の救済処理では上書きしない。
+    def capture_environment(checker)
+      @environment ||= checker.dup unless %i[other deterministicTimeout excessiveMemory deepRecursion interrupted].include?(kind)
+    end
+
+    def capture_declaration(kind, data)
+      @declaration = data.merge(kind: kind).freeze if @kind == :declTypeMismatch
+    end
 
     # 外側の infer に戻っても、失敗した最も内側の束縛を残す。
     # 項は共有し、スコープを抜けると変化する入れ物だけを複製する。

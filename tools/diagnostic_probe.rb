@@ -59,6 +59,8 @@ module DiagnosticProbe
     install_projection_types(k) if projection_cases.key?(label)
     if label.to_s.start_with?("poly")
       k.theorem("Probe", type, value, levels: [:u])
+    elsif label == :mismatch
+      k.add_decl_core(:definition, name: "Probe", type: type, value: value, hint: :opaque)
     elsif label == :theorem
       k.theorem("Probe", type, value)
     else
@@ -70,12 +72,32 @@ module DiagnosticProbe
     error.kind
   end
 
+  def mutual_detail
+    checker = MiniLean::Prelude.new
+    n = const("Nat")
+    members = [
+      { name: "firstProbe", type: n, value: const("secondProbe"), safety: :unsafe },
+      { name: "secondProbe", type: n, value: n, safety: :unsafe }
+    ]
+    checker.add_decl_core(:mutual, members: members)
+    false
+  rescue MiniLean::Error => error
+    error.declaration == { kind: :mutual, members: members } && error.details.fetch(:actual) == sort(1) &&
+      members.all? do |member|
+        name = member.fetch(:name)
+        error.environment.find_constant(name) && checker.find_constant(name).nil?
+      end
+  end
+
   def detail_cases
     n = const("Nat")
-    cases.slice(:badHead, :badArg, :badProj).map do |label, (type, value)|
+    cases.slice(:mismatch, :badHead, :badArg, :badProj).map do |label, (type, value)|
       diagnose(label, type, value) do |error|
         info = error.details
         matches = case error.kind
+                  when :declTypeMismatch
+                    error.declaration == { kind: :definition, name: "Probe", type: type, value: value, hint: :opaque } &&
+                      info.fetch(:actual) == sort(1) && error.environment.find_constant("Probe").nil?
                   when :funExpected then info.fetch(:application) == value
                   when :invalidProj then info.fetch(:projection) == value
                   when :appTypeMismatch
@@ -97,7 +119,8 @@ module DiagnosticProbe
     puts official
     details = out.lines.grep(/^DETAIL /).map(&:strip)
     actual = detail_cases
-    expected = %w[badHead badArg badProj].map { |name| "DETAIL #{name} true" }
+    actual.insert(1, "DETAIL mutual #{mutual_detail}")
+    expected = %w[mismatch mutual badHead badArg badProj].map { |name| "DETAIL #{name} true" }
     abort "exception details: #{details} vs #{actual}" unless details == expected && actual == expected
     puts details
     fields = out.lines.grep(/^FIELD /).map(&:strip)

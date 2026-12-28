@@ -156,6 +156,9 @@ module MiniLean
         end
       end
       committed = true
+    rescue Error => error
+      error.capture_environment(self)
+      raise
     rescue SystemStackError
       raise Error, "recursive definition exceeded stack depth"
     ensure

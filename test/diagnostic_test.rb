@@ -15,6 +15,21 @@ class DiagnosticTest < Minitest::Test
     @n = const("Nat")
   end
 
+  def test_failed_mutual_body_keeps_the_temporary_environment_for_diagnostics
+    members = %w[first second].map do |name|
+      { name: name, type: @n, value: name == "first" ? const("second") : @n, safety: :unsafe }
+    end
+    error = assert_raises(MiniLean::Error) { @k.add_decl_core(:mutual, members: members) }
+    assert_equal :declTypeMismatch, error.kind
+    assert_equal({ kind: :mutual, members: members }, error.declaration)
+    assert_equal sort(1), error.details.fetch(:actual)
+    members.each do |member|
+      name = member.fetch(:name)
+      assert_nil @k.find_constant(name)
+      assert_equal :unsafe, error.environment.constant_info(name).safety
+    end
+  end
+
   def test_definition_hints_and_source_groups_are_independent_of_reduction
     [0, 2**32 - 1, :abbrev, :opaque].each_with_index do |hint, i|
       name = "Sample#{i}"

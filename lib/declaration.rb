@@ -9,6 +9,10 @@ module MiniLean
                            cancelled: cancelled) do
           branch.send(:check_declaration, kind, data)
         end
+      rescue Error => error
+        error.capture_environment(branch)
+        error.capture_declaration(kind, data)
+        raise
       end
     end
 
