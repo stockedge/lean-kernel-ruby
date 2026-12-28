@@ -34,7 +34,7 @@ module MiniLean
 
     def primitive(name, args, ctx)
       if name == "MiniLean.scalar" && args.one?
-        code = whnf(args.first, ctx)
+        code = numeric_operand(args.first, ctx)
         return unless code.first == "nat"
         n = code.last
         valid = n <= 0x10ffff && !n.between?(0xd800, 0xdfff)
@@ -42,15 +42,15 @@ module MiniLean
       end
       return unless name.start_with?("Nat.")
       if name == "Nat.succ" && args.one?
-        arg = whnf(args.first, ctx)
+        arg = numeric_operand(args.first, ctx)
         return checked_nat(arg.last + 1) if arg.first == "nat"
       end
       op = OPERATIONS[name.delete_prefix("Nat.")]
       return unless args.size == 2 && (op || name == "Nat.add")
       # 左が数値でなければ、右を評価するかは演算の再帰定義に任せる。
-      left = whnf(args.first, ctx)
+      left = numeric_operand(args.first, ctx)
       return unless left.first == "nat"
-      right = whnf(args.last, ctx)
+      right = numeric_operand(args.last, ctx)
       return unless right.first == "nat"
       a, b = left.last, right.last
       return checked_nat(a + b) if name == "Nat.add"

@@ -13,6 +13,24 @@ class DiagnosticTest < Minitest::Test
     @n = const("Nat")
   end
 
+  def test_standalone_universes_do_not_escape_into_declarations
+    assert_equal sort([:succ, :u]), @k.kernel_check(sort(:u))
+    assert_raises(MiniLean::Error) { @k.kernel_check(sort(-1)) }
+    assert_raises(MiniLean::Error) { @k.declare("Open", sort(:u)) }
+    assert_raises(MiniLean::Error) { @k.infer(sort(:u)) }
+  end
+
+  def test_zero_is_a_constructor_until_used_as_a_number
+    zero = const("Nat.zero")
+    assert_equal zero, @k.whnf(zero)
+    assert @k.equal_terms?(nat(0), zero)
+    assert @k.equal_terms?(zero, nat(0))
+    hidden_zero = app(const("Nat.rec", 1), lam(@n, @n), zero, lam(@n, lam(@n, var(0))), zero)
+    assert @k.equal_terms?(hidden_zero, nat(0))
+    assert_equal nat(0), @k.whnf(app(const("Nat.add"), zero, zero))
+    assert_equal nat(0), @k.whnf(app(const("Nat.mul"), nat(5), zero))
+  end
+
   def test_matching_projections_only_compare_the_selected_field
     k = MiniLean::Prelude.new(nat_max_bytes: 8)
     box = const("PairBox")

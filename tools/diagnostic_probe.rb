@@ -104,6 +104,10 @@ module DiagnosticProbe
     actual = field_cases
     abort "projection fields: #{fields} vs #{actual}" unless fields == actual
     puts fields
+    raw = out.lines.grep(/^RAW /).map(&:strip)
+    actual = raw_cases
+    abort "raw terms: #{raw} vs #{actual}" unless raw == actual
+    puts raw
     bare = out.lines.grep(/^BARE /).map(&:strip)
     abort "empty environment mismatch: #{bare}" unless bare == bare_cases
     puts bare
@@ -118,6 +122,34 @@ module DiagnosticProbe
     actual = eager_cases
     abort "eager reduction: #{eager} vs #{actual}" unless eager.size == 3 && eager == actual
     puts eager
+  end
+
+  def raw_cases
+    k = MiniLean::Prelude.new
+    zero = const("Nat.zero")
+    terms = { unknown: const("NoSuch"), free: ["fvar", :x], loose: var(0), meta: ["mvar", :m],
+              arity: const("eagerReduce"), extra: const("eagerReduce", 1, 1),
+              level: const("eagerReduce", :u), zero: zero, succ: app(const("Nat.succ"), zero),
+              unknownProj: proj("Array", 0, const("NoSuch")) }
+    terms.map do |label, term|
+      accepted = begin
+        k.kernel_check(term)
+        true
+      rescue MiniLean::Error
+        false
+      end
+      "RAW #{label} #{accepted} #{raw_result(k, term)}"
+    end
+  end
+
+  def raw_result(k, term)
+    value = k.whnf(term)
+    return "same" if value == term
+    return "identity" if value == lam(sort(:u), lam(var(0), var(0)))
+    return "one" if value == nat(1)
+    raise "unexpected weak head: #{value.inspect}"
+  rescue MiniLean::Error => e
+    e.kind
   end
 
   def field_cases

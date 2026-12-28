@@ -1795,3 +1795,40 @@ flowchart TD
 同じ命題の証明は定義的等価性の判定で区別できないので、
 [比較試験](../tools/utf8_probe.rb) では型を検査した後、配列の構造も比較する。
 教材の Prelude と公式モジュールを再構築した環境の両方で実行する。
+
+## 62. 単独の式を調べる場合と宣言を登録する場合
+
+宇宙パラメータ u を含む `Sort u` を例にする。式単体の型は `Sort (u+1)` と
+分かる。一方で宣言に残すなら、u がその宣言のパラメータだと明示する必要がある。
+
+```ruby
+k = MiniLean::Prelude.new
+t = k.sort(:u)
+k.kernel_check(t)                     # ["sort", [:succ, :u]]
+k.polymorphic("BoxType", [:u], t)     # u をパラメータとして登録
+k.declare("OpenType", t)              # MiniLean::Error（u が未宣言）
+```
+
+[kernel_check](../lib/checker.rb) は公式の Kernel.check と同じく、式の型を返す。
+既存の `check(term, expected)` は期待する型との一致を検査する。
+単独の式を検査する間だけ宇宙パラメータの一覧を nil にし、
+成功しても例外が出ても [with_levels](../lib/environment.rb) が元の一覧に戻す。
+負の宇宙レベルなど、形が不正な入力はどちらでも拒否する。
+
+### 同じ 0 の二つの表現
+
+```mermaid
+flowchart TD
+  Z["Nat.zero"] --> W["whnf だけなら Nat.zero のまま"]
+  Z --> A["Nat.succ の引数として読む"]
+  A --> B["数値 0 に 1 を加える"]
+  B --> C["リテラル 1"]
+  Z --> D["リテラル 0 と定義的に等しい"]
+  R["再帰子の簡約で現れる Nat.zero"] --> D
+```
+
+[numeric_operand](../lib/nat_reduction.rb) が演算の入口で二つの表現をそろえる。
+等価性の判定では、簡約を始める前と、簡約して初めて 0 が見えた後の両方で確認する。
+[公式比較の RAW 行](../tools/Diagnostics.lean) は、式を検査できたかと、弱頭簡約で
+何が得られたかを別々に示す。たとえば未登録の自由変数は型を推論できないが、
+簡約だけを実行すると同じ変数が返る。

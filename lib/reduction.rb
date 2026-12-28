@@ -22,9 +22,8 @@ module MiniLean
       in ["var", i] if ctx[i].is_a?(Context::LocalDefinition)
         whnf(shift(ctx[i].value, i + 1), ctx)
       in ["fvar", _]
-        value = local_entry(term).last
+        value = @locals[term]&.last
         value ? whnf(value, ctx) : term
-      in ["const", "Nat.zero", []] if @recursors.key?("Nat.rec") then nat(0)
       in ["const", _, _]
         value = lookup(term, body: true)
         value ? whnf(value, ctx) : term
@@ -82,6 +81,7 @@ module MiniLean
       a = whnf(left, ctx)
       b = whnf(right, ctx)
       return true if @comparisons.same_syntax?(a, b)
+      return true if nat_zero?(a) && nat_zero?(b)
       offset = compare_offsets(a, b, ctx)
       return offset unless offset.nil?
 
@@ -247,7 +247,7 @@ module MiniLean
     # ι：自然数の再帰子に、初期値と一段分の関数を渡す。
     def nat_step(fn, zero, step, n)
       prev = predecessor(n)
-      return unless prev || n == nat(0)
+      return unless prev || nat_zero?(n)
 
       record_unfold("Nat.rec")
       prev ? app(step, prev, app(fn, prev)) : zero

@@ -96,6 +96,11 @@ module MiniLean
       raise
     end
 
+    # Lean.Kernel.check は単独の式を調べるため、宣言の宇宙パラメータ一覧を持たない。
+    def kernel_check(term, context = [])
+      with_levels(nil) { with_comparisons { infer(term, context) } }
+    end
+
     # context[0] は直近の束縛。各型はその束縛を追加する直前の文脈で保存する。
     def infer(term, context = [])
       return infer_core(term, context) unless @comparisons && term.is_a?(Array)

@@ -138,6 +138,22 @@ def CountAlias := Nat
 def CountOuter := CountAlias
 
 #eval show CoreM Unit from do
+  let env ← getEnv
+  let zero := mkConst ``Nat.zero
+  let u := Level.param `u
+  let identity := mkLambda `α .implicit (mkSort u) (mkLambda `x .default (mkBVar 0) (mkBVar 0))
+  for (label, e) in [("unknown", mkConst `NoSuch), ("free", mkFVar ⟨`x⟩),
+      ("loose", mkBVar 0), ("meta", mkMVar ⟨`m⟩), ("arity", mkConst ``eagerReduce),
+      ("extra", mkConst ``eagerReduce [.one, .one]), ("level", mkConst ``eagerReduce [u]),
+      ("zero", zero), ("succ", mkApp (mkConst ``Nat.succ) zero),
+      ("unknownProj", mkProj ``Array 0 (mkConst `NoSuch))] do
+    let result := match Kernel.whnf env {} e with
+      | .ok v => if v == e then "same" else if v == identity then "identity"
+                 else if v == mkRawNatLit 1 then "one" else "unexpected"
+      | .error err => category err
+    IO.println s!"RAW {label} {(Kernel.check env {} e).isOk} {result}"
+
+#eval show CoreM Unit from do
   let base := (← getEnv).toKernelEnv
   let add := fun (env : Kernel.Environment) name type ↦
     let d := Declaration.defnDecl {

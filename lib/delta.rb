@@ -40,7 +40,9 @@ module MiniLean
 
     def priority(head)
       return unless head.first == "const" && @priorities.key?(head[1])
-      @priorities[head[1]] if @values.key?(head) || @schemes[head[1]]&.last
+      scheme = @schemes[head[1]]
+      return @priorities[head[1]] if scheme && scheme.last && scheme.first.size == head[2].size
+      @priorities[head[1]] if @values.key?(head)
     end
 
     def congruent_calls?(left, right, xs, ys, ctx)
@@ -86,6 +88,7 @@ module MiniLean
         left, f, xs = expose_head(left)
         right, g, ys = expose_head(right)
         return true if @comparisons.same_syntax?(left, right)
+        return true if nat_zero?(left) && nat_zero?(right)
         return false if left.first == "nat" && right.first == "nat"
         if (x = predecessor(left)) && (y = predecessor(right))
           left, right = x, y

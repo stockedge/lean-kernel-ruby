@@ -178,7 +178,9 @@ module MiniLean
       return unless projection_index?(index)
       subject = expand_string(subject.last) if subject.first == "str"
       head, args = spine(subject)
-      return unless head.first == "const" && @declaration_kinds[head[1]] == :constructor
+      return unless head.first == "const"
+      level_params(head[1]) unless @schemes.key?(head[1]) || @types.key?(head)
+      return unless @declaration_kinds[head[1]] == :constructor
 
       # 型検査と違い、簡約では実際のコンストラクタの所属と引数列を見る。
       info = @family_details.fetch(head[1])

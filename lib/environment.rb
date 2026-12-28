@@ -259,7 +259,8 @@ module MiniLean
     end
 
     def validate_level(level)
-      raise Error, "undeclared universe" unless (Levels.params(level) - @params).empty?
+      names = Levels.params(level)
+      raise Error, "undeclared universe" if @params && !(names - @params).empty?
     end
 
     def lookup(key, body: false)
@@ -272,9 +273,10 @@ module MiniLean
         raise Error, "recursive unfolding limit reached" if @remaining_delta.zero?
         @remaining_delta -= 1
       end
-      levels.each { |level| validate_level(level) }
+      levels.each { |level| validate_level(level) } unless body
       if @schemes.key?(name)
         params, type, value = @schemes.fetch(name)
+        return nil if body && params.size != levels.size
         raise Error, "universe arity: #{name}" unless params.size == levels.size
         record_unfold(name) if body && value
         return Levels.replace(body ? value : type, params.zip(levels).to_h)

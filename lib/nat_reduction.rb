@@ -4,13 +4,26 @@ module MiniLean
   module NatReduction
     private
 
+    def nat_zero?(term)
+      case term
+      in ["nat", 0] | ["const", "Nat.zero", []] then true
+      else false
+      end
+    end
+
+    # 弱頭簡約だけでは Nat.zero はコンストラクタのまま。演算の入口で数値に読む。
+    def numeric_operand(term, ctx)
+      result = whnf(term, ctx)
+      nat_zero?(result) ? nat(0) : result
+    end
+
     # 加算は右引数で再帰する。弱頭正規形では succ を一段見せれば十分。
     def reduce_add(left, right, ctx)
-      case whnf(right, ctx)
+      case numeric_operand(right, ctx)
       in ["nat", 0]
-        whnf(left, ctx)
+        numeric_operand(left, ctx)
       in ["nat", n]
-        x = whnf(left, ctx)
+        x = numeric_operand(left, ctx)
         return checked_nat(x.last + n) if x.first == "nat"
         app(const("Nat.succ"), add_offset(x, n - 1))
       in ["app", ["const", "Nat.succ", []], pred]
