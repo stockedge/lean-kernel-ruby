@@ -27,15 +27,15 @@ module MiniLean
 
     private
 
-    def decode_string(chars)
+    def decode_string(chars, ctx)
       text = +""
       loop do
-        head, args = spine(whnf(chars))
+        head, args = spine(whnf(chars, ctx))
         return string(text) if head == const("List.nil", 0)
         return unless head == const("List.cons", 0) && args.size == 3
-        char, codes = spine(whnf(args[1]))
+        char, codes = spine(whnf(args[1], ctx))
         return unless char == const("Char.ofNat") && codes.one?
-        code = whnf(codes.first)
+        code = whnf(codes.first, ctx)
         return unless code.first == "nat"
         n = code.last
         text << (n <= 0x10ffff && !n.between?(0xd800, 0xdfff) ? n : 0)
@@ -43,16 +43,16 @@ module MiniLean
       end
     end
 
-    def primitive(name, args)
-      return decode_string(args.first) if name == "String.ofList" && args.one?
+    def primitive(name, args, ctx)
+      return decode_string(args.first, ctx) if name == "String.ofList" && args.one?
       return unless name.start_with?("Nat.")
       if name == "Nat.succ" && args.one?
-        arg = whnf(args.first)
+        arg = whnf(args.first, ctx)
         return nat(arg.last + 1) if arg.first == "nat"
       end
       op = OPERATIONS[name.delete_prefix("Nat.")]
       return unless op && args.size == 2
-      values = args.map { |x| whnf(x) }
+      values = args.map { |x| whnf(x, ctx) }
       return unless values.all? { |value| value.first == "nat" }
       a, b = values.map(&:last)
       # 巨大な整数を確保する前に見積もる。教材では上限を 1 MiB とする。

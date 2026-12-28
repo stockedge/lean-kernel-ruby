@@ -18,3 +18,6 @@ def greeting : String := "こんにちは"
 
 theorem subtypeEta (p : Nat → Prop) (x : Subtype p) :
     Subtype.mk x.val x.property = x := rfl
+-- η 等価な関数を添字に持つ等式の除去
+theorem etaIndexK (f : Nat → Nat) (h : f = (fun x ↦ f x)) :
+    Eq.rec (motive := fun _ _ ↦ Nat) 7 h = 7 := rfl

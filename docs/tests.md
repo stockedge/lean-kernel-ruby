@@ -48,7 +48,7 @@ Lean は構文解析、暗黙引数の補完、証明項生成を担当し、Lea
 | matched | 2 | L1.rec と L2.rec の宇宙変数をすべて 0 にして型を比較 |
 | upstream checked | 21 | 公式テスト由来の定義10件と証明項11件 |
 | upstream assumed | 2 | 型だけを登録した p と pAdd |
-| lesson checked | 8 | [教材用の宣言](../tools/Cases.lean)7件と Lean が作った補助証明1件 |
+| lesson checked | 9 | [教材用の宣言](../tools/Cases.lean)8件と Lean が作った補助証明1件 |
 
 signature では Quot、Quot.mk、Quot.lift、Quot.ind、Quot.sound、Eq、Eq.refl、Eq.rec、Nat.rec、Subtype、Subtype.mk、Subtype.val、Subtype.property、List、List.cons、List.rec、Bool.rec を比較します。同じ宇宙レベルを使う具体例なので、複数のレベル変数の入れ替わりまでは検出できません。
 

@@ -58,7 +58,7 @@ module MiniLean
       close(branch.fields + hypotheses, app(family.motive, *branch.indices, value))
     end
 
-    def reduce_recursor(head, args)
+    def reduce_recursor(head, args, ctx)
       count, prefix, arity, branches, k_rule = @recursors.fetch(head[1])
       return unless args.size == arity
       # K：引数のない唯一のコンストラクタで、添字も一致する場合。
@@ -68,9 +68,9 @@ module MiniLean
         args.take(count).each { |x| result = substitute(result[2], x) }
         expected = spine(result).last.drop(count)
         actual = args[prefix...-1]
-        return args[prefix - 1] if expected.zip(actual).all? { |x, y| whnf(x) == whnf(y) }
+        return args[prefix - 1] if expected.zip(actual).all? { |x, y| equal_terms?(x, y, ctx) }
       end
-      ctor, all_fields = spine(whnf(args.last))
+      ctor, all_fields = spine(whnf(args.last, ctx))
       return unless ctor.first == "const" && branches.key?(ctor[1])
       position, branch = branches.fetch(ctor[1])
       count = branch.skip || count
@@ -98,7 +98,7 @@ module MiniLean
     end
 
     def projection_type(name, index, value, ctx)
-      head, params = spine(whnf(infer(value, ctx)))
+      head, params = spine(whnf(infer(value, ctx), ctx))
       _, ctor, size = @records.fetch(name) { raise Error, "not a record" }
       unless head.first == "const" && head[1] == name && index.is_a?(Integer) && index.between?(0, size - 1)
         raise Error, "invalid projection"
@@ -113,9 +113,9 @@ module MiniLean
       field
     end
 
-    def reduce_projection(name, index, value)
+    def reduce_projection(name, index, value, ctx)
       count, ctor, = @records.fetch(name)
-      head, args = spine(whnf(value))
+      head, args = spine(whnf(value, ctx))
       return args.fetch(count + index) if head.first == "const" && head[1] == ctor
       nil
     end

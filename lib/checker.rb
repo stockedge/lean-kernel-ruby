@@ -56,7 +56,7 @@ module MiniLean
     end
 
     def universe(type, context = [])
-      case whnf(infer(type, context))
+      case whnf(infer(type, context), context)
       in ["sort", u] then u
       else raise Error, "expected a type: #{type.inspect}"
       end
@@ -90,7 +90,7 @@ module MiniLean
         universe(domain, context)
         pi(domain, infer(body, [domain, *context]))
       in ["app", fn, arg]
-        apply_type(whnf(infer(fn, context)), arg, context)
+        apply_type(whnf(infer(fn, context), context), arg, context)
       in ["let", type, value, body]
         universe(type, context)
         check(value, type, context)

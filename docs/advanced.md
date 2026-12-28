@@ -216,3 +216,18 @@ imax u v と max u v はいつ一致するか
 | unsafe | 可 | 可 | 可 |
 
 相互に呼び続ける本体を通常の簡約で展開すると、型検査が終了しない可能性がある。教材では本体を検査した後、型と参照制限だけを残す。[境界テスト](../test/boundary_test.rb) では partial から unsafe を呼ぼうとしたときの拒否と、失敗した宣言名が再利用できることを確認する。
+
+## 10　K 規則の添字が関数だったら
+
+[etaIndexK](../tools/Cases.lean) では、仮定 h の型が「f と fun x ↦ f x は等しい」になる。Eq.rec で 7 をこの等式に沿って移すとき、証明 h は未知のままでよい。
+
+```mermaid
+flowchart TD
+  A["Eq.rec の対象は証明変数 h"] --> B["コンストラクタ refl の添字 f を復元"]
+  B --> C["実際の添字 fun x ↦ f x と比較"]
+  C --> D["局所文脈から f の型 Nat → Nat を取得"]
+  D --> E["新しい x に適用すると両辺とも f x"]
+  E --> F["K 規則で初期値 7 を返す"]
+```
+
+両辺を弱頭正規形にしても、片方は変数、もう片方はラムダ式のままだ。そこで reduce_recursor は equal_terms? に文脈も渡す。文脈には h と f があり、さらに η 比較で x が加わる。[回帰テスト](../test/conversion_test.rb) ではこの例を Ruby の項から組み立て、公式 Lean が生成した証明項も別途 upstream.rb で検査する。

@@ -29,10 +29,10 @@ module MiniLean
 
     private
 
-    def reduce_quotient(name, args)
+    def reduce_quotient(name, args, ctx)
       arity = name == "Quot.lift" ? 6 : 5
       return unless args.size == arity
-      constructor, fields = spine(whnf(args.last))
+      constructor, fields = spine(whnf(args.last, ctx))
       return unless constructor[1] == "Quot.mk" && fields.size == 3
       app(args[3], fields.last)
     end
