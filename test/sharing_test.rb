@@ -36,6 +36,21 @@ class SharingTest < Minitest::Test
     end
   end
 
+  def test_shape_numbers_survive_collection_and_do_not_alias_literals
+    index = MiniLean::TermIndex.new
+    child = nat(42)
+    number = index.id(child)
+    refute_equal index.id([child]), index.id([number])
+    identity = lam(sort(1), var(0))
+    expected = index.id(identity)
+    3.times do
+      GC.start
+      assert_equal expected, index.id(identity)
+      assert_equal expected, index.id(lam(sort(1), var(0)))
+      assert index.closed_at?(identity, 0)
+    end
+  end
+
   def test_depth_matters_for_shared_variables
     x = var(0)
     term = app(x, lam(sort(0), x))

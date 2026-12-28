@@ -96,6 +96,25 @@ class DiagnosticTest < Minitest::Test
     assert_equal key, @k.whnf(key)
   end
 
+  def test_independent_environment_branches
+    assert_equal ["BRANCH none true", "BRANCH 1 false", "BRANCH 2 false"], DiagnosticProbe.branch_cases
+    branch = @k.extend_environment do |k|
+      k.inductive({ "Box" => [sort(1), { "Box.mk" => pi(@n, const("Box")) }] })
+    end
+    assert_equal :recursor, branch.constant_info("Box.rec").kind
+    assert_raises(MiniLean::Error) { @k.constant_info("Box.rec") }
+    assert_raises(MiniLean::Error) do
+      branch.extend_environment do |k|
+        k.definition("x", @n, nat(0))
+        k.definition("bad", @n, @n)
+      end
+    end
+    assert_raises(MiniLean::Error) { branch.infer(const("x")) }
+    @k.assuming(@n) do |local|
+      assert_raises(MiniLean::Error) { @k.extend_environment { |k| k.infer(local) } }
+    end
+  end
+
   def test_builtin_literal_types_in_an_empty_environment
     assert_equal ["BARE nat Nat", "BARE str String", "BARE natType unknownConstant",
                   "BARE strType unknownConstant"], DiagnosticProbe.bare_cases

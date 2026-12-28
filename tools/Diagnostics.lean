@@ -91,3 +91,16 @@ private def diagnose (label : String) (decl : Declaration) : CoreM Unit := do
       | .ok t => toString t
       | .error e => category e
     IO.println s!"BARE {label} {result}"
+
+#eval show CoreM Unit from do
+  let base := (← getEnv).toKernelEnv
+  let add := fun (env : Kernel.Environment) n ↦
+    let d := Declaration.defnDecl {
+      name := `BranchValue, levelParams := [], type := mkConst ``Nat,
+      value := mkRawNatLit n, hints := .regular 1, safety := .safe }
+    env.addDeclCore 1000000 1000 d none
+  let .ok left := add base 1 | throwError "left failed"
+  let .ok right := add base 2 | throwError "right failed"
+  for env in [base, left, right] do
+    let value := (env.find? `BranchValue).bind (·.value?)
+    IO.println s!"BRANCH {value.map toString |>.getD "none"} {(add env 3).isOk}"

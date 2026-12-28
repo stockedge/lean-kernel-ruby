@@ -78,6 +78,25 @@ module DiagnosticProbe
     bare = out.lines.grep(/^BARE /).map(&:strip)
     abort "empty environment mismatch: #{bare}" unless bare == bare_cases
     puts bare
+    branches = out.lines.grep(/^BRANCH /).map(&:strip)
+    abort "environment mismatch: #{branches}" unless branches == branch_cases
+    puts branches
+  end
+
+  def branch_cases
+    base = MiniLean::Prelude.new
+    add = lambda do |env, n|
+      env.extend_environment { |k| k.definition("BranchValue", const("Nat"), nat(n)) }
+    end
+    [base, add.call(base, 1), add.call(base, 2)].map do |env|
+      begin
+        add.call(env, 3)
+        "BRANCH none true"
+      rescue MiniLean::Error => e
+        raise unless e.kind == :alreadyDeclared
+        "BRANCH #{env.whnf(const('BranchValue')).last} false"
+      end
+    end
   end
 
   def bare_cases

@@ -1437,3 +1437,40 @@ flowchart TD
 [宣言前の検査](../lib/diagnostics.rb) は定数の名前と射影が指定する型名の両方を見る。
 [比較例](../tools/Parameters.lean) では、あらかじめ同名の公理を登録して、
 単に名前が見つからないために拒否された可能性を除いている。
+
+## 51. 同じ環境から二つの定義を試す
+
+Lean では宣言を追加すると新しい環境が返る。元の環境を残しておけば、
+同じ名前に別の定義を与えた場合の違いを調べられる。
+[Ruby 版](../lib/environment.rb) では次のように書ける。
+
+```ruby
+require_relative "lib/prelude"
+base = MiniLean::Prelude.new
+n = base.const("Nat")
+left  = base.extend_environment { |k| k.definition("x", n, k.nat(1)) }
+right = base.extend_environment { |k| k.definition("x", n, k.nat(2)) }
+left.whnf(base.const("x"))  # ["nat", 1]
+right.whnf(base.const("x")) # ["nat", 2]
+```
+
+```mermaid
+flowchart TD
+  B["base には Nat があり x はない"] --> L["left は x を 1 と定義"]
+  B --> R["right は x を 2 と定義"]
+  L --> E["left に x を再登録すると重複エラー"]
+  B --> N["base からは新たに x を定義できる"]
+```
+
+ブロックに渡す検査器には、宣言を管理する表を複製して渡す。ブロックの途中で
+型エラーになっても、元の表には書き込まれない。変更前からある式の配列は
+共有するため、直接書き換えず、編集用の複製は constant_info から取得する。
+局所変数と一時的な比較結果は各検査に固有なので引き継がない。
+
+### 検査中だけ使う番号
+
+[TermIndex](../lib/term_index.rb) には、配列の実体から番号を引く表と、
+式の形から番号を引く表がある。前者に Ruby の ObjectSpace::WeakMap を使うと、
+ほかから参照されなくなった一時的な配列を検査中にも回収できる。
+同じ式を後で組み立て直しても、後者から同じ番号が得られる。
+子の番号と項に書かれた整数を取り違えないよう、整数には literal という印を付ける。

@@ -2,6 +2,27 @@
 
 module MiniLean
   module Environment
+    # 元の環境を残したまま、宣言を追加した環境を返す。
+    def extend_environment
+      branch = dup
+      yield branch
+      branch
+    end
+
+    # 登録済みの項は共有する。新しい宣言を書き込む表は枝ごとに独立させる。
+    private def initialize_copy(source)
+      super
+      %i[@types @values @schemes @restrictions @priorities @hidden_values
+         @declaration_kinds @family_details @recursors @records @projections @containers].each do |table|
+        instance_variable_set(table, source.instance_variable_get(table).dup)
+      end
+      # 検査中の局所仮定や一時的な権限は環境の一部ではない。
+      @locals = {}
+      @params = []
+      @safety = :safe
+      @remaining_delta = @comparisons = @budget = nil
+    end
+
     ConstantInfo = Struct.new(:name, :kind, :levels, :type, :value, :safety, :details, keyword_init: true)
 
     # 宣言時の型と本体を調べる。展開規則を変更せず、呼び出し元には独立した木を渡す。
