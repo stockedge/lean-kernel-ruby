@@ -2,6 +2,7 @@
 
 require "minitest/autorun"
 require_relative "../lib/prelude"
+require_relative "../tools/diagnostic_probe"
 
 class DiagnosticTest < Minitest::Test
   include MiniLean::Terms
@@ -23,6 +24,34 @@ class DiagnosticTest < Minitest::Test
     assert_equal [sort(1), @n], error.context
     assert_equal [@n, nat(2)], error.locals.fetch(local)
     assert_raises(MiniLean::Error) { @k.infer(local) }
+  end
+
+  def test_single_constructor_projections
+    DiagnosticProbe.install_projection_types(@k)
+    value = app(const("ProbeIndexed.mk"), nat(7))
+    field = proj("ProbeIndexed", 0, value)
+    assert_equal @n, @k.infer(field)
+    assert_equal nat(7), @k.whnf(field)
+    @k.assuming(const("ProbeLoop")) do |tail|
+      node = app(const("ProbeLoop.mk"), tail)
+      next_node = proj("ProbeLoop", 0, node)
+      assert_equal const("ProbeLoop"), @k.infer(next_node)
+      assert_equal tail, @k.whnf(next_node)
+      rebuilt = app(const("ProbeLoop.mk"), proj("ProbeLoop", 0, tail))
+      refute @k.equal_terms?(rebuilt, tail)
+    end
+  end
+
+  def test_proof_projection_cannot_expose_a_hidden_witness
+    DiagnosticProbe.install_projection_types(@k)
+    @k.assuming(const("ProbeDependent")) do |proof|
+      error = assert_raises(MiniLean::Error) { @k.infer(proj("ProbeDependent", 1, proof)) }
+      assert_equal :invalidProj, error.kind
+    end
+    @k.assuming(const("ProbeIndependent")) do |proof|
+      expected = app(const("Eq", 1), @n, nat(0), nat(0))
+      assert_equal expected, @k.infer(proj("ProbeIndependent", 1, proof))
+    end
   end
 
   def test_polymorphic_theorem_is_atomic_and_opaque

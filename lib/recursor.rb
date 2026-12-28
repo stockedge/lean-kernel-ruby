@@ -51,9 +51,12 @@ module MiniLean
         k_rule = group.one? && family.cases.one? && branch.fields.empty? && Levels.equal?(family.level, 0)
         cases = branches.fetch(family.name, {})
         @recursors[name] = [params.size, prefix.size, inputs.size, cases, k_rule]
-        if group.one? && family.indices.empty? && family.cases.one? && branch.calls.empty?
-          @records[family.name] = [params.size, branch.name, branch.fields.size]
-        end
+        # 単一コンストラクタなら射影できる。η 展開にはさらに条件がある。
+        next if family.specialization || !family.cases.one?
+
+        shape = [params.size, branch.name, branch.fields.size]
+        @projections[family.name] = [*shape, family.indices.size]
+        @records[family.name] = shape if group.one? && family.indices.empty? && branch.calls.empty?
       end
     end
 
@@ -126,23 +129,37 @@ module MiniLean
     end
 
     def projection_type(name, index, value, ctx)
-      head, params = spine(whnf(infer(value, ctx), ctx))
-      _, ctor, size = @records.fetch(name) { reject(:invalidProj, "not a record", name: name, index: index, term: value) }
-      unless head.first == "const" && head[1] == name && index.is_a?(Integer) && index.between?(0, size - 1)
+      subject_type = infer(value, ctx)
+      head, args = spine(whnf(subject_type, ctx))
+      count, ctor, size, indices = @projections[name]
+      unless ctor && head.first == "const" && head[1] == name && args.size == count + indices &&
+             index.is_a?(Integer) && index.between?(0, size - 1)
         reject(:invalidProj, "invalid projection", name: name, index: index, term: value)
       end
       type = lookup(const(ctor, *head[2]))
-      params.each { |arg| type = substitute(type[2], arg) }
-      index.times { |i| type = substitute(type[2], proj(name, i, value)) }
-      field = type[1]
-      if Levels.equal?(universe(infer(value, ctx), ctx), 0) && !Levels.equal?(universe(field, ctx), 0)
-        reject(:invalidProj, "data projection from Prop", name: name, index: index, term: value)
+      args.take(count).each { |arg| type = substitute(whnf(type, ctx)[2], arg) }
+      proof = Levels.equal?(universe(subject_type, ctx), 0)
+      (0..index).each do |i|
+        _, field, rest = whnf(type, ctx)
+        # 後続の型が先行フィールドを使うとき、その射影も正当でなければならない。
+        if proof && (i == index || uses_binder?(rest)) && !Levels.equal?(universe(field, ctx), 0)
+          reject(:invalidProj, "data projection from Prop", name: name, index: index, term: value)
+        end
+        return field if i == index
+        type = substitute(rest, proj(name, i, value))
       end
-      field
+    end
+
+    def uses_binder?(term)
+      map_vars(term) do |i, depth|
+        return true if i == depth
+        var(i)
+      end
+      false
     end
 
     def reduce_projection(name, index, value, ctx)
-      count, ctor, = @records.fetch(name)
+      count, ctor, = @projections.fetch(name)
       subject = whnf(value, ctx)
       subject = expand_string(subject.last) if subject.first == "str"
       head, args = spine(subject)

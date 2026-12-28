@@ -1,6 +1,18 @@
 import Lean.CoreM
 open Lean
 
+inductive ProbeIndexed : Nat → Type where
+  | mk (n : Nat) : ProbeIndexed (Nat.succ n)
+
+inductive ProbeLoop : Type where
+  | mk (next : ProbeLoop)
+
+inductive ProbeDependent : Prop where
+  | mk (n : Nat) (h : n = n)
+
+inductive ProbeIndependent : Prop where
+  | mk (n : Nat) (h : (0 : Nat) = 0)
+
 private def category : Kernel.Exception → String
   | .unknownConstant .. => "unknownConstant"
   | .alreadyDeclared .. => "alreadyDeclared"
@@ -59,3 +71,14 @@ private def diagnose (label : String) (decl : Declaration) : CoreM Unit := do
   diagnose "arity" (decl n (mkConst ``Nat [.one]))
   diagnose "missingRecLevel" (decl n (mkConst ``Nat.rec))
   diagnose "universe" (decl (mkSort (.param `u)) n)
+  let projection := fun name idx domain result ↦
+    decl (mkForall `x .default domain result)
+      (mkLambda `x .default domain (mkProj name idx (mkBVar 0)))
+  let indexed := mkApp (mkConst ``ProbeIndexed) z
+  let loopType := mkConst ``ProbeLoop
+  let eqZero := mkApp3 (mkConst ``Eq [.one]) n z z
+  diagnose "indexed" (projection ``ProbeIndexed 0 indexed n)
+  diagnose "indexedOverflow" (projection ``ProbeIndexed 1 indexed n)
+  diagnose "recursive" (projection ``ProbeLoop 0 loopType loopType)
+  diagnose "dependent" (projection ``ProbeDependent 1 (mkConst ``ProbeDependent) eqZero)
+  diagnose "independent" (projection ``ProbeIndependent 1 (mkConst ``ProbeIndependent) eqZero)

@@ -107,7 +107,7 @@ opaqueType、opaqueBody、opaqueClosed では公理と不透明宣言の検査�
 
 ## 宣言エラーの種類を比較する
 
-`ruby tools/diagnostic_probe.rb` では [Diagnostics.lean](../tools/Diagnostics.lean) が Environment.addDeclCore に渡した20件を Ruby でも検査する。正常例2件と拒否例18件について、DIAG の末尾に受理結果または例外種別を出力する。比較するのは例外の分類であり、引数や表示文言は含めない。other は束縛外変数や宇宙引数の個数違いなど、専用の例外種別がない場合に使う。
+`ruby tools/diagnostic_probe.rb` では [Diagnostics.lean](../tools/Diagnostics.lean) が Environment.addDeclCore に渡した25件を Ruby でも検査する。正常例5件と拒否例20件について、DIAG の末尾に受理結果または例外種別を出力する。比較するのは例外の分類であり、引数や表示文言は含めない。other は束縛外変数や宇宙引数の個数違いなど、専用の例外種別がない場合に使う。
 
 ## Init.Prelude の全宣言を検査する
 

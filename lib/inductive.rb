@@ -19,7 +19,7 @@ module MiniLean
         @safety = :unsafe
         @remaining_delta = 10_000
       end
-      saved = [@schemes, @recursors, @records, @containers].map(&:dup)
+      saved = [@schemes, @recursors, @records, @containers, @projections].map(&:dup)
       with_levels(levels) do
         parents, params = prepare_families(families, parameters, levels)
         nested = nested_families(families, parents, params, container)
@@ -42,7 +42,7 @@ module MiniLean
       committed = true
     ensure
       @safety, @remaining_delta = previous
-      @schemes, @recursors, @records, @containers = saved if saved && !committed
+      @schemes, @recursors, @records, @containers, @projections = saved if saved && !committed
     end
 
     private

@@ -22,11 +22,40 @@ module DiagnosticProbe
       badArg: [n, app(const("Nat.succ"), n)], badProj: [n, proj("Nat", 0, z)],
       loose: [n, var(0)], theorem: [n, z], arity: [n, const("Nat", 1)],
       universe: [sort(:u), n], missingRecLevel: [n, const("Nat.rec")]
-    }
+    }.merge(projection_cases)
+  end
+
+  def projection_cases
+    n = const("Nat")
+    indexed = app(const("ProbeIndexed"), nat(0))
+    loop_type = const("ProbeLoop")
+    eq_zero = app(const("Eq", 1), n, nat(0), nat(0))
+    {
+      indexed: ["ProbeIndexed", 0, indexed, n],
+      indexedOverflow: ["ProbeIndexed", 1, indexed, n],
+      recursive: ["ProbeLoop", 0, loop_type, loop_type],
+      dependent: ["ProbeDependent", 1, const("ProbeDependent"), eq_zero],
+      independent: ["ProbeIndependent", 1, const("ProbeIndependent"), eq_zero]
+    }.transform_values do |name, index, domain, result|
+      [pi(domain, result), lam(domain, proj(name, index, var(0)))]
+    end
+  end
+
+  def install_projection_types(k)
+    n = const("Nat")
+    indexed = app(const("ProbeIndexed"), app(const("Nat.succ"), var(0)))
+    loop_type = const("ProbeLoop")
+    k.inductive({ "ProbeIndexed" => [pi(n, sort(1)), { "ProbeIndexed.mk" => pi(n, indexed) }] })
+    k.inductive({ "ProbeLoop" => [sort(1), { "ProbeLoop.mk" => pi(loop_type, loop_type) }] })
+    { "ProbeDependent" => var(0), "ProbeIndependent" => nat(0) }.each do |name, arg|
+      eq = app(const("Eq", 1), n, arg, arg)
+      k.inductive({ name => [sort(0), { "#{name}.mk" => pi(n, pi(eq, const(name))) }] })
+    end
   end
 
   def diagnose(label, type, value)
     k = MiniLean::Prelude.new
+    install_projection_types(k) if projection_cases.key?(label)
     if label.to_s.start_with?("poly")
       k.theorem("Probe", type, value, levels: [:u])
     elsif label == :theorem

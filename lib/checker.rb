@@ -40,6 +40,7 @@ module MiniLean
       @params = []
       @recursors = {}
       @records = {}
+      @projections = {}
       @containers = {}
       @types = {}
       @values = {}
