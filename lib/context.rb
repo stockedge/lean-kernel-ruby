@@ -24,7 +24,7 @@ module MiniLean
       while term.is_a?(Array) && term.first == "let" && term.size == 4
         _, type, value, term = term
         universe(type, context)
-        check(value, type, context)
+        check(value, type, context, mismatch_kind: :letTypeMismatch)
         entry = LocalDefinition.new(type, value)
         definitions << entry
         context = [entry, *context]

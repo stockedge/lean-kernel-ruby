@@ -501,3 +501,38 @@ flowchart TD
 [infer_let](../lib/context.rb) は連続する定義を順に登録し、最後に内側から一つずつ閉じる。型の照合で A の値が必要になると、[whnf](../lib/reduction.rb) が保存した Nat を取り出す。型を推論する段階と、式そのものを計算する段階で let の扱いが異なる。
 
 たとえば `let x := 0; let y : (fun _ : Nat => Nat) x := 0; y` では、y の型が一見 x に依存する。先頭の関数を簡約すると Nat だけが残り、x も y も不要になる。[テスト](../test/let_test.rb) には、この場合と、使用されない値でも型が間違っていれば拒否する場合を収めた。
+
+## 25　宣言のどこが間違っているか
+
+`let x : Nat := Nat.succ Nat; 0` を検査すると、結果は appTypeMismatch になる。let の値を検査している途中で、Nat.succ が自然数を要求する位置に型 Nat が来たことが分かる。外側の let や宣言の型不一致として報告すると、何を直すべきか分かりにくい。
+
+```mermaid
+flowchart TD
+  A["宣言名を確認"] -->|登録済み| B["alreadyDeclared"]
+  A -->|新しい名前| C["型の中の変数を調べて型を検査"]
+  C --> D["本体の中の変数を検査"]
+  D -->|未解決変数あり| E["declHasMVars"]
+  D -->|未解決変数なし・自由変数あり| F["declHasFVars"]
+  D -->|閉じた項| G["本体の型を推論"]
+  G -->|関数の引数型が不一致| H["appTypeMismatch"]
+  G -->|推論成功| I["宣言した型と比較"]
+  I -->|不一致| J["declTypeMismatch"]
+  I -->|一致| K["登録"]
+```
+
+[診断の実装](../lib/diagnostics.rb) では木を配列で走査する。自由変数が見つかっても探索を続け、未解決変数があればそちらを優先する。次の例はリポジトリ直下の irb で試せる。
+
+```ruby
+require_relative "lib/prelude"
+include MiniLean::Terms
+k = MiniLean::Prelude.new
+begin
+  k.declare("bad", const("Nat"), app(const("Nat.succ"), const("Nat")))
+rescue MiniLean::Error => error
+  p error.kind               # :appTypeMismatch
+  p error.details[:expected] # ["const", "Nat", []]
+  p error.details[:actual]   # ["sort", 1]
+end
+```
+
+[回帰テスト](../test/diagnostic_test.rb) では、証明を省略した定理が環境に残らないことも確認する。公理を意図的に導入する declare と、証明項を要求する theorem を区別する。

@@ -18,6 +18,7 @@ module MiniLean
     prepend Resources
     include Terms
     include Context
+    include Diagnostics
     include Environment
     include Inductive
     include Quotient
@@ -43,28 +44,32 @@ module MiniLean
       closed_declaration!
       levels.each { |u| validate_level(u) }
       key = const(name, *levels)
-      raise Error, "duplicate: #{name}" if @types.key?(key) || @schemes.key?(name)
+      reject(:alreadyDeclared, "duplicate: #{name}", name: name) if @types.key?(key) || @schemes.key?(name)
+      validate_closed(name, type)
       universe(type)
-      check(value, type) unless value.nil?
+      unless value.nil?
+        validate_closed(name, value)
+        check(value, type, mismatch_kind: :declTypeMismatch)
+      end
       register_hint(name, hint) if value && !opaque
       @types[key] = type
       @values[key] = value if value && !opaque
       key
     end
 
-    def check(term, expected, context = [])
+    def check(term, expected, context = [], mismatch_kind: :exprTypeMismatch)
       with_comparisons do
         actual = infer(term, context)
         return true if equal_terms?(actual, expected, context)
 
-        raise Error, "expected #{expected.inspect}, inferred #{actual.inspect}"
+        mismatch(mismatch_kind, term, expected, actual)
       end
     end
 
     def universe(type, context = [])
       case whnf(infer(type, context), context)
       in ["sort", u] then u
-      else raise Error, "expected a type: #{type.inspect}"
+      else reject(:typeExpected, "expected a type: #{type.inspect}", term: type)
       end
     end
 
@@ -113,7 +118,7 @@ module MiniLean
       pending = []
       loop do
         type = whnf(infer(fn, context), context)
-        raise Error, "expected a function" unless type.first == "pi"
+        reject(:funExpected, "expected a function", term: fn) unless type.first == "pi"
         pending << [type, arg]
         break unless arg.is_a?(Array) && arg.first == "app" && arg.size == 3
         @budget&.enter
@@ -124,7 +129,7 @@ module MiniLean
       until pending.empty?
         (_, domain, result), value = pending.pop
         unless equal_terms?(actual, domain, context)
-          raise Error, "expected #{domain.inspect}, inferred #{actual.inspect}"
+          mismatch(:appTypeMismatch, value, domain, actual)
         end
         actual = substitute(result, value)
         @budget&.restore(initial + pending.size - 1) unless pending.empty?

@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
-module MiniLean
-  class Error < StandardError; end
+require_relative "diagnostics"
 
+module MiniLean
   # JSON と同じ木。束縛名を捨て、最も近い束縛を 0 と数える。
   module Terms
     def var(i) = ["var", i]

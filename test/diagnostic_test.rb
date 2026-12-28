@@ -1,0 +1,45 @@
+# frozen_string_literal: true
+
+require "minitest/autorun"
+require_relative "../lib/prelude"
+
+class DiagnosticTest < Minitest::Test
+  include MiniLean::Terms
+
+  def setup
+    @k = MiniLean::Prelude.new
+    @n = const("Nat")
+  end
+
+  def test_missing_proof_is_not_an_axiom
+    p = app(const("Eq", 1), @n, nat(0), nat(1))
+    assert_raises(MiniLean::Error) { @k.theorem("falseClaim", p, nil) }
+    error = assert_raises(MiniLean::Error) { @k.infer(const("falseClaim")) }
+    assert_equal :unknownConstant, error.kind
+  end
+
+  def test_nested_argument_keeps_its_own_diagnostic
+    bad = app(const("Nat.succ"), @n)
+    error = assert_raises(MiniLean::Error) { @k.declare("bad", @n, bind(@n, bad, nat(0))) }
+    assert_equal :appTypeMismatch, error.kind
+    assert_equal @n, error.details[:expected]
+    assert_equal sort(1), error.details[:actual]
+    assert_equal @n, error.details[:term]
+  end
+
+  def test_priority
+    term = app(["fvar", :x], ["mvar", :y])
+    error = assert_raises(MiniLean::Error) { @k.declare("bad", @n, term) }
+    assert_equal :declHasMVars, error.kind
+    assert_equal "bad", error.details[:name]
+    duplicate = assert_raises(MiniLean::Error) { @k.theorem("Nat", term, nil) }
+    assert_equal :alreadyDeclared, duplicate.kind
+  end
+
+  def test_resource_error_classification
+    error = assert_raises(MiniLean::Interrupted) do
+      @k.with_limits(cancelled: -> { true }) { @k.infer(@n) }
+    end
+    assert_equal :interrupted, error.kind
+  end
+end

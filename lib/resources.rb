@@ -1,9 +1,15 @@
 # frozen_string_literal: true
 
 module MiniLean
-  class Interrupted < Error; end
-  class DepthExceeded < Error; end
-  class HeartbeatExceeded < Error; end
+  class Interrupted < Error
+    def kind = :interrupted
+  end
+  class DepthExceeded < Error
+    def kind = :deepRecursion
+  end
+  class HeartbeatExceeded < Error
+    def kind = :deterministicTimeout
+  end
 
   class Budget
     attr_reader :depth, :steps

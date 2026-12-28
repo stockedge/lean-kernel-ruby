@@ -26,7 +26,10 @@ module MiniLean
           @restrictions[name] = safety
           register_hint(name, hint || 0)
         end
-        entries.each { |_, (type, body)| check(body, type) }
+        entries.each do |name, (type, body)|
+          validate_closed(name, body)
+          check(body, type, mismatch_kind: :declTypeMismatch)
+        end
       end
       committed = true
     rescue SystemStackError
@@ -40,10 +43,14 @@ module MiniLean
       closed_declaration!
       valid = params.all?(Symbol) && (params & %i[max imax succ]).empty? && params.uniq == params
       raise Error, "invalid parameters" unless valid
-      raise Error, "duplicate #{name}" if @schemes.key?(name) || @types.keys.any? { |k| k[1] == name }
+      reject(:alreadyDeclared, "duplicate #{name}", name: name) if @schemes.key?(name) || @types.keys.any? { |k| k[1] == name }
       with_levels(params) do
+        validate_closed(name, type)
         universe(type)
-        check(body, type) if body
+        unless body.nil?
+          validate_closed(name, body)
+          check(body, type, mismatch_kind: :declTypeMismatch)
+        end
       end
       register_hint(name, hint) if body && !opaque
       @schemes[name] = [params, type, opaque ? nil : body]
@@ -51,8 +58,21 @@ module MiniLean
     end
 
     def theorem(name, type, proof)
-      raise Error, "expected proposition" unless Levels.equal?(universe(type), 0)
-      declare(name, type, proof, opaque: true)
+      closed_declaration!
+      key = const(name)
+      if @types.key?(key) || @schemes.key?(name)
+        reject(:alreadyDeclared, "duplicate: #{name}", name: name)
+      end
+      validate_closed(name, type)
+      unless Levels.equal?(universe(type), 0)
+        reject(:thmTypeIsNotProp, "expected proposition", name: name, term: type)
+      end
+      # nil は declare では公理を意味する。定理の証明には許さない。
+      raise Error, "missing proof" if proof.nil?
+      validate_closed(name, proof)
+      check(proof, type, mismatch_kind: :declTypeMismatch)
+      @types[key] = type
+      key
     end
 
     def with_levels(params)
@@ -87,7 +107,9 @@ module MiniLean
         return Levels.replace(body ? value : type, params.zip(levels).to_h)
       end
       return @values[key] if body
-      @types.fetch(key) { raise Error, "unknown: #{name}" }
+      return @types.fetch(key) if @types.key?(key)
+      raise Error, "universe arity: #{name}" if @types.keys.any? { |k| k[1] == name }
+      reject(:unknownConstant, "unknown: #{name}", name: name)
     end
   end
 end

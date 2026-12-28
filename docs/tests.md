@@ -94,3 +94,7 @@ single は一要素の相互定義、header は同一グループの名前を型
 ## 局所定義の型を直接比較する
 
 [LetCases.lean](../tools/LetCases.lean) は Kernel.check に13個の項を渡す。受理した9件は推論された型の木を JSON に変換して Ruby の結果と比較する。定義的に等しくても構造が違えば不一致になる。拒否した4件は Ruby 側の拒否を確認する。例外の種類や文言はこの比較の対象に含めない。
+
+## 宣言エラーの種類を比較する
+
+`ruby tools/diagnostic_probe.rb` では [Diagnostics.lean](../tools/Diagnostics.lean) が Environment.addDeclCore に渡した16件を Ruby でも検査する。正常例1件と拒否例15件について、DIAG の末尾に受理結果または例外種別を出力する。比較するのは例外の分類であり、引数や表示文言は含めない。other は束縛外変数や宇宙引数の個数違いなど、専用の例外種別がない場合に使う。

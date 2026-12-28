@@ -101,16 +101,16 @@ module MiniLean
 
     def projection_type(name, index, value, ctx)
       head, params = spine(whnf(infer(value, ctx), ctx))
-      _, ctor, size = @records.fetch(name) { raise Error, "not a record" }
+      _, ctor, size = @records.fetch(name) { reject(:invalidProj, "not a record", name: name, index: index, term: value) }
       unless head.first == "const" && head[1] == name && index.is_a?(Integer) && index.between?(0, size - 1)
-        raise Error, "invalid projection"
+        reject(:invalidProj, "invalid projection", name: name, index: index, term: value)
       end
       type = lookup(const(ctor, *head[2]))
       params.each { |arg| type = substitute(type[2], arg) }
       index.times { |i| type = substitute(type[2], proj(name, i, value)) }
       field = type[1]
       if Levels.equal?(universe(infer(value, ctx), ctx), 0) && !Levels.equal?(universe(field, ctx), 0)
-        raise Error, "data projection from Prop"
+        reject(:invalidProj, "data projection from Prop", name: name, index: index, term: value)
       end
       field
     end
