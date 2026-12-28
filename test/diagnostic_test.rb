@@ -5,6 +5,7 @@ require_relative "../lib/prelude"
 require_relative "../tools/diagnostic_probe"
 require_relative "../tools/info_probe"
 require_relative "../tools/def_eq_probe"
+require_relative "../tools/nat_size_probe"
 
 class DiagnosticTest < Minitest::Test
   include MiniLean::Terms
@@ -12,6 +13,11 @@ class DiagnosticTest < Minitest::Test
   def setup
     @k = MiniLean::Prelude.new
     @n = const("Nat")
+  end
+
+  def test_last_argument_first_and_stuck_recursion
+    k = MiniLean::Prelude.new(nat_max_bytes: 8)
+    assert_equal ["ORDER true false", "STUCK true"], NatSizeProbe.comparison_order(k)
   end
 
   def test_guarded_equality_keeps_kernel_errors_separate_from_ruby_errors

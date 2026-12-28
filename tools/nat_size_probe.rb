@@ -21,6 +21,9 @@ module NatSizeProbe
       puts actual
 
       checker = MiniLean::Prelude.new(nat_max_bytes: bytes)
+      order = output.lines.grep(/^(ORDER|STUCK) /).map(&:strip)
+      abort "comparison order mismatch: #{order}" unless order == comparison_order(checker)
+      puts order
       projection = output.lines.grep(/^PROJ /).map(&:strip)
       abort "projection mismatch: #{projection}" unless projection == [projection_case(checker)]
       puts projection
@@ -33,6 +36,26 @@ module NatSizeProbe
       end
       puts "SIZE #{bytes} bytes #{rows.size} cases"
     end
+  end
+
+  def comparison_order(k)
+    n = const("Nat")
+    zero = nat(0)
+    big = app(const("Nat.pow"), nat(2), nat(3))
+    k.definition("ignoreBoth", pi(n, pi(n, n)), lam(n, lam(n, zero)))
+    ignore = const("ignoreBoth")
+    same = k.equal_terms?(app(ignore, big, zero), app(ignore, zero, nat(1)))
+    forced = begin
+      k.equal_terms?(app(ignore, zero, big), app(ignore, nat(1), zero))
+      true
+    rescue MiniLean::Error => e
+      raise unless e.message.include?("LEAN_NAT_MAX_SIZE")
+      false
+    end
+    major = app(lam(n, var(0)), k.declare("UnknownNat", n))
+    step = lam(n, lam(n, var(0)))
+    stuck = app(const("Nat.rec", 1), lam(n, n), zero, step, major)
+    ["ORDER #{same} #{forced}", "STUCK #{k.whnf(stuck) == stuck}"]
   end
 
   # 数値演算が止まった後の挙動は、公式の再帰定義も読み込んで比較する。

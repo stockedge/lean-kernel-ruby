@@ -49,7 +49,8 @@ module MiniLean
       return false if xs.empty? || xs.size != ys.size
       # ここで失敗しても、引数を捨てる関数なら展開後に一致し得る。
       @comparisons.arguments_match?(left, right, ctx) do
-        xs.zip(ys).all? { |x, y| equal_terms?(x, y, ctx) }
+        # 同じ定義を展開する直前は、外側の app（最後の引数）から調べる。
+        (xs.size - 1).downto(0).all? { |i| equal_terms?(xs[i], ys[i], ctx) }
       end
     end
 

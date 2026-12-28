@@ -147,7 +147,8 @@ module MiniLean
             fn = app(head, *args.take(3))
             n = whnf(args[3], ctx)
             result = nat_step(fn, args[1], args[2], n)
-            return app(fn, n, *args.drop(4)) unless result
+            # 分岐を選べないとき、調査用に展開した主引数を元の式へ書き戻さない。
+            return term unless result
             term = app(result, *args.drop(4))
             next
           end
@@ -180,7 +181,7 @@ module MiniLean
       in ["app", ["app", ["app", ["const", "Nat.rec", _], _], zero], step]
         n = whnf(arg, ctx)
         result = nat_step(fn, zero, step, n)
-        result ? whnf(result, ctx) : app(fn, n)
+        result ? whnf(result, ctx) : app(fn, arg)
       else
         term = app(fn, arg)
         head, args = spine(term)

@@ -2,6 +2,7 @@ import Lean.CoreM
 open Lean
 
 axiom UnknownNat : Nat
+def ignoreBoth (_ _ : Nat) : Nat := 0
 
 structure DelayBox where
   val : Nat
@@ -31,6 +32,16 @@ def delayedBox (i : Nat) : DelayBox :=
   let motive := mkLambda `i .default n prop
   let step := mkLambda `i .default n (mkLambda `h .default prop (mkBVar 0))
   let big := mkApp2 (mkConst ``Nat.pow) (mkRawNatLit 2) (mkRawNatLit 3)
+  let ignore := mkApp2 (mkConst ``ignoreBoth)
+  let same ← ofExceptKernelException
+    (Kernel.isDefEq env {} (ignore big zero) (ignore zero (mkRawNatLit 1)))
+  let forced := Kernel.isDefEq env {} (ignore zero big) (ignore (mkRawNatLit 1) zero)
+  IO.println s!"ORDER {same} {forced.isOk}"
+  let major := mkApp (mkLambda `x .default n (mkBVar 0)) (mkConst ``UnknownNat)
+  let next := mkLambda `i .default n (mkLambda `acc .default n (mkBVar 0))
+  let stuck := mkApp4 (mkConst ``Nat.rec [.one]) (mkLambda `i .default n n) zero next major
+  let result ← ofExceptKernelException (Kernel.whnf env {} stuck)
+  IO.println s!"STUCK {result == stuck}"
   for op in [``Nat.add, ``Nat.mul, ``Nat.beq, ``Nat.ble, ``Nat.sub, ``Nat.mod, ``Nat.div, ``Nat.pow] do
     let e := mkApp2 (mkConst op) (mkConst ``UnknownNat) big
     IO.println s!"SHORT {op} {(Kernel.whnf env {} e).isOk}"
