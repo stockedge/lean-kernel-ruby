@@ -4,12 +4,15 @@
 class Signature
   attr_reader :name, :type, :params, :proof
 
-  def initialize(name, type, names, proof = nil, nodes: nil)
+  def initialize(name, type, names, proof = nil, nodes: nil, atoms: nil)
     @name = name
     @params = names.each_index.map { |i| :"level#{i}" }
     @mapping = names.zip(params).to_h
     @nodes = []
-    nodes&.each { |row| @nodes << decode(row) }
+    nodes&.each do |row|
+      term = decode(row)
+      @nodes << (atoms ? share_atom(atoms, term) : term)
+    end
     @type = decode(type)
     @proof = decode(proof) if proof
   end
@@ -57,6 +60,21 @@ class Signature
   end
 
   private
+
+  # 子を持たない頻出の式だけ共有する。深い証明の配列全体をハッシュ化しない。
+  # var の番号が同じでも、その型は文脈によって異なる。型のキャッシュは別に持つ。
+  def share_atom(atoms, term)
+    case term
+    in ["const", String, []]
+      term[1] = -term[1]
+      term[2].freeze
+    in ["var" | "sort", Integer]
+      # 数値だけなので内側に凍結する配列はない。
+    else
+      return term
+    end
+    atoms[term] ||= term.freeze
+  end
 
   def decode(tree)
     case tree

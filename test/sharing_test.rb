@@ -78,6 +78,30 @@ class SharingTest < Minitest::Test
     end
   end
 
+  def test_replay_shares_frozen_leaves_without_sharing_variable_types
+    atoms = {}
+    decode = lambda do |domain|
+      nodes = [domain, var(0), ["lam", ["ref", 0], ["ref", 1]]]
+      Signature.new("identity", ["ref", 2], [], nodes: nodes, atoms: atoms).type
+    end
+    name = +"Nat"
+    first = decode.call(const(name))
+    name.replace("Changed")
+    second = decode.call(const("Nat"))
+    third = decode.call(sort(1))
+    assert_same first[1], second[1]
+    assert_same first[2], third[2]
+    assert_predicate first[1], :frozen?
+    assert_predicate first[1][1], :frozen?
+    assert_predicate first[1][2], :frozen?
+    checker = MiniLean::Checker.new
+    n = checker.declare("Nat", sort(1))
+    checker.send(:with_comparisons) do
+      assert_equal pi(n, n), checker.infer(first)
+      assert_equal pi(sort(1), sort(1)), checker.infer(third)
+    end
+  end
+
   def test_backward_references_only
     nodes = [var(0), ["app", ["ref", 0], ["ref", 0]]]
     term = Signature.new("shared", ["ref", 1], [], nodes: nodes).type

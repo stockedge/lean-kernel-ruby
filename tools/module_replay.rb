@@ -57,6 +57,7 @@ class ModuleReplay
                  nat_max_bytes: MiniLean::NatSize.configured_bytes)
     raise ArgumentError, "expected a positive step limit" unless steps.is_a?(Integer) && steps.positive?
     @steps = steps
+    @atoms = {}
     @entries = entries.to_h { |e| [e.fetch("name"), e] }
     raise "duplicate declaration" unless @entries.size == entries.size
     @origins = origins
@@ -81,7 +82,8 @@ class ModuleReplay
   private
 
   def signature(entry)
-    Signature.new(entry["name"], entry["type"], entry["levels"], entry["body"], nodes: entry["nodes"])
+    Signature.new(entry["name"], entry["type"], entry["levels"], entry["body"],
+                  nodes: entry["nodes"], atoms: @atoms)
   end
 
   def visit(name)

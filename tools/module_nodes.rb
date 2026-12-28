@@ -9,9 +9,12 @@ class ModuleNodes
     offset = 0
     File.open(path, "rb") do |file|
       file.each_line.map do |line|
-        source, entry = JSON.parse(line, max_nesting: false)
+        # 定数名と式のタグは宣言をまたいで何度も現れる。凍結して同じ文字列を共有する。
+        source, entry = JSON.parse(line, max_nesting: false, freeze: true)
         raise "missing node table" unless entry["nodes"].is_a?(Array)
 
+        # 表の差し替えと負例試験には、最上位だけ書き換えられればよい。
+        entry = entry.dup
         entry["nodes"] = new(path, offset, line)
         offset += line.bytesize
         [source, entry]
@@ -40,6 +43,6 @@ class ModuleNodes
     unless line && Digest::SHA256.digest(line) == @digest
       raise "module export changed during replay"
     end
-    JSON.parse(line, max_nesting: false).last.fetch("nodes")
+    JSON.parse(line, max_nesting: false, freeze: true).last.fetch("nodes")
   end
 end
