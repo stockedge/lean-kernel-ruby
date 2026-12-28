@@ -16,6 +16,14 @@ module MiniLean
       @priorities[name] = priority
     end
 
+    def declaration_hint(name)
+      case height = @priorities.fetch(name)
+      when -1 then :opaque
+      when 2**32 then :abbrev
+      else height
+      end
+    end
+
     # 定義の手前まで β・ζ 簡約を進め、未使用の引数には触れない。
     def expose_head(term)
       loop do

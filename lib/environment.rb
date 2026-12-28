@@ -45,7 +45,7 @@ module MiniLean
     private def initialize_copy(source)
       super
       %i[@types @values @schemes @restrictions @priorities @hidden_values @origins @extra_origins
-         @declaration_kinds @family_details @recursors @records @projections @containers].each do |table|
+         @declaration_kinds @declaration_groups @family_details @recursors @records @projections @containers].each do |table|
         instance_variable_set(table, source.instance_variable_get(table).dup)
       end
       # 検査中の局所仮定や一時的な権限は環境の一部ではない。
@@ -80,7 +80,7 @@ module MiniLean
       ConstantInfo.new(name: name.dup, kind: kind, levels: levels.dup,
                        type: copy_expression(type, memo), value: copy_expression(value, memo),
                        safety: @restrictions.fetch(name, :safe),
-                       details: copy_expression(@family_details.fetch(name, {}), memo))
+                       details: copy_expression(declaration_details(name, kind), memo))
     end
 
     # unsafe 公理だけは型にも unsafe 宣言を使える。
@@ -96,23 +96,23 @@ module MiniLean
     end
 
     # 不透明宣言の unsafe は登録後の参照を制限する。検査自体は safe で行う。
-    def unsafe_opaque(name, levels, type, body)
+    def unsafe_opaque(name, levels, type, body, all: nil)
       raise Error, "missing opaque body" if body.nil?
 
-      key = polymorphic(name, levels, type, body, opaque: true)
+      key = polymorphic(name, levels, type, body, opaque: true, all: all)
       @restrictions[name] = :unsafe
       key
     end
 
     # 単独の defnDecl が自分自身を参照できるのは unsafe の場合だけ。
-    def definition(name, type, body, levels: [], safety: :safe, hint: 0)
+    def definition(name, type, body, levels: [], safety: :safe, hint: 0, all: nil)
       raise Error, "missing definition body" if body.nil?
       case safety
       when :unsafe
-        mutual({ name => [type, body, hint] }, levels: levels, safety: :unsafe)
+        mutual({ name => [type, body, hint, all] }, levels: levels, safety: :unsafe)
         const(name, *levels)
       when :safe, :partial
-        key = polymorphic(name, levels, type, body, hint: hint)
+        key = polymorphic(name, levels, type, body, hint: hint, all: all)
         @restrictions[name] = :partial if safety == :partial
         key
       else
@@ -131,7 +131,7 @@ module MiniLean
       raise Error, "invalid delta limit" unless delta_limit.is_a?(Integer) && delta_limit.positive?
 
       previous = [@safety, @remaining_delta]
-      saved = [@schemes, @restrictions, @priorities].map(&:dup)
+      saved = [@schemes, @restrictions, @priorities, @declaration_groups].map(&:dup)
       @safety = safety
       @remaining_delta = delta_limit
       with_levels(levels) do
@@ -144,8 +144,9 @@ module MiniLean
           validate_closed(name, type)
           universe(type)
         end
-        entries.each do |name, (type, body, hint)|
+        entries.each do |name, (type, body, hint, all)|
           @schemes[name] = [levels.dup.freeze, type, body]
+          remember_group(name, all)
           @restrictions[name] = safety
           register_hint(name, hint || 0)
         end
@@ -158,11 +159,11 @@ module MiniLean
     rescue SystemStackError
       raise Error, "recursive definition exceeded stack depth"
     ensure
-      @schemes, @restrictions, @priorities = saved if saved && !committed
+      @schemes, @restrictions, @priorities, @declaration_groups = saved if saved && !committed
       @safety, @remaining_delta = previous if previous
     end
 
-    def polymorphic(name, params, type, body = nil, opaque: false, hint: 0)
+    def polymorphic(name, params, type, body = nil, opaque: false, hint: 0, all: nil)
       closed_declaration!
       check_name(name)
       validate_parameters(params)
@@ -175,13 +176,14 @@ module MiniLean
         end
       end
       register_hint(name, hint) if body && !opaque
+      remember_group(name, all) if body
       @schemes[name] = [params.dup.freeze, type, opaque ? nil : body]
       remember_hidden(name, :opaque, body) if opaque && body
       const(name, *params)
     end
 
     # 同じ定理が複数のモジュールに現れた場合も、全証明を登録前に検査する。
-    def theorem(name, type, proof, levels: [], alternatives: [])
+    def theorem(name, type, proof, levels: [], alternatives: [], all: nil)
       closed_declaration!
       check_name(name)
       validate_parameters(levels)
@@ -197,6 +199,7 @@ module MiniLean
         end
       end
       @schemes[name] = [levels.dup.freeze, type, nil]
+      remember_group(name, all)
       remember_hidden(name, :theorem, proof)
       const(name, *levels)
     end
@@ -233,6 +236,24 @@ module MiniLean
     end
 
     private
+
+    # Lean の all は入力の注記。実際に同時検査した名前とは限らない。
+    def remember_group(name, all)
+      @declaration_groups[name] = all.map { |member| member.dup.freeze }.freeze if all
+    end
+
+    def declaration_details(name, kind)
+      case kind
+      when :definition, :theorem, :opaque
+        details = { all: @declaration_groups.fetch(name) { [name] } }
+        details[:hint] = declaration_hint(name) if kind == :definition
+        details
+      when :quotient
+        { quot_kind: Quotient::KINDS.fetch(name) }
+      else
+        @family_details.fetch(name, {})
+      end
+    end
 
     def validate_module_index(index)
       return if index.is_a?(Integer) && index.between?(0, @module_names.length - 1)

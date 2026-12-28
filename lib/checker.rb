@@ -54,6 +54,7 @@ module MiniLean
       @values = {}
       @hidden_values = {}
       @declaration_kinds = {}
+      @declaration_groups = {}
       @family_details = {}
       @priorities = {}
     end

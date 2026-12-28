@@ -2,6 +2,8 @@
 
 module MiniLean
   module Quotient
+    KINDS = { "Quot" => :type, "Quot.mk" => :ctor, "Quot.lift" => :lift, "Quot.ind" => :ind }.freeze
+
     # 公式の quotDecl は四つの定数を一度だけ登録する。
     # 教材用 Prelude では、別の公理 Quot.sound も同時に用意する。
     def install_quotient(include_sound: true)
@@ -12,7 +14,7 @@ module MiniLean
       @schemes = previous.dup
       begin
         declare_quotient(include_sound)
-        %w[Quot Quot.mk Quot.lift Quot.ind].each { |name| @declaration_kinds[name] = :quotient }
+        KINDS.each_key { |name| @declaration_kinds[name] = :quotient }
         @quotient_initialized = true
       ensure
         @schemes = previous unless @quotient_initialized

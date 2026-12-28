@@ -132,7 +132,7 @@ class ModuleReplay
       definitions = members.map do |row|
         member = signature(row)
         raise "invalid member" unless row[safety.to_s] && member.params == sig.params && member.proof
-        [member.name, [member.type, member.proof, hint(row)]]
+        [member.name, [member.type, member.proof, hint(row), row["group"]]]
       end
       @checker.mutual(definitions, levels: sig.params, safety: safety)
       members.each { |row| @results[row["name"]] = ["checked", safety] }
@@ -142,7 +142,7 @@ class ModuleReplay
       if entry["kind"] == "axiom"
         @checker.unsafe_axiom(sig.name, sig.params, sig.type)
       else
-        @checker.unsafe_opaque(sig.name, sig.params, sig.type, sig.proof)
+        @checker.unsafe_opaque(sig.name, sig.params, sig.type, sig.proof, all: entry["group"])
       end
     end
     [entry["kind"] == "axiom" ? "assumed" : "checked", safety]
@@ -183,10 +183,11 @@ class ModuleReplay
         raise "conflicting theorem type" unless sig.type == other.type
         other.proof
       end
-      @checker.theorem(sig.name, sig.type, sig.proof, levels: sig.params, alternatives: alternatives)
+      @checker.theorem(sig.name, sig.type, sig.proof, levels: sig.params,
+                       alternatives: alternatives, all: entry["group"])
     else
       @checker.polymorphic(sig.name, sig.params, sig.type, sig.proof,
-                           opaque: kind != "definition", hint: hint(entry))
+                           opaque: kind != "definition", hint: hint(entry), all: entry["group"])
     end
     [kind == "axiom" ? "assumed" : "checked"]
   end
@@ -303,6 +304,13 @@ if $PROGRAM_NAME == __FILE__
   entries.each do |entry|
     name = entry.fetch("name")
     abort "missing module for #{name}" unless replay.checker.module_index_for(name) == entry.fetch("origin")
+    next unless %w[definition theorem opaque].include?(entry["kind"])
+    info = replay.checker.constant_info(name)
+    abort "wrong declaration kind: #{name}" unless info.kind.to_s == entry.fetch("kind")
+    abort "wrong group: #{name}" unless info.details.fetch(:all) == entry.fetch("group")
+    if info.kind == :definition
+      abort "wrong hint: #{name}" unless info.details.fetch(:hint).to_s == entry.fetch("hint").to_s
+    end
   end
   puts "ORIGINS #{entries.size} declarations in #{origins.values.uniq.size} modules"
   extras.each do |_, name, expected_index, declared|

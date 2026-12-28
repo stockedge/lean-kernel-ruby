@@ -35,7 +35,7 @@ module MiniLean
       end
     end
 
-    def check_constant(kind, name:, type:, levels: [], safety: :safe, value: nil)
+    def check_constant(kind, name:, type:, levels: [], safety: :safe, value: nil, all: nil)
       raise Error, "invalid safety" unless %i[safe unsafe].include?(safety)
       if kind == :axiom
         raise Error, "axiom has a body" unless value.nil?
@@ -44,8 +44,8 @@ module MiniLean
       end
 
       raise Error, "missing opaque body" if value.nil?
-      return unsafe_opaque(name, levels, type, value) if safety == :unsafe
-      polymorphic(name, levels, type, value, opaque: true)
+      return unsafe_opaque(name, levels, type, value, all: all) if safety == :unsafe
+      polymorphic(name, levels, type, value, opaque: true, all: all)
     end
 
     # リストを Hash にすると重複名が消えるため、名前と宣言のペアのまま渡す。
@@ -56,7 +56,7 @@ module MiniLean
       definitions = members.map do |member|
         raise Error, "mixed safety" unless member.fetch(:safety, :safe) == safety
         raise Error, "mixed universe parameters" unless member.fetch(:levels, []) == levels
-        [member.fetch(:name), [member.fetch(:type), member.fetch(:value), member.fetch(:hint, 0)]]
+        [member.fetch(:name), [member.fetch(:type), member.fetch(:value), member.fetch(:hint, 0), member[:all]]]
       end
       mutual(definitions, safety: safety, levels: levels)
     end

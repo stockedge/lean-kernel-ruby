@@ -29,6 +29,14 @@ private def kind : ConstantInfo → String
   | .quotInfo _ => "quotient"
 
 #eval show CoreM Unit from do
+  for name in [``Quot, ``Quot.mk, ``Quot.lift, ``Quot.ind] do
+    let .quotInfo q ← getConstInfo name | throwError "expected quotient"
+    let tag := match q.kind with
+      | .type => "type"
+      | .ctor => "ctor"
+      | .lift => "lift"
+      | .ind => "ind"
+    IO.println s!"QUOTKIND {name} {tag}"
   for name in [``SampleO, ``SampleT, ``SampleD, ``Nat, ``Nat.succ, ``Nat.rec, ``Quot, ``Quot.sound] do
     let c ← getConstInfo name
     IO.println s!"INFO {name} {kind c} {c.levelParams.length} {c.value?.isSome} {(c.value? true).isSome}"

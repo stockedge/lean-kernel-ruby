@@ -30,7 +30,7 @@ module MiniLean
       end
     end
 
-    def import_constant(kind, name:, type:, value: nil, levels: [], safety: :safe, hint: 0)
+    def import_constant(kind, name:, type:, value: nil, levels: [], safety: :safe, hint: 0, all: nil)
       raise Error, "missing declaration body" if kind != :axiom && value.nil?
       # 同名の定義は後のものが残る。古い本体や展開ヒントを引き継がない。
       @types.delete_if { |key, _| key[1] == name }
@@ -38,6 +38,8 @@ module MiniLean
       [@priorities, @restrictions, @hidden_values, @family_details,
        @recursors, @records, @projections, @containers].each { |table| table.delete(name) }
       @declaration_kinds[name] = kind
+      @declaration_groups.delete(name)
+      remember_group(name, all)
       @restrictions[name] = safety unless safety == :safe
       @schemes[name] = [levels.dup.freeze, type, kind == :definition ? value : nil]
       register_hint(name, hint) if kind == :definition

@@ -31,6 +31,11 @@ module InfoProbe
     official = output.lines.grep(/^INFO /).map(&:strip)
     abort "Lean: #{official - rows}, Ruby: #{rows - official}" unless rows == official
     puts rows
+    quotient = %w[Quot Quot.mk Quot.lift Quot.ind].map do |name|
+      "QUOTKIND #{name} #{k.find_constant(name).details.fetch(:quot_kind)}"
+    end
+    abort "quotient kind mismatch" unless quotient == output.lines.grep(/^QUOTKIND /).map(&:strip)
+    puts quotient
     metadata = family_rows(k)
     expected = output.lines.grep(/^META /).map(&:strip)
     abort "Lean: #{expected - metadata}, Ruby: #{metadata - expected}" unless expected == metadata

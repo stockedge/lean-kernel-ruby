@@ -19,8 +19,12 @@ private def exportEntry (c : ConstantInfo) : Json := Id.run do
     group := i.all
   | .quotInfo _ => kind := "quotient"
   | .axiomInfo _ => kind := "axiom"
-  | .thmInfo _ => kind := "theorem"
-  | .opaqueInfo _ => kind := "opaque"
+  | .thmInfo t =>
+    kind := "theorem"
+    group := t.all
+  | .opaqueInfo o =>
+    kind := "opaque"
+    group := o.all
   | .defnInfo d =>
     group := d.all
     kind := "definition"

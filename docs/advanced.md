@@ -2015,3 +2015,44 @@ flowchart TD
 それを展開しない。[get_diagnostics](../lib/diagnostics.rb) は展開回数と計測の
 有効状態を保存する。`right.set_diagnostics(left.get_diagnostics)` の結果は、
 right の宣言と left の診断情報を持つ新しい環境になる。
+
+## 68. 定数の本体を読めることと、比較中に展開できること
+
+Lean の `opaque` という語は、宣言の種類と展開の優先順位の両方に現れる。
+Ruby で両方を作り、同じ値を登録してみよう。
+
+```ruby
+require_relative "lib/prelude"
+k = MiniLean::Prelude.new
+n = k.const("Nat")
+k.definition("Late", n, k.nat(2), hint: :opaque)
+k.declare("Hidden", n, k.nat(2), opaque: true)
+
+p k.find_constant("Late").details     # {all: ["Late"], hint: :opaque}
+p k.find_constant("Hidden").details   # {all: ["Hidden"]}
+p k.whnf(k.const("Late"))             # ["nat", 2]
+p k.whnf(k.const("Hidden"))           # ["const", "Hidden", []]
+```
+
+```mermaid
+flowchart TD
+  A["find_constant で宣言を調べる"] --> B{"宣言の種類"}
+  B -->|definition| C["本体と展開ヒントを取得"]
+  C --> D["abbrev は先に、opaque は後で展開"]
+  B -->|opaque または theorem| E["本体を調べられるが、簡約では展開しない"]
+  B -->|quotient| F["quot_kind から役割を読む"]
+```
+
+[定数情報](../lib/environment.rb) の `details[:all]` は元の相互定義に含まれる
+宣言名の一覧である。たとえば公式の `Lean.Syntax.getTailPos?` には、その内部の
+ループの名前も記録される。名前が一覧にあるだけではその宣言を参照できない。
+参照の可否は実際に登録された定数の表で決まる。
+
+[商型](../lib/quotient.rb) の `details[:quot_kind]` は Quot が type、
+Quot.mk が ctor、Quot.lift が lift、Quot.ind が ind になる。
+Quot.sound は別に登録した公理なので、この四つには含まれない。
+
+`ruby tools/module_replay.rb Init.Core` は依存先を含む定義 3,163 件、
+定理 663 件、不透明宣言 17 件について宣言の種類と一覧を照合し、
+定義では展開ヒントも照合する。商型の四つの種別は
+[別の比較試験](../tools/info_probe.rb) で確かめる。

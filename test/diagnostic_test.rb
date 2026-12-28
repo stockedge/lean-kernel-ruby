@@ -15,6 +15,42 @@ class DiagnosticTest < Minitest::Test
     @n = const("Nat")
   end
 
+  def test_definition_hints_and_source_groups_are_independent_of_reduction
+    [0, 2**32 - 1, :abbrev, :opaque].each_with_index do |hint, i|
+      name = "Sample#{i}"
+      group = [name, +"Peer"]
+      @k.definition(name, @n, nat(i), hint: hint, all: group)
+      group.last.replace("changed")
+      info = @k.find_constant(name)
+      assert_equal hint, info.details.fetch(:hint)
+      assert_equal [name, "Peer"], info.details.fetch(:all)
+      info.details[:all].last.replace("edited")
+      assert_equal [name, "Peer"], @k.find_constant(name).details.fetch(:all)
+      assert_equal nat(i), @k.whnf(const(name))
+      assert_nil @k.find_constant("Peer")
+    end
+  end
+
+  def test_constant_metadata_survives_branching_and_import
+    base = @k.add_decl_core(:opaque, name: "Hidden", type: @n, value: nat(1), all: %w[Hidden Sibling])
+    assert_equal({ all: %w[Hidden Sibling] }, base.find_constant("Hidden").details)
+    assert_equal const("Hidden"), base.whnf(const("Hidden"))
+    branch = base.add_decl_without_checking(:definition, name: "Hidden", type: @n, value: nat(2))
+    assert_equal({ all: ["Hidden"], hint: 0 }, branch.find_constant("Hidden").details)
+    assert_equal %w[Hidden Sibling], base.find_constant("Hidden").details[:all]
+    assert_equal :ctor, base.find_constant("Quot.mk").details[:quot_kind]
+    assert_equal :axiom, base.find_constant("Quot.sound").kind
+  end
+
+  def test_mutual_members_keep_their_own_source_annotations
+    members = %w[F G].map do |name|
+      { name: name, type: @n, value: nat(1), safety: :partial, all: [name, "Other"] }
+    end
+    branch = @k.add_decl_core(:mutual, members: members)
+    assert_equal %w[F Other], branch.find_constant("F").details[:all]
+    assert_equal %w[G Other], branch.find_constant("G").details[:all]
+  end
+
   def test_last_argument_first_and_stuck_recursion
     k = MiniLean::Prelude.new(nat_max_bytes: 8)
     assert_equal ["ORDER true false", "STUCK true"], NatSizeProbe.comparison_order(k)
