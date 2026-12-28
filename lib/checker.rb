@@ -11,6 +11,7 @@ require_relative "recursor"
 require_relative "nested"
 require_relative "quotient"
 require_relative "strings"
+require_relative "nat_size"
 require_relative "primitives"
 require_relative "reduction"
 
@@ -24,10 +25,13 @@ module MiniLean
     include Inductive
     include Quotient
     include Strings
+    include NatSize
     include Primitives
     include Reduction
 
-    def initialize(lean_nat: false)
+    def initialize(lean_nat: false, nat_max_bytes: NatSize.configured_bytes)
+      raise Error, "invalid Nat limit" unless nat_max_bytes.is_a?(Integer) && nat_max_bytes >= 0
+      @nat_max_bytes = nat_max_bytes
       @lean_nat = lean_nat
       @restrictions = {}
       @safety = :safe
@@ -98,6 +102,7 @@ module MiniLean
         lookup(const("String"))
         const("String")
       in ["nat", Integer => n] if n >= 0
+        check_nat_bytes(nat_bytes(n))
         lookup(const("Nat"))
         const("Nat")
       in ["const", String, Array]
@@ -126,7 +131,8 @@ module MiniLean
       initial = @budget&.depth
       pending = []
       loop do
-        type = whnf(infer(fn, context), context)
+        type = infer(fn, context)
+        type = whnf(type, context) unless type.first == "pi"
         reject(:funExpected, "expected a function", term: fn) unless type.first == "pi"
         pending << [type, arg]
         break unless arg.is_a?(Array) && arg.first == "app" && arg.size == 3

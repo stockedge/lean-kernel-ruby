@@ -30,7 +30,10 @@ class ModuleReplay
   end
 
   def run
-    @entries.keys.sort.each { |name| visit(name) }
+    @entries.keys.sort.each_with_index do |name, index|
+      visit(name)
+      yield @results.size, @entries.size if block_given? && (index % 500).zero?
+    end
     @results
   end
 
@@ -172,7 +175,9 @@ if $PROGRAM_NAME == __FILE__
   end
   abort "incomplete export" unless out.lines.map(&:strip).include?("EXPORTED #{rows.size}") && rows.any?
   entries = ModuleReplay.merge_modules(rows)
-  results = ModuleReplay.new(entries).run
+  results = ModuleReplay.new(entries).run do |done, total|
+    warn "#{target} #{done}/#{total}"
+  end
   File.write("#{directory}/replay.json", JSON.pretty_generate(results.sort.to_h))
   counts = results.values.map(&:first).tally
   p counts

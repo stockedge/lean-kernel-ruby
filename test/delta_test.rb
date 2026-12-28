@@ -7,7 +7,7 @@ class DeltaTest < Minitest::Test
   include MiniLean::Terms
 
   def setup
-    @k = MiniLean::Prelude.new
+    @k = MiniLean::Prelude.new(nat_max_bytes: 1024 * 1024)
     @n = const("Nat")
     @fn = pi(@n, @n)
     body = lam(@n, app(const("Nat.pow"), nat(2), var(0)))

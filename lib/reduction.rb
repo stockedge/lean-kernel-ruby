@@ -11,6 +11,12 @@ module MiniLean
 
     # 弱頭正規形。λ の内側には入らず、関数の形が見えたら止まる。
     def whnf(term, ctx = [])
+      return whnf_core(term, ctx) unless @comparisons && term.first == "app"
+
+      @comparisons.reduced_head(term, ctx) { whnf_core(term, ctx) }
+    end
+
+    private def whnf_core(term, ctx)
       case term
       in ["mdata", _, body] then whnf(body, ctx)
       in ["var", i] if ctx[i].is_a?(Context::LocalDefinition)
@@ -28,10 +34,7 @@ module MiniLean
       in ["let", _, value, body]
         whnf(substitute(body, value), ctx) # ζ
       in ["app", fn, arg]
-        if @lean_nat && fn.first == "app"
-          result = literal_call(fn[1], [fn[2], arg], ctx)
-          return result if result
-        end
+        return reduce_spine(term, ctx) if @lean_nat
         reduce_call(whnf(fn, ctx), arg, ctx)
       else term
       end
@@ -87,6 +90,34 @@ module MiniLean
       end
     end
 
+    # f x y を左から部分適用すると、y が届く前に f の再帰定義を
+    # 展開してしまう。引数を保持したまま先頭だけを簡約する。
+    def reduce_spine(term, ctx)
+      loop do
+        @budget&.tick
+        term, head, args = expose_head(term)
+        return whnf(term, ctx) if args.empty?
+        if head.first == "const"
+          value = literal_call(head, args, ctx)
+          return value if value
+          if priority(head)
+            term = app(lookup(head, body: true), *args)
+            next
+          end
+        end
+        if (projected = projected_call(head, args, ctx))
+          term = projected
+          next
+        end
+        fn = whnf(head, ctx)
+        if fn != head
+          term = app(fn, *args)
+          next
+        end
+        return args.reduce(fn) { |f, arg| reduce_call(f, arg, ctx) }
+      end
+    end
+
     def reduce_call(fn, arg, ctx)
       case fn
       in ["lam", _, body]
@@ -111,11 +142,37 @@ module MiniLean
       end
     end
 
+    # 比較する項は既に検査済み。f x の型を知るために x の証明を
+    # 検査し直す必要はない。公開の infer とはキャッシュを共有しない。
+    def known_type(term, ctx)
+      @budget&.tick
+      case term
+      in ["app", _, _]
+        head, args = spine(term)
+        type = known_type(head, ctx)
+        args.each do |arg|
+          type = whnf(type, ctx) unless type.first == "pi"
+          reject(:funExpected, "expected a function", term: head) unless type.first == "pi"
+          type = substitute(type[2], arg)
+        end
+        type
+      in ["lam", domain, body]
+        pi(domain, cheap_beta(known_type(body, [domain, *ctx])))
+      in ["let", type, value, body]
+        entry = Context::LocalDefinition.new(type, value)
+        close_let(entry, cheap_beta(known_type(body, [entry, *ctx])))
+      in ["mdata", _, body]
+        known_type(body, ctx)
+      else
+        infer(term, ctx)
+      end
+    end
+
     def unit_like?(a, b, ctx)
-      type = whnf(infer(a, ctx), ctx)
+      type = whnf(known_type(a, ctx), ctx)
       head, = spine(type)
       return false unless head.first == "const" && @records[head[1]]&.last == 0
-      equal_terms?(type, infer(b, ctx), ctx)
+      equal_terms?(type, known_type(b, ctx), ctx)
     end
 
     def record_eta?(a, b, ctx)
@@ -123,7 +180,7 @@ module MiniLean
       return false unless head.first == "const"
       @records.any? do |name, (count, ctor, size)|
         next false unless head[1] == ctor && args.size == count + size
-        next false unless equal_terms?(infer(a, ctx), infer(b, ctx), ctx)
+        next false unless equal_terms?(known_type(a, ctx), known_type(b, ctx), ctx)
         size.times.all? { |i| equal_terms?(args[count + i], proj(name, i, b), ctx) }
       end
     end
@@ -142,7 +199,7 @@ module MiniLean
     end
 
     def eta_equal?(domain, body, fn, ctx)
-      case whnf(infer(fn, ctx), ctx)
+      case whnf(known_type(fn, ctx), ctx)
       in ["pi", other_domain, _]
         equal_terms?(domain, other_domain, ctx) &&
           equal_terms?(body, app(shift(fn, 1), var(0)), [domain, *ctx])
@@ -152,11 +209,11 @@ module MiniLean
 
     # h₁ : P と h₂ : P は、P : Prop のとき等しい。
     def same_proposition?(a, b, ctx)
-      type = infer(a, ctx)
-      kind = whnf(infer(type, ctx), ctx)
+      type = known_type(a, ctx)
+      kind = whnf(known_type(type, ctx), ctx)
       return false unless kind.first == "sort" && Levels.equal?(kind.last, 0)
 
-      equal_terms?(type, infer(b, ctx), ctx)
+      equal_terms?(type, known_type(b, ctx), ctx)
     end
   end
 end

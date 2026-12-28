@@ -44,6 +44,11 @@ module MiniLean
       return unless head.first == "const" && args.size == 2
       name = head[1]
       return unless name.start_with?("Nat.") && @schemes.key?(name)
+      if name == "Nat.add"
+        right = whnf(args.last, ctx)
+        return reduce_add(args.first, right, ctx) if right.first == "nat"
+        return
+      end
       return unless OPERATIONS.key?(name.delete_prefix("Nat."))
       primitive(name, args, ctx)
     end
@@ -64,21 +69,17 @@ module MiniLean
       return unless name.start_with?("Nat.")
       if name == "Nat.succ" && args.one?
         arg = whnf(args.first, ctx)
-        return nat(arg.last + 1) if arg.first == "nat"
+        return checked_nat(arg.last + 1) if arg.first == "nat"
       end
       op = OPERATIONS[name.delete_prefix("Nat.")]
       return unless op && args.size == 2
       values = args.map { |x| whnf(x, ctx) }
       return unless values.all? { |value| value.first == "nat" }
       a, b = values.map(&:last)
-      # 巨大な整数を確保する前に見積もる。教材では上限を 1 MiB とする。
-      bits = case name
-             when "Nat.pow" then a <= 1 ? 1 : a.bit_length * b
-             when "Nat.shiftLeft" then a.bit_length + b
-             else 0
-             end
-      raise Error, "numeric reduction too large" if bits > 8 * 1024 * 1024
+      check_growth(name, a, b) if name == "Nat.pow" || name == "Nat.shiftLeft"
+      return nat(0) if name == "Nat.shiftLeft" && a.zero?
       result = op.call(a, b)
+      return checked_nat(result) if name == "Nat.mul" || name == "Nat.sub"
       result.is_a?(Integer) ? nat(result) : const("Bool.#{result}")
     end
   end

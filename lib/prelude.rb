@@ -8,8 +8,8 @@ module MiniLean
   class Prelude < Checker
     include FixedWidth
 
-    def initialize
-      super
+    def initialize(nat_max_bytes: NatSize.configured_bytes)
+      super(nat_max_bytes: nat_max_bytes)
       n = declare("Nat", sort(1))
       declare("Nat.add", pi(n, pi(n, n)))
       install_recursion(n)

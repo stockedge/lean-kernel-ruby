@@ -11,7 +11,7 @@ module MiniLean
         whnf(left, ctx)
       in ["nat", n]
         x = whnf(left, ctx)
-        return nat(x.last + n) if x.first == "nat"
+        return checked_nat(x.last + n) if x.first == "nat"
         app(const("Nat.succ"), add_offset(x, n - 1))
       in ["app", ["const", "Nat.succ", []], pred]
         app(const("Nat.succ"), app(const("Nat.add"), left, pred))

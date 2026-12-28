@@ -5,6 +5,8 @@ module MiniLean
   class ComparisonCache
     def initialize
       @types = {}
+      @heads = {}
+      @heights = {}.compare_by_identity
       @success = {}
       @failed_arguments = {}
     end
@@ -15,6 +17,11 @@ module MiniLean
       # キーを作らず、infer_application の反復処理にそのまま渡す。
       return yield unless compact_key?(term, context)
       @types[[term, context]] ||= yield
+    end
+
+    def reduced_head(term, context)
+      return yield unless compact_key?(term, context)
+      @heads[[term, context]] ||= yield
     end
 
     def equivalent?(left, right, context)
@@ -34,20 +41,25 @@ module MiniLean
 
     private
 
+    # 横に広い項もキーに使えるよう、節点数ではなく入れ子の深さを見る。
+    # 上限に達したらそれ以上再帰しない。共有部分の高さは一度だけ求める。
     def compact_key?(term, context)
-      stack = [term, context]
-      512.times do
-        return true if stack.empty?
-        node = stack.pop
-        case node
-        when Array
-          return false if node.size > 512
-          stack.concat(node)
-        when Struct
-          stack.concat(node.to_a)
-        end
+      height(term, 128) && height(context, 128)
+    end
+
+    def height(node, remaining)
+      return 0 unless node.is_a?(Array) || node.is_a?(Struct)
+      return if remaining.zero?
+      cached = @heights[node]
+      return cached <= remaining ? cached : nil if cached
+
+      maximum = 0
+      node.each do |child|
+        size = height(child, remaining - 1)
+        return unless size
+        maximum = size if size > maximum
       end
-      false
+      @heights[node] = maximum + 1
     end
 
     def seen?(table, left, right, context)

@@ -139,8 +139,20 @@ replay.json は重複をまとめた後の宣言名ごとの結果である。
 | Init.Core | 4,040 | 437 | 4 | 12 | 4,493 |
 | Init.Data.Nat.Basic | 4,931 | 439 | 4 | 12 | 5,386 |
 | Init.Data.List.Basic | 5,706 | 477 | 4 | 12 | 6,199 |
+| Init.Data.List.Lemmas | 12,959 | 658 | 4 | 12 | 13,633 |
 
-Init.Core で propext が加わる。上記の三つと Init.Prelude は件数と公理名の両方を照合する。
-Init.Data.List.Lemmas は調査中。85モジュールの13,644件から同一内容の重複11件をまとめ、
-13,633宣言を検査する。すべて通るまで終了コードは非ゼロになる。failed はその宣言の失敗、
+Init.Core で propext が加わる。上記の四つと Init.Prelude は件数と公理名の両方を照合する。
+Init.Data.List.Lemmas では85モジュールの13,644件から同一内容の重複11件をまとめ、
+13,633宣言を検査した。内訳は定義7,290、帰納型283、定理5,284、不透明宣言102、コンストラクタ373、再帰子285、商型4、公理12。failed はその宣言の失敗、
 blocked は依存先を登録できなかった状態を表す。両者を分けて原因を調べる。
+
+## 自然数のサイズ制限を比較する
+
+ruby tools/upstream.rb に含まれる [NatSizeProbe](../tools/nat_size_probe.rb) は
+Lean の子プロセスだけに LEAN_NAT_MAX_SIZE を設定し、8 バイトと 16 バイトで各17件を照合する。
+Ruby 側は Checker の nat_max_bytes 引数で同じ上限を指定する。
+単独で実行するには次のコマンドを使う。
+
+~~~sh
+ruby -r./tools/nat_size_probe -e "NatSizeProbe.compare"
+~~~
