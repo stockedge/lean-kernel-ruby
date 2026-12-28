@@ -115,6 +115,7 @@ module MiniLean
     end
 
     def replace(tree, mapping, memo = {}.compare_by_identity)
+      return tree if mapping.empty?
       return tree unless tree.is_a?(Array)
       return memo[tree] if memo.key?(tree)
 

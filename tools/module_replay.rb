@@ -5,6 +5,7 @@ require "open3"
 require "fileutils"
 require_relative "../lib/checker"
 require_relative "signature"
+require_relative "module_nodes"
 
 # 公式モジュールの宣言を空の環境から再構築する。依存先を飛ばして公理化しない。
 class ModuleReplay
@@ -207,9 +208,7 @@ if $PROGRAM_NAME == __FILE__
   path = "#{directory}/modules.jsonl"
   out, status = Open3.capture2e({ "REPLAY_MODULE" => target }, "lean", script)
   abort out unless status.success?
-  rows = File.foreach(path, encoding: "UTF-8").map do |line|
-    JSON.parse(line, max_nesting: false)
-  end
+  rows = ModuleNodes.read_rows(path)
   abort "incomplete export" unless out.lines.map(&:strip).include?("EXPORTED #{rows.size}") && rows.any?
   entries = ModuleReplay.merge_modules(rows)
   if roots.any?

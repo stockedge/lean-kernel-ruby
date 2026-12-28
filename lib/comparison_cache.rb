@@ -22,6 +22,8 @@ module MiniLean
       @types[term_key(term, context)]
     end
 
+    def closed_at?(term, depth) = @index.closed_at?(term, depth)
+
     def known_type(term, context)
       key = term_key(term, context)
       @types[key] || (@known[key] ||= yield)

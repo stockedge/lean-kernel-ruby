@@ -7,7 +7,7 @@ module MiniLean
     def initialize
       @by_object = {}.compare_by_identity
       @by_shape = {}
-      @open = {}
+      @ranges = []
     end
 
     def id(root)
@@ -33,20 +33,38 @@ module MiniLean
           key << (composite?(child) ? [:child, @by_object.fetch(child)] : child)
         end
         @by_object[current] = @by_shape[key] ||= @by_shape.length
-        @open[@by_object[current]] = children.first == "var" || children.any? do |child|
-          composite?(child) && @open[@by_object.fetch(child)]
-        end
+        @ranges[@by_object[current]] ||= loose_range(children)
         stack.pop
       end
       @by_object.fetch(root)
     end
 
-    # 束縛変数を含まない式は、この検査の間どの文脈でも同じ意味を持つ。
+    # 外の束縛を一つも参照しない式は、どの文脈でも同じ意味を持つ。
     def context_id(context, *ids)
-      id(context) if ids.any? { |i| @open[i] }
+      id(context) if ids.any? { |i| @ranges[i].positive? }
+    end
+
+    def closed_at?(term, depth)
+      key = @by_object[term]
+      key && @ranges[key] <= depth
     end
 
     private
+
+    # 必要な外側の束縛の個数。λ、Π、let は本体にだけ束縛を一つ供給する。
+    def loose_range(children)
+      tag = children.first
+      return children[1] + 1 if tag == "var" && children[1].is_a?(Integer)
+
+      count = 0
+      children.each_with_index do |child, i|
+        next unless composite?(child)
+        needed = @ranges.fetch(@by_object.fetch(child))
+        needed -= 1 if (i == 2 && (tag == "lam" || tag == "pi")) || (i == 3 && tag == "let")
+        count = needed if needed > count
+      end
+      count
+    end
 
     def composite?(value) = value.is_a?(Array) || value.is_a?(Struct)
   end

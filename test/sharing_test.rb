@@ -2,9 +2,30 @@
 
 require "minitest/autorun"
 require_relative "../tools/module_replay"
+require "tempfile"
 
 class SharingTest < Minitest::Test
   include MiniLean::Terms
+
+  def test_lazy_node_tables_compare_content_and_detect_replaced_exports
+    Tempfile.create("module") do |file|
+      rows = %w[A B].map do |source|
+        [source, { "name" => "命題", "kind" => "axiom", "levels" => [],
+                   "type" => ["ref", 0], "nodes" => [sort(0)], "deps" => [] }]
+      end
+      file.binmode
+      rows.each { |row| file.write(JSON.generate(row) + "\r\n") }
+      file.flush
+      entries = ModuleReplay.merge_modules(ModuleNodes.read_rows(file.path))
+      assert_equal 1, entries.size
+      replay = ModuleReplay.new(entries)
+      assert_equal ["assumed"], replay.run.fetch("命題")
+
+      file.truncate(0)
+      error = assert_raises(RuntimeError) { entries.first.fetch("nodes").each(&:first) }
+      assert_match(/changed during replay/, error.message)
+    end
+  end
 
   def test_backward_references_only
     nodes = [var(0), ["app", ["ref", 0], ["ref", 0]]]
@@ -35,6 +56,47 @@ class SharingTest < Minitest::Test
     deep = var(0)
     8000.times { deep = app(const("f"), deep) }
     assert_equal index.id(deep), index.id(deep.dup)
+  end
+
+  def test_only_bodies_bind_variables
+    index = MiniLean::TermIndex.new
+    n = const("Nat")
+    x = var(0)
+    closed = [lam(n, x), pi(n, x), bind(n, nat(0), x), lam(n, lam(n, var(1)))]
+    open_terms = [lam(x, x), pi(x, x), bind(n, x, x), bind(x, nat(0), x), lam(n, var(1))]
+    closed.each do |term|
+      assert_nil index.context_id([n], index.id(term))
+      assert index.closed_at?(term, 0)
+    end
+    open_terms.each do |term|
+      id = index.id(term)
+      refute_equal index.context_id([n], id), index.context_id([sort(1)], id)
+      refute index.closed_at?(term, 0)
+      assert index.closed_at?(term, 1)
+    end
+  end
+
+  def test_substitution_reuses_unchanged_branches_and_shifted_arguments
+    n = const("Nat")
+    closed = lam(n, var(0))
+    body = lam(n, app(closed, var(1), var(1)))
+    replacement = app(const("f"), var(0))
+    result = substitute(body, replacement)
+    assert_equal lam(n, app(closed, app(const("f"), var(1)), app(const("f"), var(1)))), result
+    assert_same closed, result[2][1][1]
+    assert_same result[2][1][2], result[2][2]
+    assert_same closed, shift(closed, 1)
+  end
+
+  def test_indexed_substitution_still_replaces_external_variables
+    k = MiniLean::Checker.new
+    n = const("Nat")
+    body = lam(n, app(var(1), var(0)))
+    k.send(:with_comparisons) do |cache|
+      cache.cached_type(body, [n])
+      assert_equal lam(n, app(const("f"), var(0))), k.substitute(body, const("f"))
+      assert_equal lam(n, app(var(3), var(0))), k.shift(body, 2)
+    end
   end
 
   def test_distinct_proofs_are_checked_before_registration
