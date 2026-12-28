@@ -33,7 +33,13 @@ module MiniLean
       @heads[term_key(term, context)] ||= yield
     end
 
+    # 別々に構築した共有グラフでも、同じ形なら根の番号が一致する。
+    def same_syntax?(left, right)
+      left.equal?(right) || @index.id(left) == @index.id(right)
+    end
+
     def equivalent?(left, right, context)
+      return true if same_syntax?(left, right)
       key = pair(left, right, context)
       return true if @success[key]
       return false unless yield

@@ -7,6 +7,19 @@ require "tempfile"
 class SharingTest < Minitest::Test
   include MiniLean::Terms
 
+  def test_equal_independently_built_shared_terms
+    k = MiniLean::Checker.new
+    n = k.declare("Nat", sort(1))
+    f = k.declare("f", pi(n, pi(n, n)))
+    build = ->(x) { 60.times.reduce(x) { |t, _| app(f, t, t) } }
+    left = build.call(nat(0))
+    right = build.call(nat(0))
+    refute_same left, right
+    assert k.equal_terms?(left, right)
+    cache = MiniLean::ComparisonCache.new
+    refute cache.same_syntax?(left, build.call(nat(1)))
+  end
+
   def test_simultaneous_substitution_under_binders
     n = const("Nat")
     body = lam(n, app(var(3), var(2), var(1), var(0)))

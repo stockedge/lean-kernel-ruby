@@ -42,7 +42,7 @@ module MiniLean
 
     # 検査済みの項を比較する。型の整合性も必要な入口は check。
     def equal_terms?(left, right, ctx = [])
-      return true if left == right
+      return true if left.equal?(right)
       with_comparisons do |cache|
         cache.equivalent?(left, right, ctx) { compare_terms(left, right, ctx) }
       end
@@ -74,10 +74,10 @@ module MiniLean
       end
 
       left, right = lazy_delta(left, right, ctx)
-      return true if left == right
+      return true if @comparisons.same_syntax?(left, right)
       a = whnf(left, ctx)
       b = whnf(right, ctx)
-      return true if a == b
+      return true if @comparisons.same_syntax?(a, b)
       offset = compare_offsets(a, b, ctx)
       return offset unless offset.nil?
 
