@@ -231,15 +231,16 @@ if $PROGRAM_NAME == __FILE__
   require "optparse"
   steps = ModuleReplay::DEFAULT_STEPS
   roots = []
-  variants = negative = false
+  variants = negative = inductives = false
   OptionParser.new do |options|
     options.on("--steps=N", Integer) { |n| steps = n }
     options.on("--only=NAME", String) { |name| roots << name }
     options.on("--variants") { variants = true }
+    options.on("--inductives") { inductives = true }
     options.on("--negative") { negative = true }
   end.parse!
   abort "expected positive --steps" unless steps.positive?
-  abort "choose one mode" if [negative, variants, !roots.empty?].count(true) > 1
+  abort "choose one mode" if [negative, variants, inductives, !roots.empty?].count(true) > 1
   warn "Ruby step limit per declaration: #{steps}"
   targets = ARGV
   target = targets.first || "Init.Prelude"
@@ -267,6 +268,16 @@ if $PROGRAM_NAME == __FILE__
     name = entry.fetch("name")
     next if extra_origins.key?(name) # 二つの表にある名前の優先順位は登録後に照合する。
     abort "module mismatch: #{name}" unless origins.fetch(name) == entry.fetch("origin")
+  end
+  if inductives
+    # 型から再帰子への依存はないため、生成物も明示的に検査対象に加える。
+    families = entries.group_by { |entry| entry.fetch("kind") }
+    %w[inductive constructor recursor].each do |kind|
+      members = families.fetch(kind, [])
+      puts "#{kind} #{members.size}"
+      roots.concat(members.map { |entry| entry.fetch("name") })
+    end
+    abort "no inductive declarations" if roots.empty?
   end
   if roots.any?
     unknown = roots - entries.map { |entry| entry.fetch("name") }
@@ -316,7 +327,8 @@ if $PROGRAM_NAME == __FILE__
     "Init.Data.Nat.Basic" => [4931, 439, 4, 12],
     "Init.Data.List.Basic" => [5706, 477, 4, 12],
     "Init.Data.List.Lemmas" => [12959, 658, 4, 12],
-    "Init.Data.Array.Lemmas" => [20928, 690, 4, 12]
+    "Init.Data.Array.Lemmas" => [20928, 690, 4, 12],
+    "Init.Data.String.Basic" => [33734, 762, 4, 12]
   }
   abort "replay failed" if counts.key?("failed") || counts.key?("blocked")
   entries.each do |entry|

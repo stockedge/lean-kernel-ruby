@@ -198,6 +198,22 @@ ruby tools/module_replay.rb Init.Data.Array.Lemmas --steps=2000000
 progress.jsonl は中間経過で、終了時に全件の結果を replay.json に保存する。
 宣言ごとの nodes と ref の読み方は図解の第32節を参照。
 
+### 文字列とその依存先
+
+`ruby tools/module_replay.rb Init.Data.String.Basic --steps=2000000` は
+177モジュールの34,512宣言を検査する。コミット 55719af では検査33,734件、
+生成した型の照合762件、商型の組み込み宣言4件、公理12件で、失敗と保留は0件。
+再帰子331個の計算規則434件も一致した。第69節の付加情報の比較は
+この実行の後に加えた。現在は件数がこの内訳と異なる場合にも失敗する。
+
+### 帰納型とその生成物を選ぶ
+
+`ruby tools/module_replay.rb Init.Core --inductives` は帰納型、構築子、
+再帰子を選び、それらが参照する宣言も検査する。たとえば Nat の型には
+Nat.rec が現れない。Nat だけを選ぶと、生成した Nat.rec の計算規則を
+公式版と照合する機会を逃すため、三種類をまとめて選ぶ。
+結果は `tmp/Init.Core/selected.json` に保存する。
+
 ### 計算規則の照合
 
 `ruby tools/module_replay.rb Init.Prelude --negative` は129個の再帰子から
