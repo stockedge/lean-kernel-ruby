@@ -8,6 +8,17 @@ private def outcome : Except Kernel.Exception Environment → String
 
 #eval show CoreM Unit from do
   let env ← getEnv
+  for count in [32, 512] do
+    let n := mkConst ``Nat
+    let mut type := n
+    let mut value := mkBVar (count - 1)
+    for _ in [:count] do
+      type := mkForall `x .default n type
+      value := mkLambda `x .default n value
+    let decl := Declaration.defnDecl {
+      name := `deepBinder, levelParams := [], type, value,
+      hints := .opaque, safety := .safe }
+    IO.println s!"BINDER {count} 1 {outcome (env.addDeclCore 0 1 decl none)}"
   for count in [15, 16, 31, 32, 8000] do
     let decl := Declaration.defnDecl {
       name := `deep, levelParams := [], type := mkConst ``Nat, value := mkDeepNat count,

@@ -29,18 +29,27 @@ module LimitProbe
     abort "missing mkDeepNat" unless generator
     parts = ["import Lean.CoreM", "open Lean", generator, File.read("tools/Limits.lean", encoding: "UTF-8")]
     File.write("tmp/RunLimits.lean", parts.join("\n"), encoding: "UTF-8")
-    rows = run("tmp/RunLimits.lean").lines.grep(/^(DEPTH|BEATS) /)
-    abort "missing limit results" unless rows.size == 22
+    rows = run("tmp/RunLimits.lean").lines.grep(/^(DEPTH|BEATS|BINDER) /)
+    abort "missing limit results" unless rows.size == 24
     checker = MiniLean::Prelude.new
     rows.each do |line|
       kind, count, limit, expected = line.split
-      term = const("Nat.zero")
-      Integer(count).times { term = app(const("Nat.succ"), term) }
-      depth = kind == "DEPTH" ? Integer(limit) : 100_000
+      type = const("Nat")
+      if kind == "BINDER"
+        term = var(Integer(count) - 1)
+        Integer(count).times do
+          type = pi(const("Nat"), type)
+          term = lam(const("Nat"), term)
+        end
+      else
+        term = const("Nat.zero")
+        Integer(count).times { term = app(const("Nat.succ"), term) }
+      end
+      depth = kind == "BEATS" ? 100_000 : Integer(limit)
       beats = kind == "BEATS" ? Integer(limit) : 0
       actual = outcome do
         checker.with_limits(max_rec_depth: depth, max_heartbeats: beats) do
-          checker.declare("deep#{kind}_#{count}_#{limit}", const("Nat"), term, hint: :opaque)
+          checker.declare("deep#{kind}_#{count}_#{limit}", type, term, hint: :opaque)
         end
       end
       abort "#{line.strip} Ruby: #{actual}" unless actual == expected

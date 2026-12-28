@@ -65,7 +65,7 @@ module MiniLean
       in [["sort", u], ["sort", v]]
         return Levels.equal?(u, v)
       in [[tag, d, x], [^tag, e, y]] if %w[lam pi].include?(tag)
-        return equal_terms?(d, e, ctx) && equal_terms?(x, y, [d, *ctx])
+        return compare_binders(left, right, ctx)
       in [["mdata", _, x], ["mdata", _, y]]
         return equal_terms?(x, y, ctx)
       else
@@ -93,13 +93,23 @@ module MiniLean
       in [["app", f, x], ["app", g, y]]
         equal_terms?(f, g, ctx) && equal_terms?(x, y, ctx)
       in [[tag, d, x], [^tag, e, y]] if %w[lam pi].include?(tag)
-        equal_terms?(d, e, ctx) && equal_terms?(x, y, [d, *ctx])
+        compare_binders(a, b, ctx)
       in [["lam", d, x], _]
         eta_equal?(d, x, b, ctx)
       in [_, ["lam", d, y]]
         eta_equal?(d, y, a, ctx)
       else false
       end
+    end
+
+    def compare_binders(left, right, ctx)
+      tag = left.first
+      while [left, right] in [[^tag, d, x], [^tag, e, y]]
+        return false unless equal_terms?(d, e, ctx)
+        ctx = [d, *ctx]
+        left, right = x, y
+      end
+      equal_terms?(left, right, ctx)
     end
 
     # f x y を左から部分適用すると、y が届く前に f の再帰定義を

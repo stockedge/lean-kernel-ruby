@@ -15,6 +15,16 @@ class ResourceTest < Minitest::Test
     count.times.reduce(base) { |x, _| app(const("Nat.succ"), x) }
   end
 
+  def test_consecutive_binders_share_one_depth_frame
+    type = 512.times.reduce(@n) { |body, _| pi(@n, body) }
+    value = 512.times.reduce(var(511)) { |body, _| lam(@n, body) }
+    @k.with_limits(max_rec_depth: 1) do
+      assert_equal sort(1), @k.infer(type)
+      assert_equal type, @k.infer(value)
+      refute @k.equal_terms?(value, 512.times.reduce(var(0)) { |body, _| lam(@n, body) })
+    end
+  end
+
   def test_exact_depth_and_recovery
     @k.with_limits(max_rec_depth: 1) do |budget|
       assert_equal @n, @k.infer(deep(15))

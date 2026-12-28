@@ -127,19 +127,36 @@ module MiniLean
       in ["var", Integer => i] if i >= 0 && i < context.size
         entry = context[i]
         shift(entry.is_a?(LocalDefinition) ? entry.type : entry, i + 1)
-      in ["pi", domain, body]
-        u = universe(domain, context)
-        v = universe(body, [domain, *context])
-        sort(Levels.imax(u, v)) # imax u v
-      in ["lam", domain, body]
-        universe(domain, context)
-        pi(domain, cheap_beta(infer(body, [domain, *context])))
+      in ["pi" | "lam", _, _]
+        infer_binders(term, context)
       in ["app", fn, arg]
         infer_application(fn, arg, context)
       in ["let", _, _, _]
         infer_let(term, context)
       else
         raise Error, "invalid term: #{term.inspect}"
+      end
+    end
+
+    # 各引数の型は、その引数自身がまだ見えない文脈で検査する。
+    def infer_binders(term, context)
+      tag = term.first
+      pending = []
+      while term in [^tag, _, _]
+        _, domain, term = term
+        level = universe(domain, context)
+        pending << (tag == "pi" ? level : domain)
+        context = [domain, *context]
+      end
+
+      if tag == "pi"
+        result = universe(term, context)
+        pending.reverse_each { |u| result = Levels.imax(u, result) }
+        sort(result)
+      else
+        result = cheap_beta(infer(term, context))
+        pending.reverse_each { |domain| result = pi(domain, result) }
+        result
       end
     end
 
