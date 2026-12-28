@@ -8,17 +8,27 @@ require_relative "signature"
 
 # 公式モジュールの宣言を空の環境から再構築する。依存先を飛ばして公理化しない。
 class ModuleReplay
-  # 別モジュールが同じ補助定理を生成する場合がある。内容が違えば統合しない。
+  # 同じ命題に複数の証明が付く場合は、登録前にすべての証明を検査する。
   def self.merge_modules(rows)
     names = {}
     rows.each do |source, entry|
       name = entry.fetch("name")
-      sources, first = names[name] ||= [[], entry]
+      sources, first, alternatives = names[name] ||= [[], entry, []]
       raise "duplicate in #{source}: #{name}" if sources.include?(source)
-      raise "conflicting declaration: #{name}" unless first == entry
+      unless first == entry
+        metadata = %w[type body nodes deps]
+        compatible = first["kind"] == "theorem" && first.except(*metadata) == entry.except(*metadata)
+        raise "conflicting declaration: #{name}" unless compatible
+        alternatives << entry unless alternatives.include?(entry)
+      end
       sources << source
     end
-    names.values.map(&:last)
+    names.values.map do |_, first, alternatives|
+      next first if alternatives.empty?
+
+      deps = [first, *alternatives].flat_map { |entry| entry.fetch("deps") }.uniq
+      first.merge("deps" => deps, "alternatives" => alternatives)
+    end
   end
 
   def initialize(entries)
@@ -29,18 +39,17 @@ class ModuleReplay
     @active = {}
   end
 
-  def run
-    @entries.keys.sort.each_with_index do |name, index|
-      visit(name)
-      yield @results.size, @entries.size if block_given? && (index % 500).zero?
-    end
+  def run(roots: @entries.keys)
+    roots.each { |name| @entries.fetch(name) }
+    @progress = block_given? ? proc { |*args| yield(*args) } : nil
+    roots.sort.each { |name| visit(name) }
     @results
   end
 
   private
 
   def signature(entry)
-    Signature.new(entry["name"], entry["type"], entry["levels"], entry["body"])
+    Signature.new(entry["name"], entry["type"], entry["levels"], entry["body"], nodes: entry["nodes"])
   end
 
   def visit(name)
@@ -57,7 +66,9 @@ class ModuleReplay
     ensure
       @active.delete(name)
     end
-    @results.fetch(name).first
+    result = @results.fetch(name)
+    @progress&.call(@results.size, @entries.size, name, result)
+    result.first
   end
 
   def replay(entry)
@@ -148,6 +159,12 @@ class ModuleReplay
     if kind == "theorem"
       @checker.with_levels(sig.params) do
         raise "not a proposition" unless MiniLean::Levels.equal?(@checker.universe(sig.type), 0)
+        entry.fetch("alternatives", []).each do |row|
+          other = signature(row)
+          raise "conflicting theorem type" unless sig.type == other.type
+          raise "missing alternative proof" unless other.proof
+          @checker.check(other.proof, sig.type)
+        end
       end
     end
     @checker.polymorphic(sig.name, sig.params, sig.type, sig.proof,
@@ -158,12 +175,14 @@ end
 
 if $PROGRAM_NAME == __FILE__
   Dir.chdir(File.expand_path("..", __dir__))
-  targets = ARGV.reject { |arg| arg == "--negative" }
+  variants = ARGV.include?("--variants")
+  abort "choose either --negative or --variants" if variants && ARGV.include?("--negative")
+  targets = ARGV - %w[--negative --variants]
   target = targets.first || "Init.Prelude"
   abort "expected one Init module" unless targets.size <= 1 && target.match?(/\AInit(?:\.[A-Za-z0-9_]+)*\z/)
   directory = "tmp/#{target}"
   FileUtils.mkdir_p(directory)
-  parts = %w[Export Module].map { |file| File.read("tools/#{file}.lean", encoding: "UTF-8") }
+  parts = %w[Export TermTable Module].map { |file| File.read("tools/#{file}.lean", encoding: "UTF-8") }
   script = "#{directory}/Module.lean"
   File.write(script, (["import Lean.CoreM", "import #{target}"] + parts).join("\n"), encoding: "UTF-8")
   path = "#{directory}/modules.jsonl"
@@ -174,8 +193,24 @@ if $PROGRAM_NAME == __FILE__
   end
   abort "incomplete export" unless out.lines.map(&:strip).include?("EXPORTED #{rows.size}") && rows.any?
   entries = ModuleReplay.merge_modules(rows)
-  results = ModuleReplay.new(entries).run do |done, total|
-    warn "#{target} #{done}/#{total}"
+  if variants
+    roots = entries.select { |e| e.key?("alternatives") }.map { |e| e.fetch("name") }
+    abort "no alternative proofs" if roots.empty?
+    results = ModuleReplay.new(entries).run(roots: roots)
+    File.write("#{directory}/variants.json", JSON.pretty_generate(results.sort.to_h))
+    puts "PARTIAL #{roots.size} theorems and dependencies"
+    p results.values.map(&:first).tally
+    abort "variant rejected" unless roots.all? { |n| results.fetch(n).first == "checked" }
+    exit 0
+  end
+
+  results = File.open("#{directory}/progress.jsonl", "w") do |log|
+    log.sync = true
+    ModuleReplay.new(entries).run do |done, total, name, result|
+      log.puts JSON.generate([name, *result])
+      warn "#{target} #{done}/#{total}" if (done % 100).zero?
+      warn "failed #{name} #{result.last[0, 80]}" if result.first == "failed"
+    end
   end
   File.write("#{directory}/replay.json", JSON.pretty_generate(results.sort.to_h))
   counts = results.values.map(&:first).tally
@@ -191,7 +226,8 @@ if $PROGRAM_NAME == __FILE__
     "Init.Core" => [4040, 437, 4, 12],
     "Init.Data.Nat.Basic" => [4931, 439, 4, 12],
     "Init.Data.List.Basic" => [5706, 477, 4, 12],
-    "Init.Data.List.Lemmas" => [12959, 658, 4, 12]
+    "Init.Data.List.Lemmas" => [12959, 658, 4, 12],
+    "Init.Data.Array.Lemmas" => [20928, 690, 4, 12]
   }
   abort "replay failed" if counts.key?("failed") || counts.key?("blocked")
   if totals.key?(target)

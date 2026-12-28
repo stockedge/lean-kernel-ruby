@@ -4,10 +4,12 @@
 class Signature
   attr_reader :name, :type, :params, :proof
 
-  def initialize(name, type, names, proof = nil)
+  def initialize(name, type, names, proof = nil, nodes: nil)
     @name = name
     @params = names.each_index.map { |i| :"level#{i}" }
     @mapping = names.zip(params).to_h
+    @nodes = []
+    nodes&.each { |row| @nodes << decode(row) }
     @type = decode(type)
     @proof = decode(proof) if proof
   end
@@ -28,6 +30,10 @@ class Signature
 
   def decode(tree)
     case tree
+    in ["ref", Integer => index] if index >= 0 && index < @nodes.length
+      @nodes[index]
+    in ["ref", *]
+      raise "invalid term reference in #{name}"
     in ["param", key] then @mapping.fetch(key)
     in ["succ", a] then [:succ, decode(a)]
     in ["max" | "imax" => op, a, b] then [op.to_sym, decode(a), decode(b)]

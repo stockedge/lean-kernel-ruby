@@ -50,14 +50,21 @@ module MiniLean
 
     def equal?(a, b) = a == b || (leq?(a, b) && leq?(b, a))
 
-    def replace(tree, mapping)
+    def replace(tree, mapping, memo = {}.compare_by_identity)
+      return tree unless tree.is_a?(Array)
+      return memo[tree] if memo.key?(tree)
+
+      memo[tree] = replace_node(tree, mapping, memo)
+    end
+
+    def replace_node(tree, mapping, memo)
       # 宇宙変数は Sort の引数か定数の宇宙引数にだけ現れる。
       # [:succ, :succ] の先頭は演算子、後ろは利用者が付けた変数名。
       case tree
       in ["sort", level] then ["sort", replace_level(level, mapping)]
       in ["const", name, levels]
         ["const", name, levels.map { |u| replace_level(u, mapping) }]
-      in Array then tree.map { |child| replace(child, mapping) }
+      in Array then tree.map { |child| replace(child, mapping, memo) }
       else tree
       end
     end

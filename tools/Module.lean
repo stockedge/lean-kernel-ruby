@@ -29,11 +29,13 @@ private def exportEntry (c : ConstantInfo) : Json := Id.run do
       | .opaque => toJson "opaque"
       | .abbrev => toJson "abbrev"
   let body := c.value? true
+  let (typeRef, table) := (internTerm c.type).run {}
+  let (bodyRef, table) := (body.mapM internTerm).run table
   let deps := c.type.getUsedConstants ++ (body.map Expr.getUsedConstants).getD #[]
   return Json.mkObj [
     ("name", toJson c.name.toString), ("kind", toJson kind), ("hint", hint),
-    ("levels", toJson (c.levelParams.map Name.toString)), ("type", encodeTerm c.type),
-    ("body", toJson (body.map encodeTerm)), ("params", toJson params),
+    ("levels", toJson (c.levelParams.map Name.toString)), ("type", typeRef), ("nodes", .arr table.nodes),
+    ("body", toJson bodyRef), ("params", toJson params),
     ("group", toJson (group.map Name.toString)), ("ctors", toJson (ctors.map Name.toString)),
     ("deps", toJson (deps.map Name.toString)), ("unsafe", toJson c.isUnsafe),
     ("partial", toJson c.isPartial)]

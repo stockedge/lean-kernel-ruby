@@ -27,9 +27,13 @@ module MiniLean
     # 自由変数を先に見つけても、未解決変数の有無を最後まで調べる。
     def validate_closed(name, term)
       stack = [[term, 0]]
+      shallowest = {}.compare_by_identity
       free = loose = false
       until stack.empty?
         node, depth = stack.pop
+        # より浅い位置で検査済みなら、ここで新たに束縛から外れる変数はない。
+        next if shallowest.key?(node) && shallowest[node] <= depth
+        shallowest[node] = depth
         case node
         in ["mvar", _]
           reject(:declHasMVars, "metavariable in #{name}", name: name, term: term)

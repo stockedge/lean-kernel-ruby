@@ -170,3 +170,16 @@ QUOT の15件では Lean の空の環境を作り、Kernel.Environment.addDeclCo
 宣言を渡す。既存の Eq や Quot を暗黙に利用しないため、コンストラクタ数や型を変えた
 条件でも比較できる。出力の false は公式と Ruby がともに登録を拒否したことを示す。
 結果が食い違う場合は、比較スクリプトが非ゼロで終了する。
+
+## 配列の補助定理を検査する
+
+~~~sh
+ruby tools/module_replay.rb Init.Data.Array.Lemmas --variants
+ruby tools/module_replay.rb Init.Data.Array.Lemmas
+~~~
+
+最初のコマンドは別の証明が見つかった6定理とその依存先を検査する。
+出力先は tmp/Init.Data.Array.Lemmas/variants.json で、431宣言の内訳は検査374件、
+生成した型の照合55件、公理2件。二つ目のコマンドでは全21,634宣言を対象にする。
+progress.jsonl は中間経過で、終了時に全件の結果を replay.json に保存する。
+宣言ごとの nodes と ref の読み方は図解の第32節を参照。
