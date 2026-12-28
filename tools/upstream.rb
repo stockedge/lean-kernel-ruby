@@ -98,7 +98,7 @@ abort "unexpected declarations" unless rows.map(&:first) == names + %w[ex ex] + 
 
 checker = MiniLean::Prelude.new
 comparisons = out.lines.grep(/^COMPARE /)
-abort "missing Nat comparisons" unless comparisons.size == 6
+abort "missing Nat comparisons" unless comparisons.size == 8
 comparisons.each do |line|
   label, left, right, expected = JSON.parse(line.delete_prefix("COMPARE "))
   checker.check(left, checker.infer(right))

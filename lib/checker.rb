@@ -51,10 +51,12 @@ module MiniLean
     end
 
     def check(term, expected, context = [])
-      actual = infer(term, context)
-      return true if equal_terms?(actual, expected, context)
+      with_comparisons do
+        actual = infer(term, context)
+        return true if equal_terms?(actual, expected, context)
 
-      raise Error, "expected #{expected.inspect}, inferred #{actual.inspect}"
+        raise Error, "expected #{expected.inspect}, inferred #{actual.inspect}"
+      end
     end
 
     def universe(type, context = [])

@@ -40,13 +40,10 @@ module MiniLean
 
     def congruent_calls?(left, right, xs, ys, ctx)
       return false if xs.empty? || xs.size != ys.size
-      key = [left, right, ctx]
-      return false if @failed_calls.key?(key)
-      return true if xs.zip(ys).all? { |x, y| equal_terms?(x, y, ctx) }
-
-      # 引数が異なっても、定数関数なら本体を展開すると一致し得る。
-      @failed_calls[key] = true
-      false
+      # ここで失敗しても、引数を捨てる関数なら展開後に一致し得る。
+      @comparisons.arguments_match?(left, right, ctx) do
+        xs.zip(ys).all? { |x, y| equal_terms?(x, y, ctx) }
+      end
     end
 
     def same_head?(f, g)

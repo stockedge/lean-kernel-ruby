@@ -2,6 +2,7 @@
 
 require_relative "nat_reduction"
 require_relative "delta"
+require_relative "comparison_cache"
 
 module MiniLean
   module Reduction
@@ -31,17 +32,24 @@ module MiniLean
 
     # 検査済みの項を比較する。型の整合性も必要な入口は check。
     def equal_terms?(left, right, ctx = [])
-      outermost = @failed_calls.nil?
-      @failed_calls ||= {}
-      compare_terms(left, right, ctx)
-    ensure
-      @failed_calls = nil if outermost
+      return true if left == right
+      with_comparisons do |cache|
+        cache.equivalent?(left, right, ctx) { compare_terms(left, right, ctx) }
+      end
     end
 
     private
 
+    # 外側の検査だけがキャッシュを作る。例外で抜けても次の検査には残さない。
+    def with_comparisons
+      outermost = @comparisons.nil?
+      @comparisons ||= ComparisonCache.new
+      yield @comparisons
+    ensure
+      @comparisons = nil if outermost
+    end
+
     def compare_terms(left, right, ctx)
-      return true if left == right
       left, right = lazy_delta(left, right, ctx)
       return true if left == right
       a = whnf(left, ctx)

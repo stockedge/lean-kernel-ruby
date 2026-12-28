@@ -17,3 +17,18 @@ private def compareNat (label : String) (a b : Expr) : CoreM Unit := do
   compareNat "large" (add n (mkRawNatLit 100000)) (succ (add n (mkRawNatLit 99999)))
   compareNat "distinct" (add n (mkRawNatLit 101)) (add n (mkRawNatLit 102))
   compareNat "neutral" (add n (mkRawNatLit 1)) (add (mkRawNatLit 1) n)
+
+-- 同じ変数番号でも、証明の文脈と自然数の文脈で結論が変わる。
+#eval show CoreM Unit from do
+  let n := mkConst ``Nat
+  let z := mkRawNatLit 0
+  let p := mkApp3 (mkConst ``Eq [Level.one]) n z z
+  let selector := fun t i ↦
+    mkLambda `x .default t (mkLambda `y .default t (mkBVar i))
+  let pFn ← mkArrow p (← mkArrow p p)
+  let nFn ← mkArrow n (← mkArrow n n)
+  let combine ← mkArrow pFn (← mkArrow nFn n)
+  let pair := fun i j ↦ mkLambda `f .default combine
+    (mkApp2 (mkBVar 0) (selector p i) (selector n j))
+  compareNat "proof-selectors" (pair 0 0) (pair 1 0)
+  compareNat "distinct-contexts" (pair 0 0) (pair 1 1)

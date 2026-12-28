@@ -1,0 +1,58 @@
+# frozen_string_literal: true
+
+require "minitest/autorun"
+require_relative "../lib/prelude"
+
+class ComparisonCacheTest < Minitest::Test
+  include MiniLean::Terms
+
+  def test_reverse_lookup_and_distinct_pairs
+    cache = MiniLean::ComparisonCache.new
+    assert cache.equivalent?(nat(0), const("Nat.zero"), []) { true }
+    assert cache.equivalent?(const("Nat.zero"), nat(0), []) { flunk }
+    refute cache.equivalent?(const("Nat.zero"), nat(1), []) { false }
+  end
+
+  def test_hash_collision
+    colliding = Struct.new(:name) { def hash = 1 }
+    a, b, c = %w[a b c].map { |s| ["fvar", colliding.new(s)] }
+    assert_equal [a, b, []].hash, [a, c, []].hash
+    refute_equal b, c
+    cache = MiniLean::ComparisonCache.new
+    assert cache.equivalent?(a, b, []) { true }
+    refute cache.equivalent?(a, c, []) { false }
+  end
+
+  def test_failure_does_not_override_conversion
+    cache = MiniLean::ComparisonCache.new
+    a = app(const("discard"), nat(0))
+    b = app(const("discard"), nat(1))
+    refute cache.arguments_match?(a, b, []) { false }
+    refute cache.arguments_match?(b, a, []) { flunk }
+    assert cache.equivalent?(a, b, []) { true }
+    assert cache.equivalent?(b, a, []) { flunk }
+  end
+
+  def test_bound_variables_do_not_cross_contexts
+    k = MiniLean::Prelude.new
+    p = k.declare("P", sort(0))
+    n = const("Nat")
+    selector = ->(t, i) { lam(t, lam(t, var(i))) }
+    fn = ->(t) { pi(t, pi(t, t)) }
+    combine = k.declare("combine", pi(fn[p], pi(fn[n], n)))
+    left = app(combine, selector[p, 0], selector[n, 0])
+    right = app(combine, selector[p, 1], selector[n, 1])
+    assert k.check(left, n)
+    assert k.check(right, n)
+    assert k.equal_terms?(selector[p, 0], selector[p, 1])
+    refute k.equal_terms?(left, right)
+  end
+
+  def test_exception_is_not_cached
+    cache = MiniLean::ComparisonCache.new
+    assert_raises(MiniLean::Error) do
+      cache.equivalent?(nat(1), nat(2), []) { raise MiniLean::Error }
+    end
+    refute cache.equivalent?(nat(2), nat(1), []) { false }
+  end
+end
