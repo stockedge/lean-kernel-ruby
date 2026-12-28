@@ -2,7 +2,43 @@
 
 module MiniLean
   module Quotient
+    # 公式の quotDecl は四つの定数を一度だけ登録する。
+    # 教材用 Prelude では、別の公理 Quot.sound も同時に用意する。
     def install_quotient(include_sound: true)
+      return if @quotient_initialized
+
+      check_equality_family
+      previous = @schemes
+      @schemes = previous.dup
+      begin
+        declare_quotient(include_sound)
+        @quotient_initialized = true
+      ensure
+        @schemes = previous unless @quotient_initialized
+      end
+    end
+
+    private
+
+    def check_equality_family
+      # 再帰子の分岐表は帰納型の登録時にだけ作られる。
+      branches = @recursors.dig("Eq.rec", 3)
+      raise Error, "expected inductive Eq with one constructor" unless branches&.one?
+
+      levels, type = @schemes.fetch("Eq")
+      raise Error, "expected one universe for Eq" unless levels.one?
+      u = levels.first
+      expected = pi(sort(u), pi(var(0), pi(var(1), sort(0))))
+      raise Error, "invalid Eq type" unless type == expected
+
+      # 名前は問わず、結論の左右に同じ束縛変数を要求する。
+      _, constructor = @schemes.fetch(branches.keys.first)
+      target = app(const("Eq", u), var(1), var(0), var(0))
+      refl = pi(sort(u), pi(var(0), target))
+      raise Error, "invalid Eq constructor" unless constructor == refl
+    end
+
+    def declare_quotient(include_sound)
       a, r, b, f, x, y, p, q = Array.new(8) { local }
       relation = pi(a, pi(a, sort(0)))
       base = [[a, sort(:u)], [r, relation]]
@@ -28,13 +64,12 @@ module MiniLean
       polymorphic("Quot.sound", [:u], sound)
     end
 
-    private
-
     def reduce_quotient(name, args, ctx)
+      return unless @quotient_initialized
       arity = name == "Quot.lift" ? 6 : 5
       return unless args.size == arity
       constructor, fields = spine(whnf(args.last, ctx))
-      return unless constructor[1] == "Quot.mk" && fields.size == 3
+      return unless constructor.first == "const" && constructor[1] == "Quot.mk" && fields.size == 3
       app(args[3], fields.last)
     end
   end

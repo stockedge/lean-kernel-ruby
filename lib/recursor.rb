@@ -5,11 +5,27 @@ module MiniLean
     # 全型の motive、全コンストラクタの分岐、最後に対象の添字と値を並べる。
     private
 
+    # motive の値域を表す宇宙変数は、宣言側のどの名前とも重ねない。
+    def fresh_output_level(levels)
+      candidate = :u
+      index = 1
+      while levels.include?(candidate)
+        candidate = :"u_#{index}"
+        index += 1
+      end
+      candidate
+    end
+
     def install_recursors(group, params, levels)
-      restricted = group.any? { |f| small_elimination?(f, params) }
-      output = restricted ? 0 : :result
-      raise Error, "reserved universe" if levels.include?(:result)
-      rec_levels = restricted ? levels : [:result, *levels]
+      # 相互帰納型が Prop になり得るときは、各型が空または単一分岐でも
+      # データへの除去を許さない。全メンバーの結果宇宙は検査済みで等しい。
+      restricted = if group.one?
+                     small_elimination?(group.first, params)
+                   else
+                     !Levels.leq?(1, group.first.level)
+                   end
+      output = restricted ? 0 : fresh_output_level(levels)
+      rec_levels = restricted ? levels : [output, *levels]
       arguments = params.map(&:first)
       motives = group.to_h { |family| [family.name, family.motive] }
       prefix = params.dup

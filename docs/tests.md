@@ -142,7 +142,7 @@ replay.json は重複をまとめた後の宣言名ごとの結果である。
 | Init.Data.List.Lemmas | 12,959 | 658 | 4 | 12 | 13,633 |
 
 Init.Core で propext が加わる。上記の四つと Init.Prelude は件数と公理名の両方を照合する。
-Init.Data.List.Lemmas では85モジュールの13,644件から同一内容の重複11件をまとめ、
+Init.Data.List.Lemmas の依存関係をたどると自身を含む88モジュールになり、うち宣言を持つ85モジュールの13,644件から同一内容の重複11件をまとめ、
 13,633宣言を検査した。内訳は定義7,290、帰納型283、定理5,284、不透明宣言102、コンストラクタ373、再帰子285、商型4、公理12。failed はその宣言の失敗、
 blocked は依存先を登録できなかった状態を表す。両者を分けて原因を調べる。
 
@@ -156,3 +156,17 @@ Ruby 側は Checker の nat_max_bytes 引数で同じ上限を指定する。
 ~~~sh
 ruby -r./tools/nat_size_probe -e "NatSizeProbe.compare"
 ~~~
+
+## 帰納型と商型の登録条件を比較する
+
+~~~sh
+ruby tools/parameter_probe.rb
+ruby -r./tools/quotient_probe -e "QuotientProbe.compare"
+~~~
+
+どちらも ruby tools/upstream.rb に含まれる。PARAM の15件は共通パラメータ、宇宙変数の命名、
+相互帰納型の除去先、同じブロックのコンストラクタの可視性を調べる。
+QUOT の15件では Lean の空の環境を作り、Kernel.Environment.addDeclCore に直接
+宣言を渡す。既存の Eq や Quot を暗黙に利用しないため、コンストラクタ数や型を変えた
+条件でも比較できる。出力の false は公式と Ruby がともに登録を拒否したことを示す。
+結果が食い違う場合は、比較スクリプトが非ゼロで終了する。

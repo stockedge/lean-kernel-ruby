@@ -179,3 +179,6 @@ DiagnosticProbe.compare
 
 require_relative "nat_size_probe"
 NatSizeProbe.compare
+
+require_relative "quotient_probe"
+QuotientProbe.compare

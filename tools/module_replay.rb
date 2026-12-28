@@ -73,6 +73,8 @@ class ModuleReplay
     deps = members.flat_map { |m| m.fetch("deps") }.uniq
     deps -= members.map { |m| m["name"] } if kind == "inductive" || (safety && kind == "definition")
     deps |= entry["group"] if %w[constructor recursor].include?(kind)
+    # Quot 自身の型には Eq が現れないが、四宣言の一括登録には必要。
+    deps |= ["Eq"] if kind == "quotient"
     deps.each do |dep|
       status = visit(dep)
       return ["blocked", dep, status] unless %w[checked assumed generated primitive].include?(status)
@@ -87,10 +89,7 @@ class ModuleReplay
         signature(entry).compare(@checker)
         ["generated"]
       when "quotient"
-        unless @quotient
-          @checker.install_quotient(include_sound: false)
-          @quotient = true
-        end
+        @checker.install_quotient(include_sound: false)
         signature(entry).compare(@checker)
         ["primitive"]
       else

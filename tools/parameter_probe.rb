@@ -37,6 +37,35 @@ module ParameterProbe
     false
   end
 
+  def fresh_level(params)
+    k = MiniLean::Checker.new
+    family = sort([:succ, params.first])
+    k.inductive({ "FreshLevel" => [family, {}] }, levels: params)
+    k.level_params("FreshLevel.rec").first
+  rescue MiniLean::Error => e
+    raise unless e.message == "invalid parameters"
+    "rejected"
+  end
+
+  def elimination_arity(level)
+    k = MiniLean::Checker.new
+    levels = MiniLean::Levels.params(level)
+    left = [sort(level), { "FirstP.intro" => const("FirstP", *levels) }]
+    k.inductive({ "FirstP" => left, "SecondP" => [sort(level), {}] }, levels: levels)
+    k.level_params("FirstP.rec").length
+  end
+
+  def sibling_visible?
+    family = const("Stage")
+    domain = app(lam(family, const("Nat")), const("Stage.first"))
+    cases = { "Stage.first" => family, "Stage.next" => pi(domain, family) }
+    MiniLean::Prelude.new.inductive({ "Stage" => [sort(1), cases] })
+    true
+  rescue MiniLean::Error => e
+    raise unless e.kind == :unknownConstant && e.details[:name] == "Stage.first"
+    false
+  end
+
   def compare
     require "open3"
     out, status = Open3.capture2e("lean", File.join(__dir__, "Parameters.lean"))
@@ -46,6 +75,13 @@ module ParameterProbe
       "PARAM #{domain} #{argument} #{accepts?(domain, argument)}"
     end
     [false, true].each { |d| expected << "PARAM mutual #{d} #{mutual?(d)}" }
+    [%i[u], %i[u u_1], %i[result], %i[succ max imax], %i[u u]].each do |params|
+      expected << "PARAM fresh #{params.join(',')} #{fresh_level(params)}"
+    end
+    { prop: 0, type: 1, variable: :w }.each do |label, level|
+      expected << "PARAM elimination #{label} #{elimination_arity(level)}"
+    end
+    expected << "PARAM sibling #{sibling_visible?}"
     abort "Lean: #{results.inspect}\nRuby: #{expected.inspect}" unless results.sort == expected.sort
     puts results
   end

@@ -51,8 +51,22 @@ module MiniLean
     def equal?(a, b) = a == b || (leq?(a, b) && leq?(b, a))
 
     def replace(tree, mapping)
-      return mapping.fetch(tree, tree) unless tree.is_a?(Array)
-      tree.map { |x| replace(x, mapping) }
+      # 宇宙変数は Sort の引数か定数の宇宙引数にだけ現れる。
+      # [:succ, :succ] の先頭は演算子、後ろは利用者が付けた変数名。
+      case tree
+      in ["sort", level] then ["sort", replace_level(level, mapping)]
+      in ["const", name, levels]
+        ["const", name, levels.map { |u| replace_level(u, mapping) }]
+      in Array then tree.map { |child| replace(child, mapping) }
+      else tree
+      end
+    end
+
+    def replace_level(level, mapping)
+      return mapping.fetch(level, level) unless level.is_a?(Array)
+
+      op, *args = level
+      [op, *args.map { |u| replace_level(u, mapping) }]
     end
   end
 end

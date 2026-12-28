@@ -51,7 +51,7 @@ module MiniLean
       closed_declaration!
       levels.each { |u| validate_level(u) }
       key = const(name, *levels)
-      reject(:alreadyDeclared, "duplicate: #{name}", name: name) if @types.key?(key) || @schemes.key?(name)
+      check_name(name)
       validate_closed(name, type)
       universe(type)
       unless value.nil?

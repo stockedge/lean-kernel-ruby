@@ -52,9 +52,9 @@ module MiniLean
 
     def polymorphic(name, params, type, body = nil, opaque: false, hint: 0)
       closed_declaration!
-      valid = params.all?(Symbol) && (params & %i[max imax succ]).empty? && params.uniq == params
+      valid = params.all?(Symbol) && params.uniq == params
       raise Error, "invalid parameters" unless valid
-      reject(:alreadyDeclared, "duplicate #{name}", name: name) if @schemes.key?(name) || @types.keys.any? { |k| k[1] == name }
+      check_name(name)
       with_levels(params) do
         validate_closed(name, type)
         universe(type)
@@ -71,9 +71,7 @@ module MiniLean
     def theorem(name, type, proof)
       closed_declaration!
       key = const(name)
-      if @types.key?(key) || @schemes.key?(name)
-        reject(:alreadyDeclared, "duplicate: #{name}", name: name)
-      end
+      check_name(name)
       validate_closed(name, type)
       unless Levels.equal?(universe(type), 0)
         reject(:thmTypeIsNotProp, "expected proposition", name: name, term: type)
@@ -86,6 +84,14 @@ module MiniLean
       key
     end
 
+    # 比較用に宣言時の宇宙変数名を返す。呼び出し元から環境を変更させない。
+    def level_params(name)
+      return @schemes.fetch(name).first.dup if @schemes.key?(name)
+      return [] if @types.each_key.any? { |key| key[1] == name }
+
+      reject(:unknownConstant, "unknown: #{name}", name: name)
+    end
+
     def with_levels(params)
       previous = @params
       @params = params
@@ -95,6 +101,12 @@ module MiniLean
     end
 
     private
+
+    def check_name(name)
+      return unless @schemes.key?(name) || @types.each_key.any? { |key| key[1] == name }
+
+      reject(:alreadyDeclared, "duplicate: #{name}", name: name)
+    end
 
     def validate_level(level)
       raise Error, "undeclared universe" unless (Levels.params(level) - @params).empty?

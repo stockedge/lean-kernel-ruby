@@ -18,7 +18,8 @@
 | 再帰子の型生成・添字付き再帰・K | [recursor](../lib/recursor.rb) | [添字](../test/boundary_test.rb)、[K](../test/context_test.rb) |
 | 入れ子の型 | [nested_inductive](../lib/nested.rb) | [子のリストから葉を数える](../test/nested_test.rb) |
 | 依存射影・構造体 η・フィールドのない単一構成子型 | [recursor](../lib/recursor.rb)、[Reduction](../lib/reduction.rb) | [Pack](../test/extended_test.rb)、[One](../test/context_test.rb) |
-| 商型の生成・持ち上げ・帰納法 | [Quotient](../lib/quotient.rb) | [Lean の入力例](../tools/Cases.lean)、[整合性の拒否](../test/extended_test.rb) |
+| 宣言の一括登録・相互帰納型の除去先・宇宙引数の命名 | [Inductive](../lib/inductive.rb)、[recursor](../lib/recursor.rb) | [公式との比較](../tools/Parameters.lean)、[中断と復元](../test/registration_test.rb) |
+| 商型の生成・持ち上げ・帰納法 | [Quotient](../lib/quotient.rb) | [登録条件](../tools/Quotient.lean)、[Lean の入力例](../tools/Cases.lean)、[整合性の拒否](../test/extended_test.rb) |
 | Nat 算術・ビット演算・比較、文字列リテラル | [Primitives](../lib/primitives.rb) | [数値境界と Unicode](../test/boundary_test.rb) |
 
 ## 公式版との違い

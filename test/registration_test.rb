@@ -1,0 +1,112 @@
+# frozen_string_literal: true
+
+require "minitest/autorun"
+require_relative "../tools/quotient_probe"
+require_relative "../tools/parameter_probe"
+
+class RegistrationTest < Minitest::Test
+  include MiniLean::Terms
+
+  def assert_unknown(checker, name)
+    error = assert_raises(MiniLean::Error) { checker.level_params(name) }
+    assert_equal :unknownConstant, error.kind
+  end
+
+  def test_quotient_needs_equality_and_one_reflexive_constructor
+    %w[missing axiom empty two extra mono type beta].each do |mode|
+      k = QuotientProbe.prepare(mode)
+      refute QuotientProbe.accepted?(k), mode
+      assert_unknown(k, "Quot")
+    end
+    assert QuotientProbe.accepted?(QuotientProbe.prepare("valid"))
+  end
+
+  def test_last_collision_does_not_leave_earlier_declarations
+    k = QuotientProbe.prepare("Quot.ind")
+    e = assert_raises(MiniLean::Error) { k.install_quotient(include_sound: false) }
+    assert_equal :alreadyDeclared, e.kind
+    assert_equal sort(0), k.infer(const("Quot.ind"))
+    %w[Quot Quot.mk Quot.lift].each { |name| assert_unknown(k, name) }
+  end
+
+  def test_sound_is_separate_and_registration_is_idempotent
+    k = QuotientProbe.prepare("Quot.sound")
+    2.times { k.install_quotient(include_sound: false) }
+    assert_equal sort(0), k.infer(const("Quot.sound"))
+    assert_equal %i[u v], k.level_params("Quot.lift")
+  end
+
+  def test_no_computation_rule_before_registration
+    k = MiniLean::Checker.new
+    x = const("x")
+    representative = app(const("Quot.mk"), x, x, x)
+    call = app(const("Quot.lift"), x, x, x, x, x, representative)
+    assert_equal call, k.whnf(call)
+  end
+
+  def test_rollback_when_computation_is_interrupted
+    k = QuotientProbe.prepare("valid")
+    cancel = lambda do
+      k.level_params("Quot.mk")
+      true
+    rescue MiniLean::Error
+      false
+    end
+    assert_raises(MiniLean::Interrupted) do
+      k.with_limits(cancelled: cancel) { k.install_quotient }
+    end
+    assert_unknown(k, "Quot")
+    assert_unknown(k, "Quot.mk")
+    assert QuotientProbe.accepted?(k)
+  end
+
+  def test_recursor_level_and_operator_have_separate_names
+    k = MiniLean::Checker.new
+    levels = %i[u u_1 result succ max imax]
+    family = sort([:succ, [:max, :succ, [:imax, :max, :imax]]])
+    k.inductive({ "T" => [family, {}] }, levels: levels)
+    assert_equal [:u_2, *levels], k.level_params("T.rec")
+    assert_equal sort([:succ, [:max, 1, [:imax, 2, 3]]]), k.infer(const("T", 0, 0, 0, 1, 2, 3))
+    k.level_params("T").clear
+    assert_equal levels, k.level_params("T")
+  end
+
+  def test_mutual_propositions_and_constructor_visibility
+    assert_equal 0, ParameterProbe.elimination_arity(0)
+    assert_equal 1, ParameterProbe.elimination_arity(1)
+    assert_equal 1, ParameterProbe.elimination_arity(:w)
+    refute ParameterProbe.sibling_visible?
+  end
+
+  def test_same_name_at_another_level_is_still_a_duplicate
+    k = MiniLean::Checker.new
+    k.declare("A", sort(1), levels: [0])
+    error = assert_raises(MiniLean::Error) { k.declare("A", sort(1), levels: [1]) }
+    assert_equal :alreadyDeclared, error.kind
+    assert_equal sort(1), k.infer(const("A", 0))
+  end
+
+  def test_inductive_registration_restores_environment_on_external_abort
+    k = MiniLean::Checker.new
+    family = { "Flag" => [sort(1), { "Flag.on" => const("Flag") }] }
+    cancel = lambda do
+      k.level_params("Flag.on")
+      raise IOError, "external abort"
+    rescue MiniLean::Error
+      false
+    end
+    assert_raises(IOError) { k.with_limits(cancelled: cancel) { k.inductive(family) } }
+    %w[Flag Flag.on Flag.rec].each { |name| assert_unknown(k, name) }
+    k.inductive(family)
+    assert_equal const("Flag"), k.infer(const("Flag.on"))
+  end
+
+  def test_mutual_prop_recursor_cannot_eliminate_into_type
+    k = MiniLean::Checker.new
+    k.inductive({ "Left" => [sort(0), { "Left.intro" => const("Left") }],
+                  "Right" => [sort(0), {}] })
+    assert_raises(MiniLean::Error) { k.infer(const("Left.rec", 1)) }
+    assert_equal pi(const("Left"), sort(0)), k.infer(const("Left.rec"))[1]
+    assert_equal pi(const("Left"), sort(0)), k.infer(const("Right.rec"))[1]
+  end
+end

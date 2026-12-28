@@ -39,3 +39,37 @@ private def mutualProbe (different : Bool) : CoreM Unit := do
 
 #eval mutualProbe false
 #eval mutualProbe true
+
+-- 利用者の宇宙変数と、再帰子が追加する宇宙変数の衝突を調べる。
+#eval show CoreM Unit from do
+  for params in [[`u], [`u, `u_1], [`result], [`succ, `max, `imax], [`u, `u]] do
+    let family := InductiveType.mk `FreshLevel (mkSort (.succ (.param params.head!))) []
+    let decl := Declaration.inductDecl params 0 [family] false
+    let env := (← getEnv).toKernelEnv
+    let label := String.intercalate "," (params.map (·.toString))
+    match env.addDeclCore 1000000 1000 decl none with
+    | .ok next =>
+      let some recInfo := next.find? `FreshLevel.rec | throwError "missing recursor"
+      IO.println s!"PARAM fresh {label} {recInfo.levelParams.head!}"
+    | .error _ => IO.println s!"PARAM fresh {label} rejected"
+
+-- 相互帰納型の除去先が Prop に限られるかを、再帰子の宇宙引数の個数で確認する。
+#eval show CoreM Unit from do
+  for (label, levels, s) in [("prop", [], Level.zero), ("type", [], Level.succ .zero),
+      ("variable", [`w], Level.param `w)] do
+    let left := InductiveType.mk `FirstP (mkSort s) [⟨`FirstP.intro, mkConst `FirstP (levels.map Level.param)⟩]
+    let right := InductiveType.mk `SecondP (mkSort s) []
+    let env := (← getEnv).toKernelEnv
+    let .ok next := env.addDeclCore 1000000 1000 (.inductDecl levels 0 [left, right] false) none
+      | throwError "invalid mutual declaration {label}"
+    let some info := next.find? `FirstP.rec | throwError "missing recursor"
+    IO.println s!"PARAM elimination {label} {info.levelParams.length}"
+
+-- 同じブロックのコンストラクタ名は、型の検査がすべて終わるまで見えない。
+#eval show CoreM Unit from do
+  let family := mkConst `Stage
+  let erased := mkApp (mkLambda `x .default family (mkConst `Nat)) (mkConst `Stage.first)
+  let cases := [Constructor.mk `Stage.first family, Constructor.mk `Stage.next (bindParam erased family)]
+  let decl := Declaration.inductDecl [] 0 [⟨`Stage, mkSort (.succ .zero), cases⟩] false
+  let env := (← getEnv).toKernelEnv
+  IO.println s!"PARAM sibling {(env.addDeclCore 1000000 1000 decl none).isOk}"

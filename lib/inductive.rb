@@ -14,17 +14,12 @@ module MiniLean
     # families は { 名前 => [型, { コンストラクタ名 => 型 }] }。
     # 共通の先頭引数だけをパラメータとして扱う。
     def inductive(families, parameters: 0, levels: [], container: nil)
-      saved = [@schemes, @recursors, @records].map(&:dup)
+      saved = [@schemes, @recursors, @records, @containers].map(&:dup)
       with_levels(levels) do
         parents, params = prepare_families(families, parameters, levels)
         nested = nested_families(families, parents, params, container)
         group = parents + nested
-        parents.each do |family|
-          families.fetch(family.name).last.each do |name, type|
-            polymorphic(name, levels, type)
-            family.cases << analyze_branch(group, family, params, name, type, levels)
-          end
-        end
+        check_constructors(families, parents, group, params, levels)
         nested.each { |family| specialize_container(group, family, params, levels) }
         install_recursors(group, params, levels)
         if parameters.positive?
@@ -34,12 +29,29 @@ module MiniLean
           end
         end
       end
-    rescue Error
-      @schemes, @recursors, @records = saved
-      raise
+      committed = true
+    ensure
+      @schemes, @recursors, @records, @containers = saved if saved && !committed
     end
 
     private
+
+    # ここでは型名だけが環境にある。先に書いたコンストラクタも、
+    # 同じブロックの全分岐が検査に通るまでは参照できない。
+    def check_constructors(families, parents, group, params, levels)
+      pending = {}
+      parents.each do |family|
+        families.fetch(family.name).last.each do |name, type|
+          check_name(name)
+          reject(:alreadyDeclared, "duplicate: #{name}", name: name) if pending.key?(name)
+          validate_closed(name, type)
+          universe(type)
+          family.cases << analyze_branch(group, family, params, name, type, levels)
+          pending[name] = [levels, type, nil]
+        end
+      end
+      @schemes.merge!(pending)
+    end
 
     def prepare_families(families, count, levels)
       raise Error, "empty group" if families.empty? || count.negative?

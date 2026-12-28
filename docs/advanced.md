@@ -695,3 +695,76 @@ flowchart TD
 [公式側の比較用コード](../tools/NatSize.lean) は、入力には addDeclCore を、計算には
 Kernel.isDefEq を使う。比較結果が false でも比較自体は正常に終了している。
 そこで Ruby 版も、比較が例外を出したかどうかを照合する。
+
+## 30. 商型の登録にはどのような Eq が必要か
+
+Ruby の Hash に Eq というキーがあるだけで、等式の規則を使ってよいだろうか。
+[公式の quot.cpp](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel/quot.cpp)
+は商型を初めて登録するときに、Eq 自身とそのコンストラクタを検査する。
+[Ruby の check_equality_family](../lib/quotient.rb) では Eq.rec の分岐表を使って、
+帰納型として登録された Eq のコンストラクタを探す。
+
+~~~mermaid
+flowchart TD
+  A["商型の登録を要求"] --> B{"登録済み？"}
+  B -->|はい| C["今の環境をそのまま返す"]
+  B -->|いいえ| D{"Eq は宇宙変数が一つの帰納型か"}
+  D -->|いいえ| E["変更せず拒否"]
+  D -->|はい| F{"Eq の型と唯一の分岐の型が期待する形か"}
+  F -->|いいえ| E
+  F -->|はい| G["環境の複製に Quot、mk、lift、ind を登録"]
+  G -->|同名の定数がある、または中断| H["元の環境を復元"]
+  G -->|すべて成功| I["商型の計算規則を有効にする"]
+~~~
+
+期待する Eq の型は (α : Sort u) → α → α → Prop である。次に唯一の
+コンストラクタの型を調べる。以下では α と x を束縛した後の結論だけを比較してみよう。
+
+| コンストラクタ名 | 結論 | 商型の登録 |
+|---|---|---|
+| Eq.refl | Eq α x x | 受理 |
+| Eq.otherName | Eq α x x | 受理 |
+| Eq.otherName | Eq α x ((fun y => y) x) | 拒否 |
+
+最後の式も β 簡約すれば Eq α x x になるが、ここでは式の構造を直接照合する。
+この例は [Quotient.lean](../tools/Quotient.lean) の beta として実行できる。
+
+Quot.sound は商型の計算規則とは別に導入される公理である。公式の quotDecl に対応するのは
+`install_quotient(include_sound: false)`。教材用 Prelude は初期化の際にこの公理も用意する。
+[回帰テスト](../test/registration_test.rb) では最後の Quot.ind だけを先に登録しておき、
+衝突したときにそれ以前の三宣言が残らないことを確かめる。
+
+## 31. 帰納型の検査中に見える名前
+
+Stage.first を先に書いたとする。Stage.next の引数型に
+`(fun _ : Stage => Nat) Stage.first` と書けば、計算後には Nat になる。
+しかし、式の型検査には Stage.first の宣言が必要になる。
+[check_constructors](../lib/inductive.rb) は、この時点では Stage だけを見えるようにする。
+
+~~~mermaid
+flowchart LR
+  A["型名 Stage を登録"] --> B["first の型を検査"]
+  B --> C["検査結果を pending に保存"]
+  C --> D["next の型を検査"]
+  D -->|first を参照| E["未知の名前として拒否し復元"]
+  D -->|成功| F["全分岐を環境にまとめて追加"]
+  F --> G["再帰子 Stage.rec を生成"]
+~~~
+
+再帰子の motive が任意の Sort に値を返せる場合、[fresh_output_level](../lib/recursor.rb)
+が新しい宇宙変数を一つ選ぶ。宣言で u と u_1 を使っていれば u_2 が選ばれる。
+また、Ruby の配列 `[:succ, :succ]` は「succ という宇宙変数の次のレベル」を表す。
+[replace_level](../lib/levels.rb) は先頭の演算子を残し、引数の変数だけを置換する。
+
+相互帰納型ではもう一つ条件がある。結果の宇宙が 0 になり得る場合、各型に
+コンストラクタが一つ以下でも除去先は Prop に限られる。次の表では二つの型を同時に宣言し、
+先頭の型にだけ引数のないコンストラクタを一つ与えた。
+
+| 結果の宇宙 | 元の宇宙引数の個数 | 再帰子の宇宙引数の個数 |
+|---|---:|---:|
+| Prop | 0 | 0 |
+| Type | 0 | 1 |
+| Sort w | 1 | 1 |
+
+Sort w では w が 0 の場合も許すため、再帰子に新しい宇宙引数は増えない。
+[公式カーネルに直接渡す例](../tools/Parameters.lean) と [Ruby 版](../tools/parameter_probe.rb) を比べてみよう。
