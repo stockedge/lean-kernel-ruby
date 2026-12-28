@@ -30,7 +30,9 @@ module MiniLean
     include Primitives
     include Reduction
 
-    def initialize(lean_nat: false, nat_max_bytes: NatSize.configured_bytes)
+    def initialize(lean_nat: false, nat_max_bytes: NatSize.configured_bytes, module_names: [])
+      @module_names = module_names.map { |name| name.dup.freeze }.freeze
+      @origins = {}
       raise Error, "invalid Nat limit" unless nat_max_bytes.is_a?(Integer) && nat_max_bytes >= 0
       @nat_max_bytes = nat_max_bytes
       @lean_nat = lean_nat

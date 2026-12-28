@@ -2,6 +2,27 @@
 
 module MiniLean
   module Environment
+    attr_reader :module_names
+
+    # 検査を通過した宣言だけに読み込み元を結び付ける。
+    def record_module_origin(name, index)
+      unless index.is_a?(Integer) && index.between?(0, @module_names.length - 1)
+        raise Error, "invalid module index"
+      end
+      unless @schemes.key?(name) || @types.each_key.any? { |key| key[1] == name }
+        reject(:unknownConstant, "unknown: #{name}", name: name)
+      end
+      raise Error, "conflicting source for #{name}" if @origins.key?(name) && @origins[name] != index
+      @origins[name] = index
+    end
+
+    def module_index_for(name) = @origins[name]
+
+    def module_name_for(name)
+      index = module_index_for(name)
+      @module_names.fetch(index) if index
+    end
+
     # 元の環境を残したまま、宣言を追加した環境を返す。
     def extend_environment
       branch = dup
@@ -12,7 +33,7 @@ module MiniLean
     # 登録済みの項は共有する。新しい宣言を書き込む表は枝ごとに独立させる。
     private def initialize_copy(source)
       super
-      %i[@types @values @schemes @restrictions @priorities @hidden_values
+      %i[@types @values @schemes @restrictions @priorities @hidden_values @origins
          @declaration_kinds @family_details @recursors @records @projections @containers].each do |table|
         instance_variable_set(table, source.instance_variable_get(table).dup)
       end

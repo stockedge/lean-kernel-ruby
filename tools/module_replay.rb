@@ -34,12 +34,15 @@ class ModuleReplay
 
   DEFAULT_STEPS = 150_000
 
-  def initialize(entries, steps: DEFAULT_STEPS)
+  attr_reader :checker
+
+  def initialize(entries, steps: DEFAULT_STEPS, module_names: [], origins: {})
     raise ArgumentError, "expected a positive step limit" unless steps.is_a?(Integer) && steps.positive?
     @steps = steps
     @entries = entries.to_h { |e| [e.fetch("name"), e] }
     raise "duplicate declaration" unless @entries.size == entries.size
-    @checker = MiniLean::Checker.new(lean_nat: true)
+    @origins = origins
+    @checker = MiniLean::Checker.new(lean_nat: true, module_names: module_names)
     @results = {}
     @active = {}
   end
@@ -48,6 +51,10 @@ class ModuleReplay
     roots.each { |name| @entries.fetch(name) }
     @progress = block_given? ? proc { |*args| yield(*args) } : nil
     roots.sort.each { |name| visit(name) }
+    @results.each do |name, (status, _)|
+      next unless @origins.key?(name) && %w[checked assumed generated primitive].include?(status)
+      @checker.record_module_origin(name, @origins.fetch(name))
+    end
     @results
   end
 
@@ -212,10 +219,25 @@ if $PROGRAM_NAME == __FILE__
   rows = ModuleNodes.read_rows(path)
   abort "incomplete export" unless out.lines.map(&:strip).include?("EXPORTED #{rows.size}") && rows.any?
   entries = ModuleReplay.merge_modules(rows)
+  module_names = JSON.parse(out.lines.find { |line| line.start_with?("MODULES ") }.delete_prefix("MODULES "))
+  indices = module_names.each_with_index.to_h
+  origins = {}
+  rows.each do |source, entry|
+    origins[entry.fetch("name")] ||= indices.fetch(source)
+  end
+  out.lines.grep(/^EXTRA /).each do |line|
+    source, name = JSON.parse(line.delete_prefix("EXTRA "))
+    origins[name] = [origins.fetch(name), indices.fetch(source)].min
+  end
+  options = { steps: steps, module_names: module_names, origins: origins }
+  entries.each do |entry|
+    name = entry.fetch("name")
+    abort "module mismatch: #{name} #{origins[name]} vs #{entry['origin']}" unless origins[name] == entry.fetch("origin")
+  end
   if roots.any?
     unknown = roots - entries.map { |entry| entry.fetch("name") }
     abort "unknown declarations: #{unknown.join(', ')}" if unknown.any?
-    results = ModuleReplay.new(entries, steps: steps).run(roots: roots)
+    results = ModuleReplay.new(entries, **options).run(roots: roots)
     File.write("#{directory}/selected.json", JSON.pretty_generate(results.sort.to_h))
     puts "PARTIAL #{roots.size} selected declarations and dependencies"
     p results.values.map(&:first).tally
@@ -226,7 +248,7 @@ if $PROGRAM_NAME == __FILE__
   if variants
     roots = entries.select { |e| e.key?("alternatives") }.map { |e| e.fetch("name") }
     abort "no alternative proofs" if roots.empty?
-    results = ModuleReplay.new(entries, steps: steps).run(roots: roots)
+    results = ModuleReplay.new(entries, **options).run(roots: roots)
     File.write("#{directory}/variants.json", JSON.pretty_generate(results.sort.to_h))
     puts "PARTIAL #{roots.size} theorems and dependencies"
     p results.values.map(&:first).tally
@@ -234,9 +256,10 @@ if $PROGRAM_NAME == __FILE__
     exit 0
   end
 
+  replay = ModuleReplay.new(entries, **options)
   results = File.open("#{directory}/progress.jsonl", "w") do |log|
     log.sync = true
-    ModuleReplay.new(entries, steps: steps).run do |done, total, name, result|
+    replay.run do |done, total, name, result|
       log.puts JSON.generate([name, *result])
       warn "#{target} #{done}/#{total}" if (done % 100).zero?
       warn "failed #{name} #{result.last[0, 80]}" if result.first == "failed"
@@ -262,6 +285,11 @@ if $PROGRAM_NAME == __FILE__
     "Init.Data.Array.Lemmas" => [20928, 690, 4, 12]
   }
   abort "replay failed" if counts.key?("failed") || counts.key?("blocked")
+  entries.each do |entry|
+    name = entry.fetch("name")
+    abort "missing module for #{name}" unless replay.checker.module_index_for(name) == entry.fetch("origin")
+  end
+  puts "ORIGINS #{entries.size} declarations in #{origins.values.uniq.size} modules"
   if totals.key?(target)
     abort "unexpected totals" unless counts.values_at("checked", "generated", "primitive", "assumed") == totals[target]
   end
@@ -272,7 +300,7 @@ if $PROGRAM_NAME == __FILE__
     theorem = entries.find { |e| e["name"] == name && e["kind"] == "theorem" }
     raise "missing theorem" unless theorem
     theorem["body"] = ["sort", 0]
-    invalid = ModuleReplay.new(entries, steps: steps).run
+    invalid = ModuleReplay.new(entries, **options).run
     abort "bad proof accepted" unless invalid.fetch(name).first == "failed"
     abort "dependent declaration accepted" unless invalid.value?(["blocked", name, "failed"])
     puts "REJECTED #{name} and blocked its dependents"

@@ -11,6 +11,21 @@ class ModuleReplayTest < Minitest::Test
       "body" => body, "deps" => deps, "hint" => 0 }
   end
 
+  def test_origins_only_for_successful_imports
+    entries = [row("A", "axiom", sort(1)), row("B", "definition", sort(1), sort(1))]
+    replay = ModuleReplay.new(entries, module_names: %w[Base Extra], origins: { "A" => 0, "B" => 1 })
+    replay.run
+    k = replay.checker
+    assert_equal "Base", k.module_name_for("A")
+    assert_nil k.module_index_for("B")
+    child = k.extend_environment { |c| c.declare("B", sort(1)) }
+    assert_nil child.module_name_for("B")
+    assert_raises(MiniLean::Error) { child.record_module_origin("B", -1) }
+    child.record_module_origin("B", 1)
+    assert_equal "Extra", child.module_name_for("B")
+    assert_nil k.module_name_for("B")
+  end
+
   def test_dependency_order_and_invalid_body
     base = row("Z", "axiom", sort(1))
     good = row("A", "definition", sort(1), const("Z"), ["Z"])

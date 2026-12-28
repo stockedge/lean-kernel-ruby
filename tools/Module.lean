@@ -61,12 +61,25 @@ set_option maxHeartbeats 0 in
       for dep in env.header.moduleData[idx]!.imports do
         needed := needed.insert dep.module
   let file ← IO.FS.Handle.mk s!"tmp/{target}/modules.jsonl" .write
+  IO.println ("MODULES " ++ (toJson (env.header.moduleNames.map Name.toString)).compress)
+  -- 対象外のモジュールにも同名の宣言がある場合、先に登録された出所を記録する。
+  let mut wanted : NameSet := {}
+  for name in env.header.moduleNames, data in env.header.moduleData do
+    if needed.contains name then
+      for c in data.constants do wanted := wanted.insert c.name
+  for name in env.header.moduleNames, data in env.header.moduleData do
+    unless needed.contains name do
+      for c in data.constants do
+        if wanted.contains c.name then
+          IO.println ("EXTRA " ++ (toJson [name.toString, c.name.toString]).compress)
   let mut count := 0
   for name in env.header.moduleNames, data in env.header.moduleData do
     unless needed.contains name do continue
     let entries := data.constants
     for c in entries do
-      file.putStrLn (Json.arr #[toJson name.toString, exportEntry c]).compress
+      let origin := (env.toKernelEnv.getModuleIdxFor? c.name).map ModuleIdx.toNat
+      let entry := (exportEntry c).setObjVal! "origin" (toJson origin)
+      file.putStrLn (Json.arr #[toJson name.toString, entry]).compress
     count := count + entries.size
   file.flush
   IO.println s!"EXPORTED {count}"
