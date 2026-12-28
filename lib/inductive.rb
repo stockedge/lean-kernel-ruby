@@ -60,8 +60,15 @@ module MiniLean
     end
 
     def open_params(type, params)
-      params.each do |x, domain|
-        raise Error, "parameter mismatch" unless type.first == "pi" && type[1] == domain
+      params.each_with_index do |(x, domain), i|
+        raise Error, "parameter mismatch" unless type.first == "pi"
+        # 先行引数を束縛し直すと、依存する型も通常の等価判定に渡せる。
+        unless type[1] == domain
+          prefix = params.take(i)
+          actual = close(prefix, type[1])
+          expected = close(prefix, domain)
+          raise Error, "parameter mismatch" unless equal_terms?(actual, expected)
+        end
         type = substitute(type[2], x)
       end
       type
@@ -87,6 +94,7 @@ module MiniLean
       end
       target = group.find { |f| head == const(f.name, *levels) }
       raise Error, "unexpected family" unless target
+      # 戻り値では型の比較と異なり、同じ変数そのものを要求する。
       raise Error, "nonuniform parameters" unless args.take(params.size) == params.map(&:first)
       indices = args.drop(params.size)
       raise Error, "recursive index" if occurs?(indices, group)

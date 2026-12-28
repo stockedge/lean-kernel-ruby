@@ -53,7 +53,7 @@ Lean は構文解析、暗黙引数の補完、証明項生成を担当し、Lea
 
 signature の対象には商型、等式、再帰子、配列、文字列、固定幅整数の宣言が含まれます。全件は [upstream.rb の signatures](../tools/upstream.rb) にあります。matched では [FamilyBlock](../tools/family_block.rb) が各帰納型の型とコンストラクタを読み込み、Ruby 側が生成した再帰子の型と比較します。計算は別に [Ruby のテスト](../test/extended_test.rb) で確認します。
 
-最後に次の3行が出ます。
+等価性の判定では次の3行が出ます。
 
 ```text
 a1 =?= a2 -> true
@@ -66,3 +66,9 @@ c1 =?= c2 -> true
 ## 実験の注意点
 
 `whnf` と `equal_terms?` は型検査済みの項を前提にします。検査の入口には閉じた型と本体を渡す `declare` を使います。公開 API の配列は登録後に変更しないでください。大きな再帰の制限や悪意ある入力への防御はありません。
+
+## 宣言の受理・拒否を直接比較する
+
+`ruby tools/parameter_probe.rb` で単独実行できる。upstream.rb の末尾からも呼び出す。[Parameters.lean](../tools/Parameters.lean) は式を組み立てて Environment.addDeclCore に渡す。各ケースで元の環境を使うため、同じ名前の再登録による失敗を避けられる。
+
+PARAM に続く最初の二つの値は、コンストラクタのパラメータの型と戻り値の引数をそれぞれ恒等関数で包むかどうか。mutual の場合は二番目の型で共通パラメータの型を Nat に変更するかどうかを示す。末尾は公式カーネルの受理結果。[比較コード](../tools/parameter_probe.rb) が Ruby の6件の結果と突き合わせ、不一致があれば停止する。

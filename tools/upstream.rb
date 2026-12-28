@@ -128,3 +128,6 @@ checks.each do |a, b, expected|
   abort "mismatch #{a} #{b}" unless actual.to_s == expected
   puts "#{a} =?= #{b} -> #{actual}"
 end
+
+require_relative "parameter_probe"
+ParameterProbe.compare
