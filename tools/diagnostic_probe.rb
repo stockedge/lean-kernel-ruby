@@ -123,6 +123,25 @@ module DiagnosticProbe
     end
   end
 
+  def nondep_cases
+    checker = MiniLean::Prelude.new
+    n = const("Nat")
+    z = nat(0)
+    [false, true].flat_map do |flag|
+      local = checker.assuming(n, z, name: "x", nondep: flag) do |x|
+        value = checker.whnf(x)
+        [checker.kernel_check(x) == n, value == z, value == x, checker.kernel_is_def_eq_guarded?(x, z)]
+      end
+      term = bind(n, z, var(0), name: "x", nondep: flag)
+      dep = bind(sort(1), n, lam(var(0), var(0), name: "x"), name: "T", nondep: flag)
+      result = checker.kernel_check(dep)
+      raise "expected dependent result" unless result.first == "let"
+      plain = bind(n, z, var(0), name: "x")
+      ["LOCAL #{flag} #{local.join(' ')}",
+       "LETEXPR #{flag} #{checker.whnf(term) == z} #{!!result[5]} #{term == plain}"]
+    end
+  end
+
   def dependent_scope
     bad = app(const("Nat.succ"), var(0))
     body = bind(var(1), var(0), bad, name: "y")
@@ -172,6 +191,9 @@ module DiagnosticProbe
     expected_scopes = ["SCOPE dependent true", "SCOPE recheck true"]
     abort "local context mismatch" unless scopes == expected_scopes && dependent_scope
     puts scopes
+    local_rows = out.lines.grep(/^(LOCAL|LETEXPR) /).map(&:strip)
+    abort "nondep mismatch: #{local_rows} vs #{nondep_cases}" unless local_rows == nondep_cases
+    puts local_rows
     fields = out.lines.grep(/^FIELD /).map(&:strip)
     actual = field_cases
     abort "projection fields: #{fields} vs #{actual}" unless fields == actual

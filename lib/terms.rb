@@ -18,6 +18,7 @@ module MiniLean
         parts = case term
                 in ["lam" | "pi", _, _, String, String] then term.take(3)
                 in ["let", _, _, _, String] then term.take(4)
+                in ["let", _, _, _, String, true] then [*term.take(4), "_", true]
                 else term
                 end
         parts.map { |child| structure(child, memo) }
@@ -37,8 +38,10 @@ module MiniLean
       raise Error, "invalid binder info" unless BINDER_INFO.include?(info.to_s)
       [tag, domain, body, name || "_", info.to_s]
     end
-    def bind(type, value, body, name: nil)
+
+    def bind(type, value, body, name: nil, nondep: false)
       term = ["let", type, value, body]
+      return [*term, name || "_", true] if nondep
       term << name unless name.nil?
       term
     end
@@ -75,7 +78,7 @@ module MiniLean
         value = map_vars(v, depth, memo, &visit)
         body = map_vars(b, depth + 1, memo, &visit)
         return term if type.equal?(a) && value.equal?(v) && body.equal?(b)
-        bind(type, value, body, name: term[4])
+        bind(type, value, body, name: term[4], nondep: term[5])
       else term
       end
     end

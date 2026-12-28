@@ -2404,3 +2404,42 @@ end
 たとえば T より前に x を追加すると、x の型を調べる段階で失敗する。
 検査中に使う文脈の先頭は最も内側の変数だが、復元用の `entries` は
 依存先を先に登録できるよう外側から並べてある。
+
+## 80. nondep を付けた局所変数は 0 に簡約されるか
+
+局所文脈に `x : Nat := 0` を入れ、`nondep` を有効にしてみよう。
+Lean 4.37.1 では、局所宣言から値を読む操作とカーネルの弱頭簡約とで、
+同じ変数について次の結果が得られる。
+
+```mermaid
+flowchart TD
+  X["x : Nat := 0、nondep は true"] --> A["LocalDecl.value?"]
+  A --> B["通常は none"]
+  A --> C["allowNondep を付けると some 0"]
+  X --> D["Kernel.whnf で x を簡約"]
+  D --> E["0"]
+  X --> F["Kernel.isDefEq で x と 0 を比較"]
+  F --> G["true"]
+```
+
+Ruby では [Entry#visible_value](../lib/context.rb) が通常の読み出しに対応する。
+`entry.visible_value(allow_nondep: true)` なら元の値を読める。
+カーネルの動作は次のように確かめられる。
+
+```ruby
+require_relative "lib/prelude"
+include MiniLean::Terms
+
+k = MiniLean::Prelude.new
+k.assuming(const("Nat"), nat(0), name: "x", nondep: true) do |x|
+  p k.whnf(x)                       # ["nat", 0]
+  p k.kernel_is_def_eq?(x, nat(0))  # true
+end
+```
+
+式の中の let にも同名のフラグがある。[bind](../lib/terms.rb) で
+`nondep: true` を指定すると、配列の第6要素に true を保存する。
+名前だけが異なる式と違って、フラグが異なる式は構造比較で区別する。
+代入してもフラグは残るが、型推論が結果の型を包むために新しく作る
+let は通常の let になる。[公式比較](../tools/Diagnostics.lean) の
+`LOCAL` は局所文脈、`LETEXPR` は式に対する試験である。

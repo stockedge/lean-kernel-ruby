@@ -33,6 +33,33 @@ class DiagnosticTest < Minitest::Test
     assert_raises(MiniLean::Error) { @k.kernel_check(["lam", @n, var(0), "x", "invalid"]) }
   end
 
+  def test_nondep_is_retained_by_substitution_but_not_by_infer_let
+    term = bind(@n, var(0), var(0), name: "x", nondep: true)
+    closed = substitute(term, nat(0))
+    assert_equal ["let", @n, nat(0), var(0), "x", true], closed
+    plain = bind(@n, nat(0), var(0), name: "x")
+    refute_equal MiniLean::Terms.structure(plain), MiniLean::Terms.structure(closed)
+    assert @k.kernel_is_def_eq?(closed, plain)
+    assert_equal ["LOCAL false true true false true", "LETEXPR false true false true",
+                  "LOCAL true true true false true", "LETEXPR true true false false"],
+                 DiagnosticProbe.nondep_cases
+  end
+
+  def test_nondep_local_value_is_hidden_for_display_but_available_to_reduction
+    error = assert_raises(MiniLean::Error) do
+      @k.assuming(@n, nat(7), name: "x", nondep: true) do |x|
+        @k.kernel_check(app(x, nat(1)))
+      end
+    end
+    entry = error.scope.entries.fetch(0)
+    assert_equal "x", entry.name
+    assert_nil entry.visible_value
+    assert_equal nat(7), entry.visible_value(allow_nondep: true)
+    branch = error.environment.in_local_context([entry])
+    assert_equal nat(7), branch.whnf(entry.variable)
+    assert_raises(MiniLean::Error) { @k.assuming(@n, nondep: true) { flunk } }
+  end
+
   def test_dependent_scope_uses_free_variables_for_the_error_and_local_types
     assert DiagnosticProbe.dependent_scope
   end

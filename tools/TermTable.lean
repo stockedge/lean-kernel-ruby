@@ -11,7 +11,7 @@ private partial def internTerm (e : Expr) : StateM TermTable Json := do
     | .app f a => pure (node "app" [← internTerm f, ← internTerm a])
     | .lam n a b i => pure (node "lam" [← internTerm a, ← internTerm b, toJson n.toString, encodeBinder i])
     | .forallE n a b i => pure (node "pi" [← internTerm a, ← internTerm b, toJson n.toString, encodeBinder i])
-    | .letE n a v b _ => pure (node "let" [← internTerm a, ← internTerm v, ← internTerm b, toJson n.toString])
+    | .letE n a v b d => pure (encodeLet n (← internTerm a) (← internTerm v) (← internTerm b) d)
     | .proj n i x => pure (node "proj" [toJson n.toString, toJson i, ← internTerm x])
     | .mdata _ x => return ← internTerm x
     | _ => pure (encodeTerm e)
@@ -26,6 +26,9 @@ private def checkBinderSharing : StateM TermTable Bool := do
   let y ← internTerm (fn `y .default)
   let implicitX ← internTerm (fn `x .implicit)
   let again ← internTerm (fn `x .default)
-  return x != y && x != implicitX && y != implicitX && x == again
+  let localTerm := fun flag => mkLet `x (mkConst ``Nat) (mkRawNatLit 0) (mkBVar 0) flag
+  let ordinary ← internTerm (localTerm false)
+  let nondep ← internTerm (localTerm true)
+  return x != y && x != implicitX && y != implicitX && x == again && ordinary != nondep
 
 #guard (checkBinderSharing.run {}).1

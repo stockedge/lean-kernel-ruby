@@ -246,3 +246,25 @@ axiom EagerTake : EagerP 6 → Nat
   let .ok ty := Kernel.check (← getEnv) ctx (mkFVar y) | throwError "recheck y"
   let .ok val := Kernel.whnf (← getEnv) ctx (mkFVar y) | throwError "reduce y"
   IO.println s!"SCOPE recheck {ty == mkFVar t && val == mkFVar x}"
+
+#eval show CoreM Unit from do
+  let env ← getEnv
+  let n := mkConst ``Nat
+  let id : FVarId := ⟨`x⟩
+  let x := mkFVar id
+  let z := mkRawNatLit 0
+  for nondep in [false, true] do
+    let ctx := ({} : LocalContext).mkLetDecl id `x n z nondep
+    unless (ctx.get! id).value?.isNone == nondep do throwError "unexpected local visibility"
+    let ty ← ofExceptKernelException (Kernel.check env ctx x)
+    let val ← ofExceptKernelException (Kernel.whnf env ctx x)
+    let eq := Kernel.isDefEqGuarded env ctx x z
+    IO.println s!"LOCAL {nondep} {ty == n} {val == z} {val == x} {eq}"
+    let term := mkLet `x n z (mkBVar 0) nondep
+    let .letE _ _ _ _ stored := term | throwError "expected let"
+    unless stored == nondep do throwError "unexpected let flag"
+    let reduced ← ofExceptKernelException (Kernel.whnf env {} term)
+    let dep := mkLet `T (mkSort .one) n (mkLambda `x .default (mkBVar 0) (mkBVar 0)) nondep
+    let .letE _ _ _ _ flag ← ofExceptKernelException (Kernel.check env {} dep)
+      | throwError "expected dependent result"
+    IO.println s!"LETEXPR {nondep} {reduced == z} {flag} {term == mkLet `x n z (mkBVar 0)}"

@@ -11,12 +11,21 @@ module MiniLean
     # 検査中には構築せず、診断を表示するときだけ外側から順に束縛を開く。
     class DiagnosticScope
       include Terms
-      Entry = Data.define(:variable, :name, :info, :type, :value)
+      Entry = Data.define(:variable, :name, :info, :type, :value, :nondep) do
+        def initialize(nondep: false, **fields)
+          super(**fields, nondep: nondep)
+        end
+
+        # Lean.LocalDecl.value? の読み方。カーネルの簡約は元の value を使う。
+        def visible_value(allow_nondep: false)
+          value unless nondep && !allow_nondep
+        end
+      end
       attr_reader :entries, :details
 
       def initialize(context, locals, details)
-        @entries = locals.map do |variable, (type, value, name, info)|
-          Entry.new(variable, name, info || "default", type, value)
+        @entries = locals.map do |variable, (type, value, name, info, nondep)|
+          Entry.new(variable, name, info || "default", type, value, !!nondep)
         end
         variables = []
         context.reverse_each do |entry|
@@ -52,11 +61,13 @@ module MiniLean
     end
 
     # 開いた項を調べるための局所仮定。ブロックを抜けたら名前は無効になる。
-    def assuming(type, value = nil)
+    def assuming(type, value = nil, name: nil, nondep: false)
+      raise Error, "nondep requires a value" if nondep && value.nil?
       universe(type)
       check(value, type) unless value.nil?
       x = ["fvar", Object.new]
       @locals[x] = [type, value]
+      @locals[x].push(name, "default", nondep) if name || nondep
       begin
         yield x
       ensure
@@ -73,17 +84,20 @@ module MiniLean
 
       universe(entry.type)
       check(entry.value, entry.type) unless entry.value.nil?
-      @locals[variable] = [entry.type, entry.value, entry.name, entry.info]
+      raise Error, "nondep requires a value" if entry.nondep && entry.value.nil?
+      @locals[variable] = [entry.type, entry.value, entry.name, entry.info, entry.nondep]
     end
 
     # 各定義の型と値は、その名前を追加する前の文脈で検査する。
     def infer_let(term, context)
       definitions = []
       while term.is_a?(Array) && term.first == "let"
-        raise Error, "invalid let" unless term.size == 4 || (term.size == 5 && term[4].is_a?(String))
+        valid = term.size == 4 || (term[4].is_a?(String) && (term.size == 5 || term.drop(5) == [true]))
+        raise Error, "invalid let" unless valid
         _, type, value, term, name = term
         universe(type, context)
         check(value, type, context, mismatch_kind: :letTypeMismatch, let_name: name)
+        # 公式の infer_let は式の nondep を局所宣言に引き継がない。
         entry = LocalDefinition.new(type, value, name)
         definitions << entry
         context = [entry, *context]

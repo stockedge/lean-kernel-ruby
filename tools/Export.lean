@@ -18,6 +18,9 @@ private def encodeBinder : BinderInfo → Json
   | .strictImplicit => toJson "strictImplicit"
   | .instImplicit => toJson "instImplicit"
 
+private def encodeLet (n : Name) (a v b : Json) (nondep : Bool) : Json :=
+  node "let" ([a, v, b, toJson n.toString] ++ if nondep then [toJson true] else [])
+
 private partial def encodeTerm : Expr → Json
   | .bvar i => node "var" [toJson i]
   | .sort l => node "sort" [encodeLevel l]
@@ -25,7 +28,7 @@ private partial def encodeTerm : Expr → Json
   | .app f a => node "app" [encodeTerm f, encodeTerm a]
   | .lam n a b i => node "lam" [encodeTerm a, encodeTerm b, toJson n.toString, encodeBinder i]
   | .forallE n a b i => node "pi" [encodeTerm a, encodeTerm b, toJson n.toString, encodeBinder i]
-  | .letE n a v b _ => node "let" [encodeTerm a, encodeTerm v, encodeTerm b, toJson n.toString]
+  | .letE n a v b d => encodeLet n (encodeTerm a) (encodeTerm v) (encodeTerm b) d
   | .lit (.natVal n) => node "nat" [toJson n]
   | .lit (.strVal s) => node "str" [toJson s]
   | .proj n i e => node "proj" [toJson n.toString, toJson i, encodeTerm e]

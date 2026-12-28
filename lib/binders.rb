@@ -38,7 +38,7 @@ module MiniLean
         proj(name, i, abstract_local(t, x, depth))
       in ["let", a, v, b, *]
         bind(abstract_local(a, x, depth), abstract_local(v, x, depth),
-             abstract_local(b, x, depth + 1), name: term[4])
+             abstract_local(b, x, depth + 1), name: term[4], nondep: term[5])
       else term
       end
     end
