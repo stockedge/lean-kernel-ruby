@@ -12,13 +12,19 @@ private partial def encodeLevel (l : Level) : Json :=
     | .imax a b => node "imax" [encodeLevel a, encodeLevel b]
     | _ => Json.null
 
+private def encodeBinder : BinderInfo → Json
+  | .default => toJson "default"
+  | .implicit => toJson "implicit"
+  | .strictImplicit => toJson "strictImplicit"
+  | .instImplicit => toJson "instImplicit"
+
 private partial def encodeTerm : Expr → Json
   | .bvar i => node "var" [toJson i]
   | .sort l => node "sort" [encodeLevel l]
   | .const n ls => node "const" [toJson n.toString, toJson (ls.map encodeLevel)]
   | .app f a => node "app" [encodeTerm f, encodeTerm a]
-  | .lam _ a b _ => node "lam" [encodeTerm a, encodeTerm b]
-  | .forallE _ a b _ => node "pi" [encodeTerm a, encodeTerm b]
+  | .lam n a b i => node "lam" [encodeTerm a, encodeTerm b, toJson n.toString, encodeBinder i]
+  | .forallE n a b i => node "pi" [encodeTerm a, encodeTerm b, toJson n.toString, encodeBinder i]
   | .letE n a v b _ => node "let" [encodeTerm a, encodeTerm v, encodeTerm b, toJson n.toString]
   | .lit (.natVal n) => node "nat" [toJson n]
   | .lit (.strVal s) => node "str" [toJson s]

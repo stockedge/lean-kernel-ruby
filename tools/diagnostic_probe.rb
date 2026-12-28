@@ -123,6 +123,17 @@ module DiagnosticProbe
     end
   end
 
+  def binder_cases
+    checker = MiniLean::Prelude.new
+    n = const("Nat")
+    plain = lam(n, var(0), name: "other")
+    MiniLean::Terms::BINDER_INFO.map do |info|
+      fn = lam(n, var(0), name: "value", info: info)
+      kept = checker.kernel_check(fn) == ["pi", n, n, "value", info]
+      "BINDER #{info} #{kept} #{checker.kernel_is_def_eq_guarded?(fn, plain)}"
+    end
+  end
+
   def compare
     out, status = Open3.capture2e("lean", File.join(__dir__, "Diagnostics.lean"))
     abort out unless status.success?
@@ -136,6 +147,9 @@ module DiagnosticProbe
     expected = %w[mismatch mutual badHead badLet badArg badProj].map { |name| "DETAIL #{name} true" }
     abort "exception details: #{details} vs #{actual}" unless details == expected && actual == expected
     puts details
+    binders = out.lines.grep(/^BINDER /).map(&:strip)
+    abort "binder mismatch: #{binders} vs #{binder_cases}" unless binders == binder_cases
+    puts binders
     fields = out.lines.grep(/^FIELD /).map(&:strip)
     actual = field_cases
     abort "projection fields: #{fields} vs #{actual}" unless fields == actual

@@ -29,7 +29,7 @@ module MiniLean
       loop do
         head, args = spine(term)
         case head
-        in ["lam", _, body] if !args.empty?
+        in ["lam", _, body, *] if !args.empty?
           consumed = 1
           while consumed < args.size && body.first == "lam"
             body = body[2]

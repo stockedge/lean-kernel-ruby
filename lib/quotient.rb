@@ -32,13 +32,13 @@ module MiniLean
       raise Error, "expected one universe for Eq" unless levels.one?
       u = levels.first
       expected = pi(sort(u), pi(var(0), pi(var(1), sort(0))))
-      raise Error, "invalid Eq type" unless type == expected
+      raise Error, "invalid Eq type" unless Terms.structure(type) == expected
 
       # 名前は問わず、結論の左右に同じ束縛変数を要求する。
       _, constructor = @schemes.fetch(branches.keys.first)
       target = app(const("Eq", u), var(1), var(0), var(0))
       refl = pi(sort(u), pi(var(0), target))
-      raise Error, "invalid Eq constructor" unless constructor == refl
+      raise Error, "invalid Eq constructor" unless Terms.structure(constructor) == refl
     end
 
     def declare_quotient(include_sound)

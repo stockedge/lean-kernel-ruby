@@ -93,7 +93,7 @@ module MiniLean
         return false
       in [["sort", u], ["sort", v]]
         return Levels.equal?(u, v)
-      in [[tag, d, x], [^tag, e, y]] if %w[lam pi].include?(tag)
+      in [[tag, d, x, *], [^tag, e, y, *]] if %w[lam pi].include?(tag)
         return compare_binders(left, right, ctx)
       in [["mdata", _, x], ["mdata", _, y]]
         return equal_terms?(x, y, ctx)
@@ -130,11 +130,11 @@ module MiniLean
         us.size == vs.size && us.zip(vs).all? { |u, v| Levels.equal?(u, v) }
       in [["proj", n, i, x], ["proj", ^n, ^i, y]]
         equal_terms?(x, y, ctx)
-      in [[tag, d, x], [^tag, e, y]] if %w[lam pi].include?(tag)
+      in [[tag, d, x, *], [^tag, e, y, *]] if %w[lam pi].include?(tag)
         compare_binders(a, b, ctx)
-      in [["lam", d, x], _]
+      in [["lam", d, x, *], _]
         eta_equal?(d, x, b, ctx)
-      in [_, ["lam", d, y]]
+      in [_, ["lam", d, y, *]]
         eta_equal?(d, y, a, ctx)
       else false
       end
@@ -142,7 +142,7 @@ module MiniLean
 
     def compare_binders(left, right, ctx)
       tag = left.first
-      while [left, right] in [[^tag, d, x], [^tag, e, y]]
+      while [left, right] in [[^tag, d, x, *], [^tag, e, y, *]]
         return false unless equal_terms?(d, e, ctx)
         ctx = [d, *ctx]
         left, right = x, y
@@ -190,7 +190,7 @@ module MiniLean
 
     def reduce_call(fn, arg, ctx)
       case fn
-      in ["lam", _, body]
+      in ["lam", _, body, *]
         whnf(substitute(body, arg), ctx) # β
       in ["app", ["const", "Nat.add", []], x]
         reduce_add(x, arg, ctx)
@@ -250,10 +250,10 @@ module MiniLean
           type = type[2]
         end
         substitute_many(type, pending)
-      in ["pi", domain, body]
+      in ["pi", domain, body, *]
         sort(Levels.imax(known_sort(domain, ctx), known_sort(body, [domain, *ctx])))
-      in ["lam", domain, body]
-        pi(domain, cheap_beta(known_type(body, [domain, *ctx])))
+      in ["lam", domain, body, *]
+        ["pi", domain, cheap_beta(known_type(body, [domain, *ctx])), *term.drop(3)]
       in ["let", type, value, body, *]
         entry = Context::LocalDefinition.new(type, value, term[4])
         close_let(entry, cheap_beta(known_type(body, [entry, *ctx])))
@@ -307,7 +307,7 @@ module MiniLean
 
     def eta_equal?(domain, body, fn, ctx)
       case whnf(known_type(fn, ctx), ctx)
-      in ["pi", other_domain, _]
+      in ["pi", other_domain, _, *]
         equal_terms?(domain, other_domain, ctx) &&
           equal_terms?(body, app(shift(fn, 1), var(0)), [domain, *ctx])
       else false

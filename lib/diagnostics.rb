@@ -116,7 +116,7 @@ module MiniLean
         in ["var", Integer => i] then loose ||= i.negative? || i >= depth
         in ["app", f, x]
           stack << [x, depth] << [f, depth]
-        in ["lam" | "pi", type, body]
+        in ["lam" | "pi", type, body, *]
           stack << [body, depth + 1] << [type, depth]
         in ["let", type, value, body, *]
           stack << [body, depth + 1] << [value, depth] << [type, depth]

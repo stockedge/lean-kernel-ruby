@@ -86,7 +86,7 @@ module MiniLean
         end
         args.each { |arg| stack << [arg, depth] }
         case head
-        in ["pi" | "lam", domain, body]
+        in ["pi" | "lam", domain, body, *]
           stack << [domain, depth] << [body, depth + 1]
         in ["let", type, value, body, *]
           stack << [type, depth] << [value, depth] << [body, depth + 1]

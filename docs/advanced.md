@@ -2235,3 +2235,41 @@ flowchart TD
 外側の箱の型を求めるたびに内側の箱をすべて検査する必要がなくなる。
 [回帰テスト](../test/delta_test.rb) は1,024段の式で一致と不一致を試し、
 通常の型推論では箱に入れた値の型の誤りを検出することも確認する。
+
+## 75. ラムダ式の引数名と暗黙指定はどこへ行くか
+
+恒等関数の型を推論してみよう。外側の型引数 T は暗黙、内側の値 x は明示にする。
+
+```ruby
+identity = lam(sort(1), lam(var(0), var(0), name: "x"), name: "T", info: :implicit)
+checker.kernel_check(identity)
+# ["pi", ["sort", 1], ["pi", ["var", 0], ["var", 1], "x", "default"], "T", "implicit"]
+```
+
+```mermaid
+flowchart TD
+  A["λ {T : Type} (x : T) => x"] --> B["T と x の型を順に検査"]
+  B --> C["本体 x の型は T。x の外側なので var 1"]
+  C --> D["内側を Π で閉じる。x は default"]
+  D --> E["外側を Π で閉じる。T は implicit"]
+  A --> F["別の恒等関数との比較"]
+  F --> G["名前と暗黙指定を除き、引数の型と本体を比較"]
+```
+
+| Lean の表記 | Ruby の info | 用途 |
+|---|---|---|
+| `(x : T)` | `:default` | 明示引数 |
+| `{x : T}` | `:implicit` | 暗黙引数 |
+| `⦃x : T⦄` | `:strictImplicit` | 後続の明示引数を待つ暗黙引数 |
+| `[x : C]` | `:instImplicit` | 型クラスのインスタンス引数 |
+
+[型推論](../lib/checker.rb) は元の λ の情報を結果の Π に写す。
+暗黙引数を補うのはエラボレータの仕事なので、Ruby の `app` には
+型引数も渡す。[比較試験](../tools/Diagnostics.lean) は公式の
+`Kernel.check` で名前と区分を読み、`Kernel.isDefEqGuarded` で
+明示引数に書き換えた関数との等価性を確かめる。
+
+再帰子が生成した束縛の名前や区分は公式と異なる場合がある。
+[計算規則の照合](../tools/signature.rb) は表示名と暗黙指定を外してから、
+変数番号、引数の型、関数適用の順序などの構造を比較する。
+簡約して同じ結果になるだけでは、この比較は通らない。

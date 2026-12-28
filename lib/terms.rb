@@ -3,14 +3,40 @@
 require_relative "diagnostics"
 
 module MiniLean
-  # JSON と同じ木。束縛名を捨て、最も近い束縛を 0 と数える。
+  # JSON と同じ木。変数は名前に関係なく最も近い束縛を 0 と数える。
   module Terms
     def var(i) = ["var", i]
     def sort(u) = ["sort", u]
     def const(name, *levels) = ["const", name, levels]
     def nat(n) = ["nat", n]
-    def lam(domain, body) = ["lam", domain, body]
-    def pi(domain, body) = ["pi", domain, body]
+    BINDER_INFO = %w[default implicit strictImplicit instImplicit].freeze
+
+    # 計算を行わずに式の構造を比べるときは、引数の表示名と暗黙指定を外す。
+    def self.structure(term, memo = {}.compare_by_identity)
+      return term unless term.is_a?(Array)
+      memo[term] ||= begin
+        parts = case term
+                in ["lam" | "pi", _, _, String, String] then term.take(3)
+                in ["let", _, _, _, String] then term.take(4)
+                else term
+                end
+        parts.map { |child| structure(child, memo) }
+      end
+    end
+
+    def lam(domain, body, name: nil, info: :default)
+      binding_term("lam", domain, body, name, info)
+    end
+
+    def pi(domain, body, name: nil, info: :default)
+      binding_term("pi", domain, body, name, info)
+    end
+
+    private def binding_term(tag, domain, body, name, info)
+      return [tag, domain, body] if name.nil? && info.to_s == "default"
+      raise Error, "invalid binder info" unless BINDER_INFO.include?(info.to_s)
+      [tag, domain, body, name || "_", info.to_s]
+    end
     def bind(type, value, body, name: nil)
       term = ["let", type, value, body]
       term << name unless name.nil?
@@ -39,11 +65,11 @@ module MiniLean
       in ["proj", name, i, value]
         child = map_vars(value, depth, memo, &visit)
         child.equal?(value) ? term : proj(name, i, child)
-      in ["app" | "lam" | "pi" => tag, a, b]
+      in ["app" | "lam" | "pi" => tag, a, b, *]
         left = map_vars(a, depth, memo, &visit)
         right = map_vars(b, tag == "app" ? depth : depth + 1, memo, &visit)
         return term if left.equal?(a) && right.equal?(b)
-        [tag, left, right]
+        [tag, left, right, *term.drop(3)]
       in ["let", a, v, b, *]
         type = map_vars(a, depth, memo, &visit)
         value = map_vars(v, depth, memo, &visit)

@@ -218,3 +218,14 @@ axiom EagerTake : EagerP 6 → Nat
     let .ok env := base.addDeclCore 1000000 1000 decl none | throwError "eager probe"
     let count := (env.getDiagnostics.unfoldCounter.find? ``Nat.mul).getD 0
     IO.println s!"EAGER {eager} {count}"
+
+#eval show CoreM Unit from do
+  let env ← getEnv
+  let n := mkConst ``Nat
+  let plain := mkLambda `other .default n (mkBVar 0)
+  for (label, info) in [("default", BinderInfo.default), ("implicit", .implicit),
+                        ("strictImplicit", .strictImplicit), ("instImplicit", .instImplicit)] do
+    let fn := mkLambda `value info n (mkBVar 0)
+    let .ok (.forallE name domain body bi) := Kernel.check env {} fn | throwError "binder probe"
+    let kept := name == `value && bi == info && domain == n && body == n
+    IO.println s!"BINDER {label} {kept} {Kernel.isDefEqGuarded env {} fn plain}"

@@ -139,7 +139,7 @@ module MiniLean
       in ["var", Integer => i] if i >= 0 && i < context.size
         entry = context[i]
         shift(entry.is_a?(LocalDefinition) ? entry.type : entry, i + 1)
-      in ["pi" | "lam", _, _]
+      in ["pi" | "lam", _, _, *]
         infer_binders(term, context)
       in ["app", _, _]
         infer_application(term, context)
@@ -154,11 +154,15 @@ module MiniLean
     def infer_binders(term, context)
       tag = term.first
       pending = []
-      while term in [^tag, _, _]
-        _, domain, term = term
+      while term in [^tag, _, _, *]
+        unless term.size == 3 || (term.size == 5 && term[3].is_a?(String) && BINDER_INFO.include?(term[4]))
+          raise Error, "invalid binder"
+        end
+        _, domain, body = term
         level = universe(domain, context)
-        pending << (tag == "pi" ? level : domain)
+        pending << (tag == "pi" ? level : term)
         context = [domain, *context]
+        term = body
       end
 
       if tag == "pi"
@@ -167,7 +171,7 @@ module MiniLean
         sort(result)
       else
         result = cheap_beta(infer(term, context))
-        pending.reverse_each { |domain| result = pi(domain, result) }
+        pending.reverse_each { |binder| result = ["pi", binder[1], result, *binder.drop(3)] }
         result
       end
     end

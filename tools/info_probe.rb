@@ -51,7 +51,9 @@ module InfoProbe
     official_rules = output.lines.grep(/^RULE /).map { |line| JSON.parse(line.delete_prefix("RULE ")) }
     abort "rule count mismatch" unless rules.size == official_rules.size
     rules.zip(official_rules).each do |ruby, lean|
-      abort "rule mismatch: #{ruby.take(2)}" unless ruby == lean
+      unless ruby.take(3) == lean.take(3) && MiniLean::Terms.structure(ruby.last) == MiniLean::Terms.structure(lean.last)
+        abort "rule mismatch: #{ruby.take(2)}"
+      end
     end
     puts "RULE #{rules.size} computation rules"
   end

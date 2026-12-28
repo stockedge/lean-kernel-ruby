@@ -15,6 +15,24 @@ class DiagnosticTest < Minitest::Test
     @n = const("Nat")
   end
 
+  def test_rule_structure_keeps_variable_indices_and_domains
+    plain = lam(@n, var(0))
+    named = lam(@n, var(0), name: "n", info: :strictImplicit)
+    assert_equal plain, MiniLean::Terms.structure(named)
+    refute_equal plain, MiniLean::Terms.structure(lam(@n, var(1), name: "n"))
+    refute_equal plain, MiniLean::Terms.structure(lam(sort(1), var(0), name: "n"))
+  end
+
+  def test_lambda_annotations_survive_inference_and_substitution
+    expected = %w[default implicit strictImplicit instImplicit].map { |info| "BINDER #{info} true true" }
+    assert_equal expected, DiagnosticProbe.binder_cases
+    identity = lam(sort(1), lam(var(0), var(0), name: "x"), name: "T", info: :implicit)
+    assert_equal pi(sort(1), pi(var(0), var(1), name: "x"), name: "T", info: :implicit),
+                 @k.kernel_check(identity)
+    assert_equal lam(@n, var(0), name: "x"), @k.whnf(app(identity, @n))
+    assert_raises(MiniLean::Error) { @k.kernel_check(["lam", @n, var(0), "x", "invalid"]) }
+  end
+
   def test_named_let_keeps_names_across_substitution_and_dependency_closing
     term = bind(@n, var(0), var(0), name: "count")
     closed = substitute(term, nat(3))

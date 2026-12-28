@@ -28,8 +28,8 @@ module MiniLean
     def abstract_local(term, x, depth = 0)
       return var(depth) if term == x
       case term
-      in ["pi" | "lam" => tag, a, b]
-        [tag, abstract_local(a, x, depth), abstract_local(b, x, depth + 1)]
+      in ["pi" | "lam" => tag, a, b, *]
+        [tag, abstract_local(a, x, depth), abstract_local(b, x, depth + 1), *term.drop(3)]
       in ["app", f, a]
         app(abstract_local(f, x, depth), abstract_local(a, x, depth))
       in ["mdata", data, body]

@@ -37,7 +37,9 @@ class Signature
         raise "rule header mismatch for #{name} at #{ctor}"
       end
       generated = MiniLean::Levels.replace(rule.fetch(:rhs), mapping)
-      raise "rule body mismatch for #{name} at #{ctor}" unless generated == decode(rhs)
+      unless MiniLean::Terms.structure(generated) == MiniLean::Terms.structure(decode(rhs))
+        raise "rule body mismatch for #{name} at #{ctor}"
+      end
     end
   end
 
