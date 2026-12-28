@@ -3,10 +3,19 @@ open Lean
 private def node (tag : String) (xs : List Json) : Json :=
   Json.arr ((toJson tag :: xs).toArray)
 
+private partial def encodeLevel (l : Level) : Json :=
+  if !l.hasParam && !l.hasMVar then toJson l.toNat
+  else match l with
+    | .param n => node "param" [toJson n.toString]
+    | .succ a => node "succ" [encodeLevel a]
+    | .max a b => node "max" [encodeLevel a, encodeLevel b]
+    | .imax a b => node "imax" [encodeLevel a, encodeLevel b]
+    | _ => Json.null
+
 private partial def encodeTerm : Expr → Json
   | .bvar i => node "var" [toJson i]
-  | .sort l => node "sort" [toJson l.toNat]
-  | .const n ls => node "const" [toJson n.toString, toJson (ls.map Level.toNat)]
+  | .sort l => node "sort" [encodeLevel l]
+  | .const n ls => node "const" [toJson n.toString, toJson (ls.map encodeLevel)]
   | .app f a => node "app" [encodeTerm f, encodeTerm a]
   | .lam _ a b _ => node "lam" [encodeTerm a, encodeTerm b]
   | .forallE _ a b _ => node "pi" [encodeTerm a, encodeTerm b]
@@ -22,4 +31,17 @@ private def dumpDecl (name : Name) (u : Nat) : CoreM Unit := do
   let levels := info.levelParams.map fun _ ↦ Level.ofNat u
   let encode := fun e ↦ encodeTerm (Expr.instantiateLevelParams e info.levelParams levels)
   let row := Json.arr #[toJson name.toString, encode info.type, toJson ((info.value? true).map encode)]
+  IO.println ("EXPORT " ++ row.compress)
+
+private def dumpSignature (name : Name) : CoreM Unit := do
+  let info ← getConstInfo name
+  let params := info.levelParams.map Name.toString
+  let row := Json.arr #[toJson name.toString, encodeTerm info.type, toJson params]
+  IO.println ("EXPORT " ++ row.compress)
+
+private def dumpProof (name : Name) : CoreM Unit := do
+  let info ← getConstInfo name
+  let some proof := info.value? true | throwError "missing proof"
+  let row := Json.arr #[toJson name.toString, encodeTerm info.type,
+    toJson (info.levelParams.map Name.toString), encodeTerm proof]
   IO.println ("EXPORT " ++ row.compress)

@@ -44,15 +44,14 @@ Lean は構文解析、暗黙引数の補完、証明項生成を担当し、Lea
 
 | 出力 | 件数 | 条件 |
 |---|---:|---|
-| signature | 17 | 標準定数の宇宙変数をすべて 1 にして型を比較 |
-| matched | 2 | L1.rec と L2.rec の宇宙変数をすべて 0 にして型を比較 |
+| signature | 48 | 標準定数の型を宇宙変数を保持して比較 |
+| matched | 2 | L1.rec と L2.rec の型を多相のまま比較 |
+| polymorphic | 1 | ex の型と証明項を宇宙変数を残して検査 |
 | upstream checked | 21 | 公式テスト由来の定義10件と証明項11件 |
 | upstream assumed | 2 | 型だけを登録した p と pAdd |
 | lesson checked | 14 | [教材用の宣言](../tools/Cases.lean)13件と Lean が作った補助証明1件 |
 
-signature では Quot、Quot.mk、Quot.lift、Quot.ind、Quot.sound、Eq、Eq.refl、Eq.rec、Nat.rec、Subtype、Subtype.mk、Subtype.val、Subtype.property、List、List.cons、List.rec、Bool.rec を比較します。同じ宇宙レベルを使う具体例なので、複数のレベル変数の入れ替わりまでは検出できません。
-
-matched では具体化した L1 と L2 を Ruby で再登録します。型名やコンストラクタ名に付いた固定のレベル引数を外し、Ruby 側に残す再帰子の結果レベルを 0 にします。比較するのは再帰子の型です。計算は別に [Ruby のテスト](../test/extended_test.rb) で確認します。
+signature の対象には商型、等式、再帰子、配列、文字列、固定幅整数の宣言が含まれます。全件は [upstream.rb の signatures](../tools/upstream.rb) にあります。matched では L1 と L2 の型とコンストラクタを読み込み、Ruby 側が生成した再帰子の型と比較します。計算は別に [Ruby のテスト](../test/extended_test.rb) で確認します。
 
 最後に次の3行が出ます。
 

@@ -270,3 +270,18 @@ Fin の第2フィールドの型は第1フィールドの値と上限に依存�
 Char は UInt32 の値とその妥当性の証明を保持する。Char.ofNat は元の自然数を先に調べる。たとえば 4294967361 は 32 ビットに縮めると 65 になるが、Unicode の上限を超えているため結果は 0 になる。サロゲート範囲も 0 に変換する。
 
 MiniLean.modPowBound と MiniLean.scalarValid は型を信頼する補題。前者は剰余が上限未満になること、後者は変換後の値が有効であることを表す。これらの補題の証明本体はまだ取り込んでいない。
+
+## 13　宇宙変数の順番も検査する
+
+二つの型 Sort u → Sort v と Sort v → Sort u に同じ値 u = v = 1 を代入すると、両方が Sort 1 → Sort 1 になり、誤りを見逃す。[Signature](../tools/signature.rb) は変数の名前を宣言順にそろえ、変数どうしの区別を残す。
+
+```mermaid
+flowchart TD
+  A["Lean の宣言と宇宙変数の順序"] --> B["Export.lean が param・succ・max・imax を木として保存"]
+  B --> C["宣言順に level0, level1 と改名"]
+  C --> D["Ruby で型自体の整形式性を検査"]
+  D --> E["Ruby の推論結果と定義的等価性を比較"]
+  E --> F["順序が入れ替わった関数型を拒否"]
+```
+
+[テスト](../test/signature_test.rb) では同じ関数型を使い、宇宙変数の宣言順だけを反転させる。型の比較に加え、公式の proofIrrelFVar.lean については多相の証明本体も Ruby に渡す。

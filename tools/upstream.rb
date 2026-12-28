@@ -60,10 +60,17 @@ commands = names.map { |name| "#eval dumpDecl `#{name} 0" }
 commands += ["#eval dumpDecl `ex 0", "#eval dumpDecl `ex 1"]
 families = %w[L1 L2]
 exports = families.flat_map { |f| [f, "#{f}.nil", "#{f}.cons", "#{f}.rec"] }
-commands.concat(exports.map { |name| "#eval dumpDecl `#{name} 0" })
+commands.concat(exports.map { |name| "#eval dumpSignature `#{name}" })
 signatures = %w[Quot Quot.mk Quot.lift Quot.ind Quot.sound Eq Eq.refl Eq.rec Nat.rec
-                Subtype Subtype.mk Subtype.val Subtype.property List List.cons List.rec Bool.rec]
-commands.concat(signatures.map { |name| "#eval dumpDecl `#{name} 1" })
+                Subtype Subtype.mk Subtype.val Subtype.property List List.cons List.rec Bool.rec
+                Array Array.mk Array.toList ByteArray ByteArray.mk ByteArray.data
+                ByteArray.IsValidUTF8 ByteArray.IsValidUTF8.intro String String.ofByteArray
+                String.isValidUTF8 String.toByteArray String.toUTF8 String.ofList List.utf8Encode
+                UInt8 UInt8.ofBitVec UInt8.toBitVec UInt8.ofNat UInt8.toNat
+                BitVec BitVec.ofFin BitVec.toFin BitVec.toNat BitVec.ofNat
+                Fin Fin.val Char Char.val Char.ofNat Char.toNat]
+commands << "#eval dumpProof `ex"
+commands.concat(signatures.map { |name| "#eval dumpSignature `#{name}" })
 parts = ["import Lean.CoreM", sources["inductive1"].split("universe u v").first,
          sources["etaFirst"], sources["proofIrrelFVar"],
          sources["kernel1"].lines.grep(/^def a[123] /),
@@ -75,35 +82,30 @@ File.write("tmp/Run.lean", parts.join("\n"), encoding: "UTF-8")
 out, status = Open3.capture2e("lean", "tmp/Run.lean")
 abort out unless status.success?
 rows = out.lines.grep(/^EXPORT /).map { |line| JSON.parse(line.delete_prefix("EXPORT ")) }
-abort "unexpected declarations" unless rows.map(&:first) == names + %w[ex ex] + exports + signatures
+abort "unexpected declarations" unless rows.map(&:first) == names + %w[ex ex] + exports + ['ex'] + signatures
 
 checker = MiniLean::Prelude.new
-# 同じ定数について Lean の型と Ruby が推論した型を比較する。
-rows.pop(signatures.size).each do |name, type, _|
-  count = case name
-          when "Quot.lift", "Eq.rec", "List.rec" then 2
-          else 1
-          end
-  checker.check(checker.const(name, *Array.new(count, 1)), translate(type))
-  puts "signature #{name}"
+require_relative "signature"
+rows.pop(signatures.size).each do |row|
+  name, type, params = row
+  signature = Signature.new(name, translate(type), params)
+  signature.compare(checker)
+  puts "signature #{signature.name}"
 end
 
-# L1 と L2 は u = 0 で固定し、型名から具体化済みのレベルを取り除く。
-def specialize(tree, names)
-  return tree unless tree.is_a?(Array)
-  return ["const", tree[1], []] if tree.first == "const" && names.include?(tree[1]) && tree.last == [0]
-  tree.map { |item| specialize(item, names) }
-end
+Signature.new(*rows.pop).replay(checker)
+puts "polymorphic ex"
 
-declarations = rows.pop(exports.size).to_h { |name, type, _| [name, specialize(translate(type), exports)] }
+declarations = rows.pop(exports.size).to_h { |row| [row.first, Signature.new(*row)] }
 families.each do |family|
+  definition = declarations.fetch(family)
   ctors = %w[nil cons].to_h do |suffix|
     name = "#{family}.#{suffix}"
-    [name, declarations.fetch(name)]
+    [name, declarations.fetch(name).type]
   end
-  checker.inductive({ family => [declarations.fetch(family), ctors] }, parameters: 1)
+  checker.inductive({ family => [definition.type, ctors] }, parameters: 1, levels: definition.params)
   rec = "#{family}.rec"
-  checker.check(checker.const(rec, 0), declarations.fetch(rec))
+  declarations.fetch(rec).compare(checker)
   puts "matched #{rec}"
 end
 
