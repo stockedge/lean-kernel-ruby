@@ -1,0 +1,218 @@
+# 帰納型と商型を Ruby で追う
+
+[入門編](guide.md) ｜ [実装と検査の対応表](coverage.md) ｜ [再現手順](tests.md)
+
+入門編では、関数の型が分かっている状態から始めた。ここでは型そのものを新しく定義する。次のコマンドで、この章に出てくる計算だけを試せる。
+
+```sh
+ruby test/all.rb -n "/polymorphic_list|indexed_recursion|nested_list|quotient/"
+```
+
+## 1　リストの宣言に何が含まれるか
+
+次の型は、どの要素型 A に対しても、空のリストと先頭に一つ要素を足したリストを作れると宣言する。
+
+```lean
+inductive L (A : Type) where
+  | nil : L A
+  | cons : A → L A → L A
+```
+
+下はリポジトリ直下の irb に貼り付けられる例。標準の List とは別に L を登録する。
+
+```ruby
+require_relative "lib/prelude"
+include MiniLean::Terms
+k = MiniLean::Prelude.new
+list = const("L")
+empty = forall(sort(1)) { |a| app(list, a) }
+cons = forall(sort(1)) { |a| pi(a, pi(app(list, a), app(list, a))) }
+ctors = { "nil" => empty, "cons" => cons }
+k.inductive({ "L" => [pi(sort(1), sort(1)), ctors] }, parameters: 1)
+```
+
+`forall` は引数を一意な札で表し、ブロックを閉じるときに札を変数番号に戻す。[binders.rb](../lib/binders.rb) の telescope は逆向きに Π を開く。札を使うと、内側で引数が増えても A が何番かを手で数えずに済む。
+
+```mermaid
+flowchart TD
+  A["inductive を呼ぶ"] --> B["型の末尾が Sort か確認"]
+  B --> C["型名を仮登録"]
+  C --> D["各コンストラクタの型を検査"]
+  D --> E["戻り先・共通パラメータ・宇宙・正値性を確認"]
+  E --> F["再帰子の型を組み立てて検査"]
+  F --> G["型・コンストラクタ・再帰子が利用可能"]
+  D -->|失敗| R["登録前の環境を復元"]
+  E -->|失敗| R
+  F -->|失敗| R
+```
+
+型名を先に登録するのは cons の引数に L が出てくるからだ。途中で失敗したとき L だけが残ると、以後の検査で未完成の宣言を使えてしまう。[test_positivity_and_rollback](../test/extended_test.rb) は拒否後に両方の名前が消えたことも確かめる。
+
+## 2　再帰子を組み立てる
+
+再帰子とは、値の作り方ごとに処理を一つ渡して結果を得る関数だ。どんな型の結果が欲しいかを表す関数を motive と呼ぶ。リストの長さなら、どのリストに対しても結果の型は Nat になる。
+
+```text
+L.rec の引数                         長さを求める場合
+A  : Type                            Nat
+C  : L A → Sort v                    fun _ => Nat
+z  : C nil                           0
+s  : (x : A) → (xs : L A) →
+     C xs → C (cons x xs)            fun x xs ih => ih + 1
+ys : L A                             [4, 9]
+────────────────────────────────────────────────────
+結果 : C ys                          2
+```
+
+[branch_type](../lib/recursor.rb) はコンストラクタの元の引数 x と xs の後ろに、再帰的な引数 xs に対する結果 ih を追加する。この ih が証明では帰納法の仮定になる。実行時には [reduce_recursor](../lib/recursor.rb) が同じ順番で引数を組み立て直す。
+
+```mermaid
+sequenceDiagram
+  participant A as 長さ 4と9のリスト
+  participant B as 長さ 9のリスト
+  participant C as 長さ 空リスト
+  A->>B: cons の末尾を再帰処理
+  B->>C: cons の末尾を再帰処理
+  C-->>B: nil の分岐で 0
+  B-->>A: ih に 1 を足して 1
+  A-->>A: ih に 1 を足して 2
+```
+
+先ほどの irb の続きで計算できる。
+
+```ruby
+n = const("Nat")
+t = app(list, n)
+xs = app(const("nil"), n)
+[9, 4].each { |x| xs = app(const("cons"), n, nat(x), xs) }
+step = lam(n, lam(t, lam(n, app(const("Nat.add"), var(0), nat(1)))))
+term = app(const("L.rec", 1), n, lam(t, n), nat(0), step, xs)
+k.check(term, n) # true
+k.whnf(term)     # ["nat", 2]
+```
+
+## 3　パラメータと添字を分ける
+
+`Vec A n` で A は再帰の途中も同じだが、長さ n は変わる。前者をパラメータ、後者を添字と呼ぶ。実装では共通の先頭引数の個数を parameters で指定する。
+
+```text
+同じ A を保つ                      添字は 1 ずつ増える
+Vec A 0  ── cons a ──▶ Vec A 1  ── cons b ──▶ Vec A 2
+   ▲                     ▲                     │
+   └──── 再帰で戻る ─────┴──── 再帰で戻る ─────┘
+```
+
+[添字付き再帰のテスト](../test/boundary_test.rb) は要素を省いた V で、値が V 2 なのに添字 1 を渡すと拒否されることも確認する。再帰呼び出しでは、対象のコンストラクタ型に実引数を代入し、子の型から添字を取得する。
+
+## 4　どこに再帰が現れてよいか
+
+[analyze_branch](../lib/inductive.rb) が調べる対象は、コンストラクタの各フィールドの型である。
+
+| フィールド型 | 結果 | 理由 |
+|---|---|---|
+| Tree | 受理 | 子を直接取り出せる |
+| Nat → Tree | 受理 | 番号を与えると子を取り出せる |
+| Tree → Nat | 拒否 | フィールドが Tree を入力に要求する |
+| (Tree → Nat) → Nat | 拒否 | 外側の引数型に Tree が含まれる |
+
+これが厳密な正値性の検査で扱う基本形だ。Nat → Tree のとき、帰納法の仮定も関数になり、番号 i を与えると子 i の計算結果を返す。引数を閉じる前に外側の自由変数をずらす処理は close_open にある。
+
+### 相互再帰と入れ子
+
+```mermaid
+flowchart LR
+  subgraph M["相互再帰"]
+    E["Even"] -->|es の引数| O["Odd"]
+    O -->|os の引数| E
+  end
+  subgraph N["入れ子の展開"]
+    T["Tree"] -->|node の子たち| L["List Tree"]
+    L -->|cons の先頭| T
+    L -->|cons の末尾| L
+  end
+```
+
+左では二つの型に対する motive を先に並べ、全分岐を共有する。右では [nested.rb](../lib/nested.rb) が登録済みの容器型を Tree 用に具体化する。葉を数える場合、leaf は 1、node は子の合計、nil は 0、cons は先頭と末尾の和になる。[実行例](../test/nested_test.rb) では二枚の葉を数える。補助再帰子の名前は Tree.nested.rec になる。
+
+親型が Rose A のようにパラメータを取るときは、A を札に置き換えてから容器を探す。List (List Tree) のように重なる場合は、外側のリスト、内側のリストの順に motive を生成する。両方のコンストラクタ名が同じなので、分岐表は型ごとに分けてある。
+
+## 5　Prop とデータの境界
+
+同じ命題の証明は定義的に等しく扱える。もし自然数を隠した存在証明から自由に数を取り出せると、異なる自然数を隠した二つの証明を区別できてしまう。
+
+```mermaid
+flowchart TD
+  P{"帰納型は常に Type 以上か"} -->|はい| A["データへの除去を許す"]
+  P -->|いいえ| Z{"コンストラクタ数"}
+  Z -->|ゼロ| A
+  Z -->|複数| R["結果を Prop に制限"]
+  Z -->|一つ| F{"全フィールドが証明か添字から得られるか"}
+  F -->|はい| A
+  F -->|いいえ| R
+```
+
+制約は再帰子の motive の宇宙に反映する。直接の射影にも独立した検査がある。等式 Eq は特別な例になる。唯一のコンストラクタ refl がパラメータ以外のフィールドを持たないため、添字が一致するときは証明が変数でも再帰子を簡約できる。これが [K 規則のテスト](../test/context_test.rb) で扱う場面だ。
+
+## 6　依存するフィールドと構造体 η
+
+Pack が型 A と値 x : A を持つとする。p の第2フィールドの型を求めるには、第1フィールドの値が必要になる。
+
+```text
+p : Pack
+├─ proj 0 p : Type
+└─ proj 1 p : proj 0 p
+               └── p が pack Nat 8 なら Nat に簡約
+```
+
+[projection_type](../lib/recursor.rb) は先行フィールドの位置へ射影式を代入する。p が未知でも型を求められる。逆に `pack (proj 0 p) (proj 1 p)` を p と比べると、[record_eta?](../lib/reduction.rb) が各フィールドを順に比較する。
+
+## 7　商型で代表元の選び方を忘れる
+
+ある関係 r で結び付いた元を同一視したいとき、Quot.mk で元を商へ送る。商から値を取り出すには、関係で結ばれた代表元のどちらを選んでも同じ結果を返すことを示す。
+
+```mermaid
+flowchart LR
+  X["代表元 x"] -->|Quot.mk| Q["商の値 q"]
+  Y["代表元 y"] -->|Quot.mk| Q
+  X -->|f| FX["f x"]
+  Y -->|f| FY["f y"]
+  FX <-->|r x y なら等しいという証明| FY
+  Q -->|Quot.lift| B["一意に決まる結果"]
+```
+
+| 操作 | 役割 |
+|---|---|
+| Quot.mk | 代表元を商へ送る |
+| Quot.lift | f と整合性の証明を受け取ってデータを計算する |
+| Quot.ind | 全代表元で成り立つことから、商の全要素での命題を示す |
+| Quot.sound | 関係から商での等式を与える公理 |
+
+[quotient.rb](../lib/quotient.rb) では、証拠が必要なことを lift の関数型に書き込む。型検査後の計算では `lift f h (mk a)` は `f a` になる。h の内容を実行する必要はない。Quot.sound が与える等式には証明が必要であり、異なる代表元を常に計算だけで同一視する規則はない。
+
+[Cases.lean](../tools/Cases.lean) の liftZero はどの代表元にも 0 を返すため、整合性は反射律で示せる。[Ruby のテスト](../test/extended_test.rb) では関係を等式にして恒等関数を持ち上げる。証拠の代わりに恒等関数そのものを渡すと拒否される。
+
+## 8　宇宙変数を含む型の比較
+
+[levels.rb](../lib/levels.rb) の `leq?` は u ≤ v をすべての代入について判定する。imax a b は b が 0 なら 0、それ以外なら max a b となる。
+
+```text
+imax u v と max u v はいつ一致するか
+├─ v = 0
+│  ├─ u = 0  → 0 と 0
+│  └─ u > 0  → 0 と u   ← 反例
+└─ v > 0     → どちらも max u v
+```
+
+各変数をゼロと正に分けた後、式を定数と「変数 + オフセット」の最大値として表す。変数の値は上限なく大きくできるので、左辺の各変数には右辺で同じ変数の十分大きなオフセットが必要になる。定数は右辺の最小値と比較すればよい。変数が n 個なら最大 2 の n 乗の分岐があり、教材では追跡の容易さを優先している。
+
+## 9　相互定義を安全な宣言から隔離する
+
+[environment.rb](../lib/environment.rb) の mutual は、まずグループ全体の型を既存の環境で検査する。次に全員の名前を登録してから本体を検査する。こうすれば、関数 a の本体から後続の関数 b を呼ぶことができる。
+
+| 検査中の宣言 | safe を参照 | partial を参照 | unsafe を参照 |
+|---|---|---|---|
+| safe | 可 | 不可 | 不可 |
+| partial | 可 | 可 | 不可 |
+| unsafe | 可 | 可 | 可 |
+
+相互に呼び続ける本体を通常の簡約で展開すると、型検査が終了しない可能性がある。教材では本体を検査した後、型と参照制限だけを残す。[境界テスト](../test/boundary_test.rb) では partial から unsafe を呼ぼうとしたときの拒否と、失敗した宣言名が再利用できることを確認する。

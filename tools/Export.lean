@@ -12,6 +12,8 @@ private partial def encodeTerm : Expr → Json
   | .forallE _ a b _ => node "pi" [encodeTerm a, encodeTerm b]
   | .letE _ a v b _ => node "let" [encodeTerm a, encodeTerm v, encodeTerm b]
   | .lit (.natVal n) => node "nat" [toJson n]
+  | .lit (.strVal s) => node "str" [toJson s]
+  | .proj n i e => node "proj" [toJson n.toString, toJson i, encodeTerm e]
   | .mdata _ e => encodeTerm e
   | _ => Json.null
 

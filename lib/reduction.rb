@@ -5,8 +5,16 @@ module MiniLean
     # 弱頭正規形。λ の内側には入らず、関数の形が見えたら止まる。
     def whnf(term)
       case term
-      in ["const", _, _] if @values.key?(term)
-        whnf(@values.fetch(term)) # δ
+      in ["mdata", _, body] then whnf(body)
+      in ["fvar", _]
+        value = local_entry(term).last
+        value ? whnf(value) : term
+      in ["const", _, _]
+        value = lookup(term, body: true)
+        value ? whnf(value) : term
+      in ["proj", name, i, value]
+        field = reduce_projection(name, i, value)
+        field ? whnf(field) : term
       in ["let", _, value, body]
         whnf(substitute(body, value)) # ζ
       in ["app", fn, arg]
@@ -22,7 +30,15 @@ module MiniLean
       return true if a == b
       return true if same_proposition?(a, b, ctx)
 
+      return true if unit_like?(a, b, ctx)
+      return true if record_eta?(a, b, ctx) || record_eta?(b, a, ctx)
       case [a, b]
+      in [["sort", u], ["sort", v]]
+        Levels.equal?(u, v)
+      in [["const", n, us], ["const", ^n, vs]]
+        us.size == vs.size && us.zip(vs).all? { |u, v| Levels.equal?(u, v) }
+      in [["proj", n, i, x], ["proj", ^n, ^i, y]]
+        equal_terms?(x, y, ctx)
       in [["app", f, x], ["app", g, y]]
         equal_terms?(f, g, ctx) && equal_terms?(x, y, ctx)
       in [[tag, d, x], [^tag, e, y]] if %w[lam pi].include?(tag)
@@ -45,11 +61,41 @@ module MiniLean
         case [whnf(x), whnf(arg)]
         in [["nat", m], ["nat", n]] then nat(m + n)
         in [a, ["nat", 0]] then a
+        in [a, ["nat", 1]] then app(const("Nat.succ"), a)
         else app(fn, arg)
         end
-      in ["app", ["app", ["app", ["const", "Nat.rec", []], _], zero], step]
+      in ["app", ["app", ["app", ["const", "Nat.rec", _], _], zero], step]
         recurse_nat(fn, zero, step, whnf(arg))
-      else app(fn, arg)
+      else
+        term = app(fn, arg)
+        head, args = spine(term)
+        return term unless head.first == "const"
+        name = head[1]
+        result = if @recursors.key?(name)
+                   reduce_recursor(head, args)
+                 elsif %w[Quot.lift Quot.ind].include?(name)
+                   reduce_quotient(name, args)
+                 else
+                   primitive(name, args)
+                 end
+        result ? whnf(result) : term
+      end
+    end
+
+    def unit_like?(a, b, ctx)
+      type = whnf(infer(a, ctx))
+      head, = spine(type)
+      return false unless head.first == "const" && @records[head[1]]&.last == 0
+      equal_terms?(type, infer(b, ctx), ctx)
+    end
+
+    def record_eta?(a, b, ctx)
+      head, args = spine(a)
+      return false unless head.first == "const"
+      @records.any? do |name, (count, ctor, size)|
+        next false unless head[1] == ctor && args.size == count + size
+        next false unless equal_terms?(infer(a, ctx), infer(b, ctx), ctx)
+        size.times.all? { |i| equal_terms?(args[count + i], proj(name, i, b), ctx) }
       end
     end
 
@@ -57,6 +103,8 @@ module MiniLean
     def recurse_nat(fn, zero, step, n)
       case n
       in ["nat", 0] then whnf(zero)
+      in ["app", ["const", "Nat.succ", []], prev]
+        whnf(app(step, prev, app(fn, prev)))
       in ["nat", k]
         prev = nat(k - 1)
         whnf(app(step, prev, app(fn, prev)))
@@ -76,7 +124,8 @@ module MiniLean
     # h₁ : P と h₂ : P は、P : Prop のとき等しい。
     def same_proposition?(a, b, ctx)
       type = infer(a, ctx)
-      return false unless whnf(infer(type, ctx)) == sort(0)
+      kind = whnf(infer(type, ctx))
+      return false unless kind.first == "sort" && Levels.equal?(kind.last, 0)
 
       equal_terms?(type, infer(b, ctx), ctx)
     end

@@ -1,26 +1,50 @@
 # frozen_string_literal: true
 
 require_relative "terms"
+require_relative "context"
+require_relative "binders"
+require_relative "levels"
+require_relative "environment"
+require_relative "inductive"
+require_relative "recursor"
+require_relative "nested"
+require_relative "quotient"
+require_relative "primitives"
 require_relative "reduction"
 
 module MiniLean
   class Checker
     include Terms
+    include Context
+    include Environment
+    include Inductive
+    include Quotient
+    include Primitives
     include Reduction
 
     def initialize
+      @restrictions = {}
+      @safety = :safe
+      @locals = {}
+      @schemes = {}
+      @params = []
+      @recursors = {}
+      @records = {}
+      @containers = {}
       @types = {}
       @values = {}
     end
 
     # 型と本体の検査が両方済むまで、名前を環境に加えない。
-    def declare(name, type, value = nil, levels: [])
+    def declare(name, type, value = nil, levels: [], opaque: false)
+      closed_declaration!
+      levels.each { |u| validate_level(u) }
       key = const(name, *levels)
-      raise Error, "duplicate: #{name}" if @types.key?(key)
+      raise Error, "duplicate: #{name}" if @types.key?(key) || @schemes.key?(name)
       universe(type)
       check(value, type) unless value.nil?
       @types[key] = type
-      @values[key] = value if value
+      @values[key] = value if value && !opaque
       key
     end
 
@@ -41,19 +65,27 @@ module MiniLean
     # context[0] は直近の束縛。各型はその束縛を追加する直前の文脈で保存する。
     def infer(term, context = [])
       case term
-      in ["sort", Integer => u] if u >= 0
-        sort(u + 1)
+      in ["fvar", _] then local_entry(term).first
+      in ["mdata", _, body] then infer(body, context)
+      in ["sort", u]
+        validate_level(u)
+        sort(Levels.succ(u))
+      in ["proj", name, index, value]
+        projection_type(name, index, value, context)
+      in ["str", String]
+        lookup(const("String"))
+        const("String")
       in ["nat", Integer => n] if n >= 0
         @types.fetch(const("Nat")) { raise Error, "Nat missing" }
         const("Nat")
-      in ["const", name, _]
-        @types.fetch(term) { raise Error, "unknown: #{name}" }
+      in ["const", String, Array]
+        lookup(term)
       in ["var", Integer => i] if i >= 0 && i < context.size
         shift(context[i], i + 1)
       in ["pi", domain, body]
         u = universe(domain, context)
         v = universe(body, [domain, *context])
-        sort(v.zero? ? 0 : [u, v].max) # imax u v
+        sort(Levels.imax(u, v)) # imax u v
       in ["lam", domain, body]
         universe(domain, context)
         pi(domain, infer(body, [domain, *context]))

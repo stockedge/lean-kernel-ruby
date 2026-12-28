@@ -3,7 +3,7 @@
 `fun (A : Type) (x : A) => x` に `Nat` と `7` を渡すと、なぜ答えの型まで分かるのか。
 Ruby の配列とパターンマッチで、証明項を検査する仕組みを追う教材です。
 
-**[図解で読む実装ガイド](docs/guide.md)** ・ [公式テストの再現手順](docs/tests.md) ・ [Lean 公式の型理論解説](https://lean-lang.org/doc/reference/latest/The-Type-System/)
+**[図解入門](docs/guide.md)** ・ **[帰納型と商型の図解](docs/advanced.md)** ・ [実装と検査の対応表](docs/coverage.md) ・ [公式テストの再現手順](docs/tests.md) ・ [Lean 公式の型理論解説](https://lean-lang.org/doc/reference/latest/The-Type-System/)
 
 ```mermaid
 flowchart LR
@@ -23,7 +23,7 @@ Ruby 3.2 以上を想定。動作確認には Ruby 4.0.10 を使いました。�
 ```sh
 ruby tools/demo.rb
 gem install minitest
-ruby test/checker_test.rb
+ruby test/all.rb
 ```
 
 デモでは各項の構造、型、計算結果を順に表示します。最後の `type` は `["const", "Nat", []]`、`whnf` は `["nat", 7]` になります。
@@ -39,9 +39,19 @@ ruby test/checker_test.rb
 
 ## 実装範囲
 
-Lean 4 の一部を学ぶための小さな再実装です。具体的な宇宙レベル、依存関数、let、定数、β・δ・ζ 簡約、関数 η、証明無関係性、自然数の加算と限定した再帰子を扱います。
+依存型と宇宙多相、帰納型からの再帰子生成、相互再帰、添字付き再帰、入れ子の基本例、依存射影、商型、証明無関係性、自然数演算などを Ruby で実行できます。
 
-任意の Lean ファイルを直接実行する機能、一般の帰納型の登録・正値性検査、商型、構造体の射影、記号的な宇宙制約、タクティクの実装はありません。定数の型と変換規則を一部信頼します。外部の証明の安全性を保証する用途には使えません。
+| 応用編 | ファイル | 読むときの問い |
+|---|---|---|
+| 宇宙 | [levels.rb](lib/levels.rb) | imax はどんなときに 0 になるか |
+| 帰納型 | [inductive.rb](lib/inductive.rb) | どんな再帰を拒否するか |
+| 再帰子 | [recursor.rb](lib/recursor.rb) | 帰納法の仮定をどこに足すか |
+| 入れ子 | [nested.rb](lib/nested.rb) | Tree と List Tree をどう同時に処理するか |
+| 商型 | [quotient.rb](lib/quotient.rb) | 代表元の選択によらないことをどう要求するか |
+
+Lean 4.37.1 と curl があれば `ruby tools/upstream.rb` で公式の宣言や証明項と照合できます。公式の6ファイルから選んだ例、標準定数17個の型、教材用の Lean 宣言8件を別々に記録します。
+
+教育用実装です。添字付き容器を介した入れ子、非停止定義の扱い、等価性判定の探索戦略、文字列の内部構造などに公式版との差があります。[対応表と制限](docs/coverage.md)を確認してください。外部の証明の安全性を保証する用途には使えません。
 
 ## ライセンス
 

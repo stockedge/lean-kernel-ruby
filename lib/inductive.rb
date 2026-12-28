@@ -1,0 +1,117 @@
+# frozen_string_literal: true
+
+module MiniLean
+  module Inductive
+    Family = Struct.new(:name, :indices, :level, :motive, :cases, :specialization)
+    Branch = Struct.new(:name, :fields, :indices, :calls, :constructor, :skip)
+    Call = Struct.new(:position, :arguments, :target, :indices)
+
+    # families は { 名前 => [型, { コンストラクタ名 => 型 }] }。
+    # 共通の先頭引数だけをパラメータとして扱う。
+    def inductive(families, parameters: 0, levels: [])
+      saved = [@schemes, @recursors, @records].map(&:dup)
+      with_levels(levels) do
+        group, params = prepare_families(families, parameters, levels)
+        group.each do |family|
+          families.fetch(family.name).last.each do |name, type|
+            polymorphic(name, levels, type)
+            family.cases << analyze_branch(group, family, params, name, type, levels)
+          end
+        end
+        install_recursors(group, params, levels)
+        if group.one? && group.first.indices.empty? && parameters.positive?
+          @containers[group.first.name] = [parameters, group.first.cases.map(&:name)]
+        end
+      end
+    rescue Error
+      @schemes, @recursors, @records = saved
+      raise
+    end
+
+    private
+
+    def prepare_families(families, count, levels)
+      raise Error, "empty group" if families.empty? || count.negative?
+      params = telescope(families.values.first.first).first.take(count)
+      raise Error, "missing parameters" unless params.size == count
+      group = families.map do |name, (type, _)|
+        indices, result = telescope(open_params(type, params))
+        raise Error, "family must end in Sort" unless result.first == "sort"
+        Family.new(name, indices, result.last, local, [])
+      end
+      group.each do |family|
+        type = families.fetch(family.name).first
+        universe(type) # 相互参照はコンストラクタからのみ許す
+        raise Error, "different universes" unless Levels.equal?(family.level, group.first.level)
+      end
+      families.each { |name, (type, _)| polymorphic(name, levels, type) }
+      [group, params]
+    end
+
+    def open_params(type, params)
+      params.each do |x, domain|
+        raise Error, "parameter mismatch" unless type.first == "pi" && type[1] == domain
+        type = substitute(type[2], x)
+      end
+      type
+    end
+
+    def occurs?(tree, group)
+      return false unless tree.is_a?(Array)
+      return group.any? { |f| f.name == tree[1] } if tree.first == "const"
+      tree.any? { |child| occurs?(child, group) }
+    end
+
+    def family_use(term, group, params, levels)
+      specialized = group.find { |family| family.specialization == term }
+      return [specialized, []] if specialized
+      head, args = spine(term)
+      target = group.find { |f| head == const(f.name, *levels) }
+      raise Error, "unexpected family" unless target
+      raise Error, "nonuniform parameters" unless args.take(params.size) == params.map(&:first)
+      indices = args.drop(params.size)
+      raise Error, "recursive index" if occurs?(indices, group)
+      [target, indices]
+    end
+
+    def analyze_branch(group, owner, params, name, type, levels)
+      fields, result = telescope(open_params(type, params))
+      target, indices = family_use(result, group, params, levels)
+      raise Error, "wrong constructor result" unless target == owner
+      calls = []
+      fields.each_with_index do |(_, domain), position|
+        u = field_level(params + fields.take(position), domain)
+        unless Levels.equal?(owner.level, 0) || Levels.leq?(u, owner.level)
+          raise Error, "field universe too large"
+        end
+        next unless occurs?(domain, group)
+        arguments, codomain = telescope(domain)
+        raise Error, "negative occurrence" if occurs?(arguments, group)
+        child, child_indices = family_use(codomain, group, params, levels)
+        calls << Call.new(position, arguments, child.name, child_indices)
+      end
+      Branch.new(name, fields, indices, calls)
+    end
+
+    # 文脈に戻してから型の宇宙を調べる。外側の Π の宇宙は数えない。
+    def field_level(prefix, domain)
+      term = close(prefix, domain)
+      ctx = []
+      prefix.size.times do
+        ctx.unshift(term[1])
+        term = term[2]
+      end
+      universe(term, ctx)
+    end
+
+    def small_elimination?(family, params)
+      return false if Levels.leq?(1, family.level) || family.cases.empty?
+      return true if family.cases.size > 1
+      branch = family.cases.first
+      branch.fields.each_with_index.any? do |(x, type), i|
+        !branch.indices.include?(x) &&
+          !Levels.equal?(field_level(params + branch.fields.take(i), type), 0)
+      end
+    end
+  end
+end

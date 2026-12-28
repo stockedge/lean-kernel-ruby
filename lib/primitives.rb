@@ -1,0 +1,69 @@
+# frozen_string_literal: true
+
+module MiniLean
+  module Primitives
+    OPERATIONS = {
+      "sub" => ->(a, b) { [a - b, 0].max },
+      "mul" => :*.to_proc, "pow" => :**.to_proc,
+      "div" => ->(a, b) { b.zero? ? 0 : a / b },
+      "mod" => ->(a, b) { b.zero? ? a : a % b },
+      "gcd" => :gcd.to_proc, "land" => ->(a, b) { a & b },
+      "lor" => :|.to_proc, "xor" => :^.to_proc,
+      "shiftLeft" => :<<.to_proc, "shiftRight" => :>>.to_proc,
+      "beq" => :==.to_proc, "ble" => :<=.to_proc
+    }.freeze
+
+    def install_primitives
+      n = const("Nat")
+      declare("String", sort(1))
+      declare("Nat.zero", n, nat(0))
+      declare("Nat.succ", pi(n, n))
+      inductive({ "Bool" => [sort(1), { "Bool.false" => const("Bool"), "Bool.true" => const("Bool") }] })
+      OPERATIONS.each_key do |op|
+        result = %w[beq ble].include?(op) ? const("Bool") : n
+        declare("Nat.#{op}", pi(n, pi(n, result)))
+      end
+    end
+
+    private
+
+    def decode_string(chars)
+      text = +""
+      loop do
+        head, args = spine(whnf(chars))
+        return string(text) if head == const("List.nil", 0)
+        return unless head == const("List.cons", 0) && args.size == 3
+        char, codes = spine(whnf(args[1]))
+        return unless char == const("Char.ofNat") && codes.one?
+        code = whnf(codes.first)
+        return unless code.first == "nat"
+        n = code.last
+        text << (n <= 0x10ffff && !n.between?(0xd800, 0xdfff) ? n : 0)
+        chars = args.last
+      end
+    end
+
+    def primitive(name, args)
+      return decode_string(args.first) if name == "String.ofList" && args.one?
+      return unless name.start_with?("Nat.")
+      if name == "Nat.succ" && args.one?
+        arg = whnf(args.first)
+        return nat(arg.last + 1) if arg.first == "nat"
+      end
+      op = OPERATIONS[name.delete_prefix("Nat.")]
+      return unless op && args.size == 2
+      values = args.map { |x| whnf(x) }
+      return unless values.all? { |value| value.first == "nat" }
+      a, b = values.map(&:last)
+      # 巨大な整数を確保する前に見積もる。教材では上限を 1 MiB とする。
+      bits = case name
+             when "Nat.pow" then a <= 1 ? 1 : a.bit_length * b
+             when "Nat.shiftLeft" then a.bit_length + b
+             else 0
+             end
+      raise Error, "numeric reduction too large" if bits > 8 * 1024 * 1024
+      result = op.call(a, b)
+      result.is_a?(Integer) ? nat(result) : const("Bool.#{result}")
+    end
+  end
+end

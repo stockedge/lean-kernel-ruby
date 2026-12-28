@@ -18,6 +18,10 @@ module MiniLean
     def map_vars(term, depth = 0, &visit)
       case term
       in ["var", i] then visit.call(i, depth)
+      in ["mdata", data, body]
+        ["mdata", data, map_vars(body, depth, &visit)]
+      in ["proj", name, i, value]
+        proj(name, i, map_vars(value, depth, &visit))
       in ["app", f, a]
         app(map_vars(f, depth, &visit), map_vars(a, depth, &visit))
       in ["lam" | "pi" => tag, a, b]

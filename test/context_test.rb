@@ -1,0 +1,49 @@
+# frozen_string_literal: true
+
+require "minitest/autorun"
+require_relative "../lib/prelude"
+
+class ContextTest < Minitest::Test
+  include MiniLean::Terms
+
+  def setup
+    @k = MiniLean::Prelude.new
+  end
+
+  def test_scoped_locals
+    escaped = @k.assuming(sort(1)) do |a|
+      @k.assuming(a) do |x|
+        assert_equal a, @k.infer(x)
+        assert_raises(MiniLean::Error) { @k.declare("leak", a, x) }
+        x
+      end
+    end
+    assert_raises(MiniLean::Error) { @k.infer(escaped) }
+    @k.assuming(const("Nat"), nat(5)) do |x|
+      assert_equal nat(5), @k.whnf(["mdata", "source", x])
+    end
+    assert_raises(MiniLean::Error) { @k.infer(["mvar", 0]) }
+  end
+
+  def test_unit_like
+    one = const("One")
+    @k.inductive({ "One" => [sort(1), { "unit" => one }] })
+    x = @k.declare("x", one)
+    y = @k.declare("y", one)
+    assert @k.equal_terms?(x, y)
+    refute @k.equal_terms?(x, nat(0))
+  end
+
+  def test_k_rule
+    p = const("OnlyZero")
+    @k.inductive({ "OnlyZero" => [pi(const("Nat"), sort(0)), { "base" => app(p, nat(0)) }] })
+    motive = lambda_of(const("Nat")) { |n| lam(app(p, n), const("Nat")) }
+    rec = app(const("OnlyZero.rec", 1), motive, nat(9))
+    h = @k.declare("h", app(p, nat(0)))
+    assert @k.check(app(rec, nat(0), h), const("Nat"))
+    assert_equal nat(9), @k.whnf(app(rec, nat(0), h))
+    impossible = @k.declare("impossible", app(p, nat(1)))
+    stuck = app(rec, nat(1), impossible)
+    assert_equal stuck, @k.whnf(stuck)
+  end
+end

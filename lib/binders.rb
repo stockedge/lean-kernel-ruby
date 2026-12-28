@@ -1,0 +1,64 @@
+# frozen_string_literal: true
+
+module MiniLean
+  module Terms
+    def proj(name, index, term) = ["proj", name, index, term]
+    def string(text) = ["str", text]
+
+    # 左結合した ((f x) y) を f と [x, y] に戻す。
+    def spine(term)
+      args = []
+      while term.first == "app"
+        args.unshift(term[2])
+        term = term[1]
+      end
+      [term, args]
+    end
+
+    # 束縛を組み立てる間だけ、一意な札を変数名として使う。
+    def local = ["local", Object.new]
+    def forall(type, &block) = binder("pi", type, &block)
+    def lambda_of(type, &block) = binder("lam", type, &block)
+
+    def binder(tag, type)
+      x = local
+      [tag, type, abstract_local(yield(x), x)]
+    end
+
+    def abstract_local(term, x, depth = 0)
+      return var(depth) if term == x
+      case term
+      in ["pi" | "lam" => tag, a, b]
+        [tag, abstract_local(a, x, depth), abstract_local(b, x, depth + 1)]
+      in ["app", f, a]
+        app(abstract_local(f, x, depth), abstract_local(a, x, depth))
+      in ["mdata", data, body]
+        ["mdata", data, abstract_local(body, x, depth)]
+      in ["proj", name, i, t]
+        proj(name, i, abstract_local(t, x, depth))
+      in ["let", a, v, b]
+        bind(abstract_local(a, x, depth), abstract_local(v, x, depth),
+             abstract_local(b, x, depth + 1))
+      else term
+      end
+    end
+
+    # Π の列を開く。後ろの型が前の変数を参照できる。
+    def telescope(type)
+      fields = []
+      while type.first == "pi"
+        x = local
+        fields << [x, type[1]]
+        type = substitute(type[2], x)
+      end
+      [fields, type]
+    end
+
+    def close(fields, result, tag = "pi")
+      fields.reverse_each do |x, type|
+        result = [tag, type, abstract_local(result, x)]
+      end
+      result
+    end
+  end
+end

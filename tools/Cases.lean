@@ -1,0 +1,20 @@
+-- 入力を変えても結果が変わらない関数を、商の上へ持ち上げる。
+def liftZero (r : Nat → Nat → Prop) (q : Quot r) : Nat :=
+  Quot.lift (fun _ : Nat ↦ 0) (fun _ _ _ ↦ rfl) q
+
+theorem liftZero_mk (r : Nat → Nat → Prop) (a : Nat) :
+    liftZero r (Quot.mk r a) = 0 := rfl
+
+theorem quotientCases (r : Nat → Nat → Prop) (q : Quot r) :
+    liftZero r q = 0 :=
+  @Quot.ind Nat r (fun z ↦ liftZero r z = 0) (fun _ ↦ rfl) q
+
+def projectValue (p : Nat → Prop) (x : Subtype p) : Nat := x.val
+
+theorem project_mk (p : Nat → Prop) (n : Nat) (h : p n) :
+    projectValue p ⟨n, h⟩ = n := rfl
+
+def greeting : String := "こんにちは"
+
+theorem subtypeEta (p : Nat → Prop) (x : Subtype p) :
+    Subtype.mk x.val x.property = x := rfl

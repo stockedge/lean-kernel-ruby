@@ -9,10 +9,11 @@ elan toolchain install leanprover/lean4:v4.37.1
 ruby tools/upstream.rb
 ```
 
-初回は [Lean 4 の tests/elab](https://github.com/leanprover/lean4/tree/6be762c4573d467cf3159beda61a8e74cc269a36/tests/elab) から5ファイルを tmp に取得します。再実行時も SHA-256 を照合します。ハッシュが一致しない場合は停止します。ローカルで修正したファイルがあれば別の場所に保存してから、該当するキャッシュを取り除いて再取得してください。
+初回は [Lean 4 の tests/elab](https://github.com/leanprover/lean4/tree/6be762c4573d467cf3159beda61a8e74cc269a36/tests/elab) から6ファイルを tmp に取得します。再実行時も SHA-256 を照合します。ハッシュが一致しない場合は停止します。ローカルで修正したファイルがあれば別の場所に保存してから、該当するキャッシュを取り除いて再取得してください。
 
 | ファイル | 使う箇所 | Ruby が確認すること |
 |---|---|---|
+| inductive1.lean | L1 と L2 と各コンストラクタ | Ruby が生成した再帰子2個の型と公式の型を比較 |
 | kernel1.lean | a1〜a3 と期待値2件 | 100 + 100 は 200 と等しく、20 と異なる |
 | kernel2.lean | c1、c2 と期待値1件 | 30000000000 + 10000000000 は 40000000000 と等しい |
 | eta.lean | aux1〜aux5 | 関数定義5個の型。上流の η 変換ログは比較しない |
@@ -39,7 +40,21 @@ Lean は構文解析、暗黙引数の補完、証明項生成を担当し、Lea
 
 `translate` は特定の辞書を伴う OfNat.ofNat を数値へ、Add.add と HAdd.hAdd を Nat.add へ変換します。定数の一般的な展開や型クラス探索は行いません。Lean のメタデータや束縛名も捨てます。これらの変換、Prelude の公理、入力の整形式性を信頼しています。
 
-成功時は checked が21行、assumed が2行、最後に次の3行が出ます。
+### 実行結果の読み方
+
+| 出力 | 件数 | 条件 |
+|---|---:|---|
+| signature | 17 | 標準定数の宇宙変数をすべて 1 にして型を比較 |
+| matched | 2 | L1.rec と L2.rec の宇宙変数をすべて 0 にして型を比較 |
+| upstream checked | 21 | 公式テスト由来の定義10件と証明項11件 |
+| upstream assumed | 2 | 型だけを登録した p と pAdd |
+| lesson checked | 8 | [教材用の宣言](../tools/Cases.lean)7件と Lean が作った補助証明1件 |
+
+signature では Quot、Quot.mk、Quot.lift、Quot.ind、Quot.sound、Eq、Eq.refl、Eq.rec、Nat.rec、Subtype、Subtype.mk、Subtype.val、Subtype.property、List、List.cons、List.rec、Bool.rec を比較します。同じ宇宙レベルを使う具体例なので、複数のレベル変数の入れ替わりまでは検出できません。
+
+matched では具体化した L1 と L2 を Ruby で再登録します。型名やコンストラクタ名に付いた固定のレベル引数を外し、Ruby 側に残す再帰子の結果レベルを 0 にします。比較するのは再帰子の型です。計算は別に [Ruby のテスト](../test/extended_test.rb) で確認します。
+
+最後に次の3行が出ます。
 
 ```text
 a1 =?= a2 -> true
@@ -47,7 +62,7 @@ a1 =?= a3 -> false
 c1 =?= c2 -> true
 ```
 
-これは選択した宣言の再検査です。上流のテストスイート全体の合格率は測定していません。たとえば kernel2 の部分関数、文字列や文字の評価は対象外です。再帰子と拒否例は [Ruby 単体テスト](../test/checker_test.rb) で補います。
+これは選択した宣言の再検査です。上流のテストスイート全体の合格率は測定していません。たとえば kernel2 の部分関数、文字列や文字の評価は対象外です。再帰子の計算と拒否例は [Ruby 単体テスト](../test/all.rb) で補います。
 
 ## 実験の注意点
 

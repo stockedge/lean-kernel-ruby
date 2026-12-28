@@ -1,0 +1,36 @@
+# 実装と検査の対応表
+
+[入門](guide.md) ｜ [応用](advanced.md) ｜ [再現手順](tests.md)
+
+比較対象は Lean 4.37.1 の [src/kernel](https://github.com/leanprover/lean4/tree/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel)。この表の単位は学習する規則。関数ごとの互換性や公式テストの網羅率を示すものではない。
+
+| 規則 | Ruby 側の入口 | 確認例 |
+|---|---|---|
+| 束縛変数・置換・変数捕獲の防止 | [Terms](../lib/terms.rb)、[binders](../lib/binders.rb) | [入門テスト](../test/checker_test.rb) |
+| 自由変数・局所定義・メタデータ・未解決変数の拒否 | [assuming](../lib/context.rb)、[infer](../lib/checker.rb) | [局所文脈](../test/context_test.rb) |
+| 宇宙変数・succ・max・imax | [Levels](../lib/levels.rb) | [多相恒等関数](../test/extended_test.rb) |
+| 公理・定義・定理・不透明定義・多相宣言 | [Environment](../lib/environment.rb) | [不透明性](../test/extended_test.rb) |
+| partial・unsafe 相互定義の隔離 | [mutual](../lib/environment.rb) | [安全な宣言からの参照拒否](../test/boundary_test.rb) |
+| β・δ・ζ・ι、関数 η、証明無関係性 | [Reduction](../lib/reduction.rb) | [公式の証明項](tests.md) |
+| 帰納型、相互帰納型、関数を経由した再帰、正値性、Prop の除去制限 | [Inductive](../lib/inductive.rb) | [受理と拒否](../test/extended_test.rb) |
+| 再帰子の型生成・添字付き再帰・K | [recursor](../lib/recursor.rb) | [添字](../test/boundary_test.rb)、[K](../test/context_test.rb) |
+| 入れ子の型 | [nested_inductive](../lib/nested.rb) | [子のリストから葉を数える](../test/nested_test.rb) |
+| 依存射影・構造体 η・フィールドのない単一構成子型 | [recursor](../lib/recursor.rb)、[Reduction](../lib/reduction.rb) | [Pack](../test/extended_test.rb)、[One](../test/context_test.rb) |
+| 商型の生成・持ち上げ・帰納法 | [Quotient](../lib/quotient.rb) | [Lean の入力例](../tools/Cases.lean)、[整合性の拒否](../test/extended_test.rb) |
+| Nat 算術・ビット演算・比較、文字列リテラル | [Primitives](../lib/primitives.rb) | [数値境界と Unicode](../test/boundary_test.rb) |
+
+## 公式版との違い
+
+- **帰納型**　パラメータの一致や正値性は、書かれた項の形に依存する。定義の展開で初めて分かる再帰や、添字付きの容器や相互帰納型を容器にした入れ子には対応しない。nested_inductive はパラメータを開き、登録済みの容器を外側から探索する。
+- **等価性**　K 規則の添字比較は弱頭正規形の構造一致まで。公式の遅延展開、簡約ヒント、失敗キャッシュ、オフセット比較などの探索戦略を再現していない。公式と異なる判定や停止性の差が生じ得る。
+- **環境**　mutual は partial と unsafe の型と本体を検査し、安全な宣言から隔離する。これらの本体は保存しない。実行用コードの生成、モジュールごとの可視性、環境の永続化、診断とリソース管理の API は未対応。定理は theorem を使うと不透明になる。再検査スクリプトは型と本体だけを取り込み、元の宣言種別は復元しない。
+- **リテラル**　Char と String は簡略化した定数。具体的な Char.ofNat のリストを String.ofList で文字列にできる。UTF-8 の正当性証明を含む ByteArray 表現や、その射影は扱わない。Nat の大きいべき乗と左シフトは教育用の上限を設けている。
+- **信頼境界**　Prelude の公理、型クラス辞書の変換、局所文脈と配列の整形式性を信頼する。検査済みの配列を書き換えないこと。任意の外部入力を安全に処理する仕組みや健全性証明はない。
+- **入力**　Ruby 側の入口は項と宣言。Lean ソースからの構文解析・エラボレーションは Lean が担当する。公式 .olean の読み込みや標準ライブラリ全体の再検査は行っていない。
+
+## 公式実装を読む順番
+
+1. [level.cpp](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel/level.cpp) で宇宙レベルの操作を見る。
+2. [type_checker.cpp](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel/type_checker.cpp) の whnf と is_def_eq_core を Ruby の同じ役割のメソッドと比較する。
+3. [inductive.cpp](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel/inductive.cpp) で再帰引数、K 規則、入れ子の展開を確認する。
+4. [quot.cpp](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel/quot.cpp) では Quot、mk、lift、ind の四つを探す。Quot.sound は別に置かれた公理で、計算規則を追加しない。
