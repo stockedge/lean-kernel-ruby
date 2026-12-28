@@ -5,46 +5,40 @@ module MiniLean
     # 例：Tree → List Tree → Tree。List を Tree 専用に開くと
     # nil と cons が Tree の相互再帰グループの分岐になる。
     def nested_inductive(name, type, constructors, container: nil, parameters: 0, levels: [])
-      saved = [@schemes, @recursors, @records].map(&:dup)
-      with_levels(levels) do
-        group, params = prepare_families({ name => [type, constructors] }, parameters, levels)
-        parent = group.first
-        containers = []
-        add_container_group(container, containers) if container
-        constructors.each_value do |signature|
-          find_containers(open_params(signature, params), parent, containers)
-        end
-        containers.each_with_index do |term, i|
-          # 容器の引数を固定し、添字の束縛を残した型を得る。
-          signature = infer(close(params, term, "lam"))
-          indices, result = telescope(open_params(signature, params))
-          raise Error, "expected an indexed type" unless result.first == "sort"
-          level = result.last
-          raise Error, "nested universe mismatch" unless Levels.equal?(parent.level, level)
-          group << Family.new("#{name}.rec_#{i + 1}", indices, level, local, [], term)
-        end
-        constructors.each do |ctor, signature|
-          polymorphic(ctor, levels, signature)
-          parent.cases << analyze_branch(group, parent, params, ctor, signature, levels)
-        end
-        group.drop(1).each { |family| specialize_container(group, family, params, levels) }
-        install_recursors(group, params, levels)
-      end
-    rescue Error
-      @schemes, @recursors, @records = saved
-      raise
+      inductive({ name => [type, constructors] }, parameters: parameters, levels: levels,
+                container: container)
     end
 
     private
 
+    # 相互帰納型の全フィールドを同じ順序で走査し、補助型の重複を除く。
+    def nested_families(families, parents, params, container)
+      containers = []
+      add_container_group(container, containers) if container
+      families.each_value do |_, constructors|
+        constructors.each_value do |signature|
+          find_containers(open_params(signature, params), parents, containers)
+        end
+      end
+      first = parents.first
+      containers.each_with_index.map do |term, i|
+        signature = infer(close(params, term, "lam"))
+        indices, result = telescope(open_params(signature, params))
+        raise Error, "expected an indexed type" unless result.first == "sort"
+        level = result.last
+        raise Error, "nested universe mismatch" unless Levels.equal?(first.level, level)
+        Family.new("#{first.name}.rec_#{i + 1}", indices, level, local, [], term)
+      end
+    end
+
     # 外側から探索する。List (List T) には別々の motive が二つ要る。
-    def find_containers(term, parent, found)
-      return unless term.is_a?(Array) && occurs?(term, [parent])
+    def find_containers(term, parents, found)
+      return unless term.is_a?(Array) && occurs?(term, parents)
       head, args = spine(term)
       if head.first == "const" && @containers.key?(head[1])
         add_container_group(term, found) if args.size == @containers.fetch(head[1]).arity
       end
-      term.drop(1).each { |child| find_containers(child, parent, found) }
+      term.drop(1).each { |child| find_containers(child, parents, found) }
     end
 
     # 親のフィールドに OddBag しか現れなくても、EvenBag の分岐が必要になる。

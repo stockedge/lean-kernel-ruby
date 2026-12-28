@@ -54,12 +54,23 @@ Dir.chdir(File.expand_path("..", __dir__))
 FileUtils.mkdir_p("tmp")
 sources = FILES.to_h { |name, hash| [name, fetch_source(name, hash)] }
 names = %w[a1 a2 a3 c1 c2 aux1 aux2 aux3 aux4 aux5 p pAdd] + (2..10).map { |i| "tst#{i}" }
-examples = %w[liftZero._proof_1 liftZero liftZero_mk quotientCases projectValue project_mk greeting subtypeEta etaIndexK utf8Bytes byteWrap scalarTea scalarOverflow scalarSurrogate Child Ignore arborCompute forestCount rowCount groveCount]
+examples = %w[liftZero._proof_1 liftZero liftZero_mk quotientCases projectValue project_mk greeting subtypeEta etaIndexK utf8Bytes byteWrap scalarTea scalarOverflow scalarSurrogate Child Ignore arborCompute forestCount rowCount groveCount treeCount]
 names.concat(examples)
 commands = names.map { |name| "#eval dumpDecl `#{name} 0" }
 commands += ["#eval dumpDecl `ex 0", "#eval dumpDecl `ex 1"]
-families = %w[L1 L2]
-exports = families.flat_map { |f| [f, "#{f}.nil", "#{f}.cons", "#{f}.rec"] }
+require_relative "family_block"
+blocks = [
+  FamilyBlock.new({ "L1" => %w[nil cons] }, parameters: 1),
+  FamilyBlock.new({ "L2" => %w[nil cons] }, parameters: 1),
+  FamilyBlock.new({ "Row" => %w[nil cons] }, parameters: 1),
+  FamilyBlock.new({ "Forest" => %w[leaf node] }, auxiliary: 1),
+  FamilyBlock.new({ "EvenBag" => %w[nil push], "OddBag" => %w[push] }, parameters: 1),
+  FamilyBlock.new({ "Grove" => %w[tip fork] }, auxiliary: 2),
+  FamilyBlock.new({ "ExprTree" => %w[atom wrap], "BlockTree" => %w[seq] }, auxiliary: 1)
+]
+# Arbor は Child と Ignore の定義を登録してから検査する。
+arbor = FamilyBlock.new({ "Arbor" => %w[leaf node label] })
+exports = (blocks + [arbor]).flat_map(&:names)
 commands.concat(exports.map { |name| "#eval dumpSignature `#{name}" })
 signatures = %w[Quot Quot.mk Quot.lift Quot.ind Quot.sound Eq Eq.refl Eq.rec Nat.rec
                 Subtype Subtype.mk Subtype.val Subtype.property List List.cons List.rec Bool.rec
@@ -69,13 +80,6 @@ signatures = %w[Quot Quot.mk Quot.lift Quot.ind Quot.sound Eq Eq.refl Eq.rec Nat
                 UInt8 UInt8.ofBitVec UInt8.toBitVec UInt8.ofNat UInt8.toNat
                 BitVec BitVec.ofFin BitVec.toFin BitVec.toNat BitVec.ofNat
                 Fin Fin.val Char Char.val Char.ofNat Char.toNat]
-tree = %w[Arbor Arbor.leaf Arbor.node Arbor.label Arbor.rec]
-indexed = %w[Row Row.nil Row.cons Row.rec Forest Forest.leaf Forest.node Forest.rec Forest.rec_1]
-bags = %w[EvenBag EvenBag.nil EvenBag.push EvenBag.rec OddBag OddBag.push OddBag.rec
-          Grove Grove.tip Grove.fork Grove.rec Grove.rec_1 Grove.rec_2]
-commands.concat(bags.map { |name| "#eval dumpSignature `#{name}" })
-commands.concat(indexed.map { |name| "#eval dumpSignature `#{name}" })
-commands.concat(tree.map { |name| "#eval dumpSignature `#{name}" })
 commands << "#eval dumpProof `ex"
 commands.concat(signatures.map { |name| "#eval dumpSignature `#{name}" })
 parts = ["import Lean.CoreM", sources["inductive1"].split("universe u v").first,
@@ -89,7 +93,7 @@ File.write("tmp/Run.lean", parts.join("\n"), encoding: "UTF-8")
 out, status = Open3.capture2e("lean", "tmp/Run.lean")
 abort out unless status.success?
 rows = out.lines.grep(/^EXPORT /).map { |line| JSON.parse(line.delete_prefix("EXPORT ")) }
-abort "unexpected declarations" unless rows.map(&:first) == names + %w[ex ex] + exports + bags + indexed + tree + ['ex'] + signatures
+abort "unexpected declarations" unless rows.map(&:first) == names + %w[ex ex] + exports + ['ex'] + signatures
 
 checker = MiniLean::Prelude.new
 require_relative "signature"
@@ -103,64 +107,13 @@ end
 Signature.new(*rows.pop).replay(checker)
 puts "polymorphic ex"
 
-arbor = rows.pop(tree.size).map { |row| Signature.new(*row) }
-name, type, params = rows.pop
-auxiliary = Signature.new(name, translate(type), params)
-rows.pop(indexed.size - 1).each_slice(4) do |group|
-  family, first, second, rec = group.map do |name, type, params|
-    Signature.new(name, translate(type), params)
-  end
-  ctors = { first.name => first.type, second.name => second.type }
-  if family.name == "Row"
-    checker.inductive({ family.name => [family.type, ctors] }, parameters: 1)
-  else
-    checker.nested_inductive(family.name, family.type, ctors)
-  end
-  rec.compare(checker)
-  puts "matched #{rec.name}"
+types = rows.pop(exports.size).to_h do |name, type, params|
+  [name, Signature.new(name, translate(type), params)]
 end
-
-auxiliary.compare(checker)
-puts "matched Forest.rec_1"
-
-bag_types = rows.pop(bags.size).to_h { |row| [row.first, Signature.new(*row)] }
-def family_spec(types, name, cases)
-  constructors = cases.to_h do |suffix|
-    ctor = "#{name}.#{suffix}"
-    [ctor, types.fetch(ctor).type]
-  end
-  [types.fetch(name).type, constructors]
-end
-
-group = { "EvenBag" => family_spec(bag_types, "EvenBag", %w[nil push]),
-          "OddBag" => family_spec(bag_types, "OddBag", %w[push]) }
-checker.inductive(group, parameters: 1)
-checker.nested_inductive("Grove", *family_spec(bag_types, "Grove", %w[tip fork]))
-%w[EvenBag.rec OddBag.rec Grove.rec Grove.rec_1 Grove.rec_2].each do |name|
-  bag_types.fetch(name).compare(checker)
-  puts "matched #{name}"
-end
-
-declarations = rows.pop(exports.size).to_h { |row| [row.first, Signature.new(*row)] }
-families.each do |family|
-  definition = declarations.fetch(family)
-  ctors = %w[nil cons].to_h do |suffix|
-    name = "#{family}.#{suffix}"
-    [name, declarations.fetch(name).type]
-  end
-  checker.inductive({ family => [definition.type, ctors] }, parameters: 1, levels: definition.params)
-  rec = "#{family}.rec"
-  declarations.fetch(rec).compare(checker)
-  puts "matched #{rec}"
-end
+blocks.each { |block| block.compare(checker, types) }
 
 rows.each_with_index do |(name, type, value), index|
-  if name == "arborCompute"
-    constructors = arbor[1...-1].to_h { |ctor| [ctor.name, ctor.type] }
-    checker.inductive({ arbor.first.name => [arbor.first.type, constructors] })
-    arbor.last.compare(checker)
-    puts "matched Arbor.rec"
-  end
+  arbor.compare(checker, types) if name == "arborCompute"
   key = name == "ex" ? "ex#{index - names.size}" : name
   axiom = %w[p pAdd].include?(name)
   checker.declare(key, translate(type), axiom ? nil : translate(value))

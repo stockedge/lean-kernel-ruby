@@ -342,3 +342,21 @@ flowchart TD
 fork の型には OddBag だけが現れる。それでも両方の型の分岐が必要になる。[add_container_group](../lib/nested.rb) は元の mutual ブロックを宣言順にたどり、EvenBag Grove と OddBag Grove を順に登録する。これで結果の型を指定する関数も、木、偶数個の列、奇数個の列の順に並ぶ。
 
 [回帰テスト](../test/mutual_container_test.rb) では親に EvenBag を受け取る分岐も加える。同じ組を二度発見しても補助再帰子は二つだけになる。空列を奇数個の列の再帰子へ渡すと型検査で拒否される。
+
+## 17　相互に参照する親とリスト
+
+[treeCount](../tools/Cases.lean) では式 ExprTree と、式を並べるブロック BlockTree を同時に宣言する。式は単独の atom か、ブロックを包む wrap になる。ブロックの seq が式のリストを持つ。
+
+```mermaid
+flowchart TD
+  A["ExprTree.rec"] -->|wrap| B["BlockTree.rec"]
+  B -->|seq| C["ExprTree.rec_1"]
+  C -->|cons の先頭| A
+  C -->|cons の末尾| C
+  C -->|nil| Z["0"]
+  A -->|atom| U["1"]
+```
+
+リストを使うのは二番目の型だが、補助再帰子には最初に宣言した型の名前が付く。[inductive](../lib/inductive.rb) は両方の型名を仮登録し、[nested_families](../lib/nested.rb) が両方の宣言から容器を集める。親二つと補助型一つがそろうと、三つの再帰子が同じ分岐を共有できる。
+
+[回帰テスト](../test/mutual_parent_test.rb) ではリスト、ブロック、式のどこから数えても atom が二つになることを確認する。二番目の型で正値性検査に失敗した場合は、一番目の型とコンストラクタも取り消してから同じ名前で再登録する。

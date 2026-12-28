@@ -74,3 +74,16 @@ theorem groveCount :
     Grove.rec (motive_1 := fun _ ↦ Nat) (motive_2 := fun _ ↦ Nat) (motive_3 := fun _ ↦ Nat)
       1 (fun _ ih ↦ ih) 0 (fun _ _ a b ↦ Nat.add a b) (fun _ _ a b ↦ Nat.add a b)
       (.fork (.push .tip (.push .tip (.push .tip .nil)))) = 3 := rfl
+
+mutual
+inductive ExprTree where
+  | atom
+  | wrap : BlockTree → ExprTree
+inductive BlockTree where
+  | seq : List ExprTree → BlockTree
+end
+
+theorem treeCount :
+    ExprTree.rec (motive_1 := fun _ ↦ Nat) (motive_2 := fun _ ↦ Nat) (motive_3 := fun _ ↦ Nat)
+      1 (fun _ ih ↦ ih) (fun _ ih ↦ ih) 0 (fun _ _ a b ↦ Nat.add a b)
+      (.wrap (.seq [.atom, .wrap (.seq [.atom])])) = 2 := rfl

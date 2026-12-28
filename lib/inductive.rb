@@ -13,20 +13,23 @@ module MiniLean
 
     # families は { 名前 => [型, { コンストラクタ名 => 型 }] }。
     # 共通の先頭引数だけをパラメータとして扱う。
-    def inductive(families, parameters: 0, levels: [])
+    def inductive(families, parameters: 0, levels: [], container: nil)
       saved = [@schemes, @recursors, @records].map(&:dup)
       with_levels(levels) do
-        group, params = prepare_families(families, parameters, levels)
-        group.each do |family|
+        parents, params = prepare_families(families, parameters, levels)
+        nested = nested_families(families, parents, params, container)
+        group = parents + nested
+        parents.each do |family|
           families.fetch(family.name).last.each do |name, type|
             polymorphic(name, levels, type)
             family.cases << analyze_branch(group, family, params, name, type, levels)
           end
         end
+        nested.each { |family| specialize_container(group, family, params, levels) }
         install_recursors(group, params, levels)
         if parameters.positive?
-          siblings = group.map(&:name)
-          group.each do |family|
+          siblings = parents.map(&:name)
+          parents.each do |family|
             @containers[family.name] = Container.new(parameters, family.cases.map(&:name), siblings)
           end
         end
