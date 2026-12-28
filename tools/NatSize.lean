@@ -1,6 +1,8 @@
 import Lean.CoreM
 open Lean
 
+axiom UnknownNat : Nat
+
 -- 同じ環境を使い、登録の成否と計算時の例外を別々に調べる。
 #eval show CoreM Unit from do
   let env ← getEnv
@@ -23,6 +25,13 @@ open Lean
   let motive := mkLambda `i .default n prop
   let step := mkLambda `i .default n (mkLambda `h .default prop (mkBVar 0))
   let big := mkApp2 (mkConst ``Nat.pow) (mkRawNatLit 2) (mkRawNatLit 3)
+  for op in [``Nat.add, ``Nat.mul, ``Nat.beq, ``Nat.ble, ``Nat.sub, ``Nat.mod, ``Nat.div, ``Nat.pow] do
+    let e := mkApp2 (mkConst op) (mkConst ``UnknownNat) big
+    IO.println s!"SHORT {op} {(Kernel.whnf env {} e).isOk}"
+  let succ := mkConst ``Nat.succ
+  let wrapped := mkApp (mkLambda `x .default n (mkBVar 0)) big
+  let same ← ofExceptKernelException (Kernel.isDefEq env {} (mkApp succ big) (mkApp succ wrapped))
+  IO.println s!"PRED {same}"
   let proof := mkApp4 (mkConst ``Nat.rec [.zero]) motive (refl 0) step big
   let _ ← ofExceptKernelException (Kernel.check env {} proof)
   for i in [0, 1] do

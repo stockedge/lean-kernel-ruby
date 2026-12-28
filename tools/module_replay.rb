@@ -36,13 +36,14 @@ class ModuleReplay
 
   attr_reader :checker
 
-  def initialize(entries, steps: DEFAULT_STEPS, module_names: [], origins: {})
+  def initialize(entries, steps: DEFAULT_STEPS, module_names: [], origins: {},
+                 nat_max_bytes: MiniLean::NatSize.configured_bytes)
     raise ArgumentError, "expected a positive step limit" unless steps.is_a?(Integer) && steps.positive?
     @steps = steps
     @entries = entries.to_h { |e| [e.fetch("name"), e] }
     raise "duplicate declaration" unless @entries.size == entries.size
     @origins = origins
-    @checker = MiniLean::Checker.new(lean_nat: true, module_names: module_names)
+    @checker = MiniLean::Checker.new(lean_nat: true, module_names: module_names, nat_max_bytes: nat_max_bytes)
     @results = {}
     @active = {}
   end

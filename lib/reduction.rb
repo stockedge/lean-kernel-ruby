@@ -76,8 +76,9 @@ module MiniLean
         return proof_result unless proof_result.nil?
       end
 
-      left, right = lazy_delta(left, right, ctx)
-      return true if @comparisons.same_syntax?(left, right)
+      reduced = lazy_delta(left, right, ctx)
+      return reduced unless reduced.is_a?(Array)
+      left, right = reduced
       a = whnf(left, ctx)
       b = whnf(right, ctx)
       return true if @comparisons.same_syntax?(a, b)
@@ -123,6 +124,15 @@ module MiniLean
         term, head, args = expose_head(term)
         return whnf(term, ctx) if args.empty?
         if head.first == "const"
+          # 再帰子が関数を返す場合も、残りの引数を付けて同じループで進む。
+          if head[1] == "Nat.rec" && args.size >= 4
+            fn = app(head, *args.take(3))
+            n = whnf(args[3], ctx)
+            result = nat_step(fn, args[1], args[2], n)
+            return app(fn, n, *args.drop(4)) unless result
+            term = app(result, *args.drop(4))
+            next
+          end
           value = literal_call(head, args, ctx)
           return value if value
           if priority(head)
@@ -150,7 +160,9 @@ module MiniLean
       in ["app", ["const", "Nat.add", []], x]
         reduce_add(x, arg, ctx)
       in ["app", ["app", ["app", ["const", "Nat.rec", _], _], zero], step]
-        recurse_nat(fn, zero, step, whnf(arg, ctx), ctx)
+        n = whnf(arg, ctx)
+        result = nat_step(fn, zero, step, n)
+        result ? whnf(result, ctx) : app(fn, n)
       else
         term = app(fn, arg)
         head, args = spine(term)
@@ -233,17 +245,12 @@ module MiniLean
     end
 
     # ι：自然数の再帰子に、初期値と一段分の関数を渡す。
-    def recurse_nat(fn, zero, step, n, ctx)
-      record_unfold("Nat.rec") if n.first == "nat" || (n.first == "app" && n[1] == const("Nat.succ"))
-      case n
-      in ["nat", 0] then whnf(zero, ctx)
-      in ["app", ["const", "Nat.succ", []], prev]
-        whnf(app(step, prev, app(fn, prev)), ctx)
-      in ["nat", k]
-        prev = nat(k - 1)
-        whnf(app(step, prev, app(fn, prev)), ctx)
-      else app(fn, n)
-      end
+    def nat_step(fn, zero, step, n)
+      prev = predecessor(n)
+      return unless prev || n == nat(0)
+
+      record_unfold("Nat.rec")
+      prev ? app(step, prev, app(fn, prev)) : zero
     end
 
     def eta_equal?(domain, body, fn, ctx)

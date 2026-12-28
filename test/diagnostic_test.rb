@@ -13,6 +13,22 @@ class DiagnosticTest < Minitest::Test
     @n = const("Nat")
   end
 
+  def test_projected_function_compares_arguments_before_unfolding
+    k = MiniLean::Prelude.new(nat_max_bytes: 8)
+    fn = pi(@n, @n)
+    box = const("FunctionBox")
+    k.inductive({ "FunctionBox" => [sort(1), { "FunctionBox.mk" => pi(fn, box) }] })
+    big = app(const("Nat.pow"), nat(2), nat(3))
+    k.definition("expensive", fn, lam(@n, big))
+    field = proj("FunctionBox", 0, app(const("FunctionBox.mk"), const("expensive")))
+    left = app(field, nat(0))
+    right = app(field, app(lam(@n, var(0)), nat(0)))
+    assert_equal @n, k.infer(left)
+    assert_equal @n, k.infer(right)
+    assert k.equal_terms?(left, right)
+    assert_raises(MiniLean::Error) { k.whnf(left) }
+  end
+
   def test_failure_preserves_the_innermost_scope
     local = nil
     error = assert_raises(MiniLean::Error) do

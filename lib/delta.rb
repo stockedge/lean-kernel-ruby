@@ -64,23 +64,32 @@ module MiniLean
       app(field, *args) if field
     end
 
+    # 判定できたら真偽値、ほかの比較規則が必要なら簡約後の二項を返す。
     def lazy_delta(left, right, ctx)
       loop do
         @budget&.tick
         left, f, xs = expose_head(left)
         right, g, ys = expose_head(right)
-        return [left, left] if @comparisons.same_syntax?(left, right)
+        return true if @comparisons.same_syntax?(left, right)
+        return false if left.first == "nat" && right.first == "nat"
+        if (x = predecessor(left)) && (y = predecessor(right))
+          left, right = x, y
+          next
+        end
         if @lean_nat && (@eager_reduce || !(@comparisons.has_local?(left) || @comparisons.has_local?(right)))
-          x = literal_call(f, xs, ctx)
-          y = literal_call(g, ys, ctx)
-          if (x && x != left) || (y && y != right)
-            left = x || left
-            right = y || right
-            next
-          end
+          return equal_terms?(x, right, ctx) if (x = literal_call(f, xs, ctx))
+          return equal_terms?(left, y, ctx) if (y = literal_call(g, ys, ctx))
         end
         a = priority(f)
         b = priority(g)
+        # 両側の射影から同じ定義が現れれば、展開前に引数を比較できる。
+        if !a && !b && (f.first == "proj" || g.first == "proj")
+          x = projected_call(f, xs, ctx)
+          y = projected_call(g, ys, ctx)
+          if x || y
+            return equal_terms?(x || left, y || right, ctx)
+          end
+        end
         return [left, right] unless a || b
 
         if a && !b && (projected = projected_call(g, ys, ctx))
@@ -93,7 +102,7 @@ module MiniLean
 
         regular = a && b && a.between?(0, 2**32 - 1)
         if regular && same_head?(f, g) && congruent_calls?(left, right, xs, ys, ctx)
-          return [left, left]
+          return true
         end
 
         left = app(lookup(f, body: true), *xs) if a && (!b || a >= b)

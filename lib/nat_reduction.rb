@@ -43,6 +43,15 @@ module MiniLean
       end
     end
 
+    # succ 同士なら中身を計算する前に比較できる。数値同士は一度で比べる。
+    def predecessor(term)
+      case term
+      in ["app", ["const", "Nat.succ", []], argument] then argument
+      in ["nat", n] if n.positive? then nat(n - 1)
+      else nil
+      end
+    end
+
     def compare_offsets(left, right, ctx)
       x, m = split_offset(left)
       return if m.zero?

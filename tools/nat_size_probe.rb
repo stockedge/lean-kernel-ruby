@@ -2,17 +2,23 @@
 
 require "open3"
 require_relative "../lib/prelude"
+require_relative "module_replay"
 
 module NatSizeProbe
   extend MiniLean::Terms
   module_function
 
   def compare
+    entries = ModuleReplay.merge_modules(ModuleReplay.export("Init.Core").first)
     [8, 16].each do |bytes|
       output, status = Open3.capture2e({ "LEAN_NAT_MAX_SIZE" => bytes.to_s }, "lean", "tools/NatSize.lean")
       abort output unless status.success?
       rows = output.lines.grep(/^SIZE /)
       abort "missing Nat size probes" unless rows.size == 17
+      expected = output.lines.grep(/^(SHORT|PRED) /).map(&:strip)
+      actual = evaluation_order(entries, bytes)
+      abort "reduction order: #{expected} vs #{actual}" unless expected == actual
+      puts actual
 
       checker = MiniLean::Prelude.new(nat_max_bytes: bytes)
       expected_proofs = output.lines.grep(/^PROOF /).map(&:strip)
@@ -24,6 +30,28 @@ module NatSizeProbe
       end
       puts "SIZE #{bytes} bytes #{rows.size} cases"
     end
+  end
+
+  # 数値演算が止まった後の挙動は、公式の再帰定義も読み込んで比較する。
+  def evaluation_order(entries, bytes)
+    ops = %w[Nat.add Nat.mul Nat.beq Nat.ble Nat.sub Nat.mod Nat.div Nat.pow]
+    replay = ModuleReplay.new(entries, nat_max_bytes: bytes)
+    results = replay.run(roots: ops)
+    abort "missing Nat operations" unless ops.all? { |op| results.fetch(op).first == "checked" }
+    k = replay.checker
+    n = const("Nat")
+    x = k.declare("UnknownNat", n)
+    big = app(const("Nat.pow"), nat(2), nat(3))
+    rows = ops.map do |op|
+      k.whnf(app(const(op), x, big))
+      "SHORT #{op} true"
+    rescue MiniLean::Error => e
+      raise unless e.message.include?("LEAN_NAT_MAX_SIZE")
+      "SHORT #{op} false"
+    end
+    succ = const("Nat.succ")
+    wrapped = app(lam(n, var(0)), big)
+    rows << "PRED #{k.equal_terms?(app(succ, big), app(succ, wrapped))}"
   end
 
   def proof_cases(checker)

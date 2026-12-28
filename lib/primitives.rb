@@ -26,15 +26,9 @@ module MiniLean
 
     # 公式 Prelude では演算の再帰定義も環境にある。数値なら展開前に計算する。
     def literal_call(head, args, ctx)
-      return unless head.first == "const" && args.size == 2
+      return unless head.first == "const" && args.size.between?(1, 2)
       name = head[1]
       return unless name.start_with?("Nat.") && @schemes.key?(name)
-      if name == "Nat.add"
-        right = whnf(args.last, ctx)
-        return reduce_add(args.first, right, ctx) if right.first == "nat"
-        return
-      end
-      return unless OPERATIONS.key?(name.delete_prefix("Nat."))
       primitive(name, args, ctx)
     end
 
@@ -52,10 +46,14 @@ module MiniLean
         return checked_nat(arg.last + 1) if arg.first == "nat"
       end
       op = OPERATIONS[name.delete_prefix("Nat.")]
-      return unless op && args.size == 2
-      values = args.map { |x| whnf(x, ctx) }
-      return unless values.all? { |value| value.first == "nat" }
-      a, b = values.map(&:last)
+      return unless args.size == 2 && (op || name == "Nat.add")
+      # 左が数値でなければ、右を評価するかは演算の再帰定義に任せる。
+      left = whnf(args.first, ctx)
+      return unless left.first == "nat"
+      right = whnf(args.last, ctx)
+      return unless right.first == "nat"
+      a, b = left.last, right.last
+      return checked_nat(a + b) if name == "Nat.add"
       check_growth(name, a, b) if name == "Nat.pow" || name == "Nat.shiftLeft"
       return nat(0) if name == "Nat.shiftLeft" && a.zero?
       result = op.call(a, b)
