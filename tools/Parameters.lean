@@ -73,3 +73,17 @@ private def mutualProbe (different : Bool) : CoreM Unit := do
   let decl := Declaration.inductDecl [] 0 [⟨`Stage, mkSort (.succ .zero), cases⟩] false
   let env := (← getEnv).toKernelEnv
   IO.println s!"PARAM sibling {(env.addDeclCore 1000000 1000 decl none).isOk}"
+
+#eval show CoreM Unit from do
+  let env := (← getEnv).toKernelEnv
+  let n := mkConst ``Nat
+  let u := mkSort .one
+  let wrap := identityApp (mkSort (.succ .one))
+  let result := mkApp (mkConst `Wrapped) (mkBVar 0)
+  for (label, type, ret) in [("head", wrap (bindParam n u), result),
+      ("tail", bindParam n (wrap u), result),
+      ("ctor", bindParam n u, identityApp u result)] do
+    for params in [0, 1] do
+      let ctor := Constructor.mk `Wrapped.mk (bindParam n ret)
+      let decl := Declaration.inductDecl [] params [⟨`Wrapped, type, [ctor]⟩] false
+      IO.println s!"PARAM wrapped {label} {params} {(env.addDeclCore 1000000 1000 decl none).isOk}"

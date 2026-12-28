@@ -4,6 +4,15 @@ require "minitest/autorun"
 require_relative "../tools/parameter_probe"
 
 class ParameterTest < Minitest::Test
+  def test_reduction_after_shared_parameters
+    assert ParameterProbe.wrapped?(:head, 0)
+    refute ParameterProbe.wrapped?(:head, 1)
+    [0, 1].each do |count|
+      assert ParameterProbe.wrapped?(:tail, count)
+      refute ParameterProbe.wrapped?(:ctor, count)
+    end
+  end
+
   def test_constructor_parameter
     assert ParameterProbe.accepts?(false, false)
     assert ParameterProbe.accepts?(true, false)

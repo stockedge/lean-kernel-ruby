@@ -176,7 +176,7 @@ ruby tools/parameter_probe.rb
 ruby -r./tools/quotient_probe -e "QuotientProbe.compare"
 ~~~
 
-どちらも ruby tools/upstream.rb に含まれる。PARAM の15件は共通パラメータ、宇宙変数の命名、
+どちらも ruby tools/upstream.rb に含まれる。PARAM の21件は型の簡約位置、共通パラメータ、宇宙変数の命名、
 相互帰納型の除去先、同じブロックのコンストラクタの可視性を調べる。
 QUOT の15件では Lean の空の環境を作り、Kernel.Environment.addDeclCore に直接
 宣言を渡す。既存の Eq や Quot を暗黙に利用しないため、コンストラクタ数や型を変えた

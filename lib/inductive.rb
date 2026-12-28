@@ -114,13 +114,14 @@ module MiniLean
       params = telescope(families.values.first.first).first.take(count)
       raise Error, "missing parameters" unless params.size == count
       group = families.map do |name, (type, _)|
-        indices, result = telescope(open_params(type, params))
+        validate_closed(name, type)
+        universe(type) # 相互参照はコンストラクタからのみ許す
+        # 共通パラメータの後は、各添字と最後の Sort を弱頭簡約で見つける。
+        indices, result = telescope(open_params(type, params)) { |part| whnf(part) }
         raise Error, "family must end in Sort" unless result.first == "sort"
         Family.new(name, indices, result.last, local, [])
       end
       group.each do |family|
-        type = families.fetch(family.name).first
-        universe(type) # 相互参照はコンストラクタからのみ許す
         raise Error, "different universes" unless Levels.equal?(family.level, group.first.level)
       end
       families.each { |name, (type, _)| polymorphic(name, levels, type) }

@@ -66,6 +66,23 @@ module ParameterProbe
     false
   end
 
+  def wrapped?(label, params)
+    n = const("Nat")
+    wrap = lam(sort(2), var(0))
+    type = pi(n, sort(1))
+    result = app(const("Wrapped"), var(0))
+    case label
+    when :head then type = app(wrap, type)
+    when :tail then type = pi(n, app(wrap, sort(1)))
+    when :ctor then result = app(lam(sort(1), var(0)), result)
+    end
+    family = [type, { "Wrapped.mk" => pi(n, result) }]
+    MiniLean::Prelude.new.inductive({ "Wrapped" => family }, parameters: params)
+    true
+  rescue MiniLean::Error
+    false
+  end
+
   def compare
     require "open3"
     out, status = Open3.capture2e("lean", File.join(__dir__, "Parameters.lean"))
@@ -82,6 +99,9 @@ module ParameterProbe
       expected << "PARAM elimination #{label} #{elimination_arity(level)}"
     end
     expected << "PARAM sibling #{sibling_visible?}"
+    %i[head tail ctor].product([0, 1]).each do |label, params|
+      expected << "PARAM wrapped #{label} #{params} #{wrapped?(label, params)}"
+    end
     abort "Lean: #{results.inspect}\nRuby: #{expected.inspect}" unless results.sort == expected.sort
     puts results
   end
