@@ -129,8 +129,8 @@ module MiniLean
         shift(entry.is_a?(LocalDefinition) ? entry.type : entry, i + 1)
       in ["pi" | "lam", _, _]
         infer_binders(term, context)
-      in ["app", fn, arg]
-        infer_application(fn, arg, context)
+      in ["app", _, _]
+        infer_application(term, context)
       in ["let", _, _, _]
         infer_let(term, context)
       else
@@ -161,15 +161,18 @@ module MiniLean
     end
 
     # f (g (... x)) の途中で待つ型を Ruby のコールスタックから配列に移す。
-    def infer_application(fn, arg, context)
+    def infer_application(application, context)
       initial = @budget&.depth
       pending = []
       actual = nil
       loop do
+        _, fn, arg = application
         type = infer(fn, context)
         type = whnf(type, context) unless type.first == "pi"
-        reject(:funExpected, "expected a function", term: fn) unless type.first == "pi"
-        pending << [type, arg]
+        unless type.first == "pi"
+          reject(:funExpected, "expected a function", term: fn, application: application)
+        end
+        pending << [type, application]
         break unless arg.is_a?(Array) && arg.first == "app" && arg.size == 3
         # 右側の適用は反復処理で降りるため、infer の入口を通らない。
         # すでに同じ文脈で検査した引数なら、その型から外へ戻れる。
@@ -177,18 +180,19 @@ module MiniLean
         break if actual
 
         @budget&.enter
-        _, fn, arg = arg
+        application = arg
       end
 
-      actual ||= infer(arg, context)
+      actual ||= infer(application.last, context)
       until pending.empty?
-        (_, domain, result), value = pending.pop
+        type, application = pending.pop
+        _, domain, result = type
+        value = application.last
         unless equal_terms?(actual, domain, context)
-          mismatch(:appTypeMismatch, value, domain, actual)
+          mismatch(:appTypeMismatch, value, domain, actual, application: application, fun_type: type)
         end
         actual = substitute(result, value)
         unless pending.empty?
-          application = pending.last.last
           @comparisons&.inferred_type(application, context) { actual }
         end
         @budget&.restore(initial + pending.size - 1) unless pending.empty?

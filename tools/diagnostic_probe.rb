@@ -65,7 +65,26 @@ module DiagnosticProbe
     end
     :ok
   rescue MiniLean::Error => error
+    yield error if block_given?
     error.kind
+  end
+
+  def detail_cases
+    n = const("Nat")
+    cases.slice(:badHead, :badArg, :badProj).map do |label, (type, value)|
+      diagnose(label, type, value) do |error|
+        info = error.details
+        matches = case error.kind
+                  when :funExpected then info.fetch(:application) == value
+                  when :invalidProj then info.fetch(:projection) == value
+                  when :appTypeMismatch
+                    info.fetch(:application) == value && info.fetch(:fun_type) == pi(n, n) &&
+                      info.fetch(:actual) == sort(1)
+                  else raise error
+                  end
+        break "DETAIL #{label} #{matches}"
+      end
+    end
   end
 
   def compare
@@ -75,6 +94,11 @@ module DiagnosticProbe
     ruby = cases.map { |label, args| "DIAG #{label} #{diagnose(label, *args)}" }
     abort "Lean only: #{official - ruby}, Ruby only: #{ruby - official}" unless official.sort == ruby.sort
     puts official
+    details = out.lines.grep(/^DETAIL /).map(&:strip)
+    actual = detail_cases
+    expected = %w[badHead badArg badProj].map { |name| "DETAIL #{name} true" }
+    abort "exception details: #{details} vs #{actual}" unless details == expected && actual == expected
+    puts details
     bare = out.lines.grep(/^BARE /).map(&:strip)
     abort "empty environment mismatch: #{bare}" unless bare == bare_cases
     puts bare

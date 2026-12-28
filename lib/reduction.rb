@@ -191,7 +191,9 @@ module MiniLean
             type = whnf(substitute_many(type, pending), ctx)
             pending.clear
           end
-          reject(:funExpected, "expected a function", term: head) unless type.first == "pi"
+          unless type.first == "pi"
+            reject(:funExpected, "expected a function", term: head, application: term)
+          end
           pending << arg
           type = type[2]
         end

@@ -194,7 +194,10 @@ class DiagnosticTest < Minitest::Test
 
   def test_nested_argument_keeps_its_own_diagnostic
     bad = app(const("Nat.succ"), @n)
-    error = assert_raises(MiniLean::Error) { @k.declare("bad", @n, bind(@n, bad, nat(0))) }
+    outer = app(const("Nat.succ"), bad)
+    error = assert_raises(MiniLean::Error) { @k.declare("bad", @n, bind(@n, outer, nat(0))) }
+    assert_equal bad, error.details[:application]
+    assert_equal pi(@n, @n), error.details[:fun_type]
     assert_equal :appTypeMismatch, error.kind
     assert_equal @n, error.details[:expected]
     assert_equal sort(1), error.details[:actual]

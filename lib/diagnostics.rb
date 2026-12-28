@@ -62,9 +62,9 @@ module MiniLean
       raise Error.new(message, kind: kind, **details)
     end
 
-    def mismatch(kind, term, expected, actual)
+    def mismatch(kind, term, expected, actual, **details)
       reject(kind, "expected #{expected.inspect}, inferred #{actual.inspect}",
-             term: term, expected: expected, actual: actual)
+             term: term, expected: expected, actual: actual, **details)
     end
 
     # 宣言に残った変数を検査する。深い項でも Ruby のスタックは使わない。

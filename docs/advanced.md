@@ -1622,3 +1622,31 @@ flowchart LR
 偽の場合も、たとえば `(fun x => x) 0` と `0` は簡約で一致するため、
 [定義的等価性の判定](../lib/reduction.rb) を続ける。
 [回帰テスト](../test/sharing_test.rb) では葉を 1 に替えた式にも別の番号が付くことを調べる。
+
+## 57. 入れ子のどこで引数の型が違ったか
+
+`Nat.succ (Nat.succ Nat)` を考える。内側の引数は自然数の値ではなく、
+型そのものだ。外側の呼び出しを検査する途中でも、例外には内側の式を残す。
+
+```mermaid
+flowchart TD
+  A["外側の適用"] --> B["内側の適用 Nat.succ Nat"]
+  B --> C["関数 Nat.succ の型は Nat → Nat"]
+  B --> D["引数 Nat の型は Sort 1"]
+  C --> E["期待する Nat と実際の Sort 1 を比較"]
+  D --> E
+  E --> F["appTypeMismatch に内側の適用と両方の型を保存"]
+```
+
+[infer_application](../lib/checker.rb) は検査を待つ各段に関数の型と適用式を
+保存する。失敗したら `MiniLean::Error#details` の次のキーを読む。
+
+| 公式の例外 | Ruby で取り出せる情報 |
+| --- | --- |
+| funExpected | `application` は適用全体、`term` は関数の位置にあった式 |
+| appTypeMismatch | `application` は適用全体、`fun_type` は関数の型、`actual` は引数の型 |
+| invalidProj | `projection` は射影全体、`term` は射影の対象 |
+
+[比較試験](../tools/diagnostic_probe.rb) は `ruby tools/diagnostic_probe.rb` で実行できる。
+三つの DETAIL 行は [Lean 側](../tools/Diagnostics.lean) と Ruby 側が
+それぞれ例外から該当する式を取り出して期待値と比較した結果を示す。

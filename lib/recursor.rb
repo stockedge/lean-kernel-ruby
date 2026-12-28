@@ -137,7 +137,8 @@ module MiniLean
       count, ctor, size, indices = @projections[name]
       unless ctor && head.first == "const" && head[1] == name && args.size == count + indices &&
              index.is_a?(Integer) && index.between?(0, size - 1)
-        reject(:invalidProj, "invalid projection", name: name, index: index, term: value)
+        reject(:invalidProj, "invalid projection", name: name, index: index, term: value,
+               projection: proj(name, index, value))
       end
       type = lookup(const(ctor, *head[2]))
       args.take(count).each { |arg| type = substitute(whnf(type, ctx)[2], arg) }
@@ -146,7 +147,8 @@ module MiniLean
         _, field, rest = whnf(type, ctx)
         # 後続の型が先行フィールドを使うとき、その射影も正当でなければならない。
         if proof && (i == index || uses_binder?(rest)) && !Levels.equal?(universe(field, ctx), 0)
-          reject(:invalidProj, "data projection from Prop", name: name, index: index, term: value)
+          reject(:invalidProj, "data projection from Prop", name: name, index: index, term: value,
+                 projection: proj(name, index, value))
         end
         return field if i == index
         type = substitute(rest, proj(name, i, value))
