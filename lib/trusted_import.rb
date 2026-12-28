@@ -41,9 +41,11 @@ module MiniLean
       @declaration_groups.delete(name)
       remember_group(name, all)
       @restrictions[name] = safety unless safety == :safe
-      @schemes[name] = [levels.dup.freeze, type, kind == :definition ? value : nil]
+      body = value if %i[definition theorem].include?(kind)
+      @schemes[name] = [levels.dup.freeze, type, body]
       register_hint(name, hint) if kind == :definition
-      remember_hidden(name, kind, value) if %i[theorem opaque].include?(kind)
+      register_hint(name, :opaque) if kind == :theorem
+      remember_hidden(name, kind, value) if kind == :opaque
     end
   end
 end

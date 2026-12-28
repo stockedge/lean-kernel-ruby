@@ -132,7 +132,7 @@ class ExtendedTest < Minitest::Test
     reject { @k.theorem("invalid", @n, nat(1)) }
     p = app(const("Eq", 1), @n, nat(1), nat(1))
     proof = @k.theorem("ok", p, app(const("Eq.refl", 1), @n, nat(1)))
-    assert_equal proof, @k.whnf(proof)
+    assert_equal app(const("Eq.refl", 1), @n, nat(1)), @k.whnf(proof)
   end
 
   def test_literals

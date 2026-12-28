@@ -13,7 +13,16 @@ class Utf8Test < Minitest::Test
   end
 
   def test_literal_validity_proof_structure
-    assert_equal ["VALID 0 true", "VALID 1 true", "VALID 2 true"], Utf8Probe.literal_proofs(@k)
+    expected = (0..2).flat_map { |i| ["VALID #{i} true", "EXPLICIT #{i} true true"] }
+    assert_equal expected, Utf8Probe.literal_proofs(@k)
+  end
+
+  def test_literal_projection_needs_the_environment_definition
+    error = assert_raises(MiniLean::Error) do
+      MiniLean::Checker.new.whnf(proj("String", 0, string("a")))
+    end
+    assert_equal :unknownConstant, error.kind
+    assert_equal "String.ofList", error.details.fetch(:name)
   end
 
   def test_unresolved_tail_is_preserved

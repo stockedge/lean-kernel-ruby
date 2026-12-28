@@ -15,6 +15,18 @@ open Lean
     let field := mkProj ``String 1 (mkStrLit text)
     let proof ← ofExceptKernelException (Kernel.whnf env {} field)
     IO.println s!"VALID {text.length} {proof == expected}"
+    let explicit := mkApp (mkConst ``String.ofList) chars
+    let other ← ofExceptKernelException (Kernel.whnf env {} (mkProj ``String 1 explicit))
+    let same := Kernel.isDefEqGuarded env {} (mkStrLit text) explicit
+    IO.println s!"EXPLICIT {text.length} {other == proof} {same}"
+
+#eval show IO Unit from do
+  let env ← mkEmptyEnvironment
+  let field := mkProj ``String 0 (mkStrLit "a")
+  match Kernel.whnf env {} field with
+  | .error (.unknownConstant _ name) => IO.println s!"BARESTR {name}"
+  | .error _ => IO.println "BARESTR error"
+  | .ok v => IO.println s!"BARESTR {v == field}"
 
 -- xs は中身の分からないリスト。先頭にだけ既知の文字を置く。
 #eval show CoreM Unit from do

@@ -64,7 +64,7 @@ class TrustedImportTest < Minitest::Test
     assert_raises(MiniLean::Error) { base.theorem("invalid", claim, proof) }
     branch = base.add_decl_without_checking(:theorem, name: "invalid", type: claim, value: proof)
     assert_equal claim, branch.infer(const("invalid"))
-    assert_equal const("invalid"), branch.whnf(const("invalid"))
+    assert_equal proof, branch.whnf(const("invalid"))
     assert_equal proof, branch.constant_info("invalid", include_opaque: true).value
     assert_raises(MiniLean::Error) { base.infer(const("invalid")) }
     assert_raises(MiniLean::Error) { branch.check(proof, claim) }

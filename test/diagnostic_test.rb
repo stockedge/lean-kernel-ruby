@@ -349,7 +349,7 @@ class DiagnosticTest < Minitest::Test
     end
   end
 
-  def test_reading_a_proof_preserves_opacity_and_isolates_edits
+  def test_reading_a_proof_isolates_edits_from_reduction
     proof = app(const("Eq.refl", 1), @n, nat(0))
     type = app(const("Eq", 1), @n, nat(0), nat(0))
     key = @k.theorem("zeroRefl", type, proof)
@@ -360,7 +360,7 @@ class DiagnosticTest < Minitest::Test
     info.type.clear
     assert_equal proof, @k.constant_info("zeroRefl", include_opaque: true).value
     assert_equal type, @k.infer(key)
-    assert_equal key, @k.whnf(key)
+    assert_equal proof, @k.whnf(key)
   end
 
   def test_deep_opaque_value_can_be_read_without_unfolding
@@ -440,7 +440,7 @@ class DiagnosticTest < Minitest::Test
     end
   end
 
-  def test_polymorphic_theorem_is_atomic_and_opaque
+  def test_polymorphic_theorem_is_atomic_and_unfolds_at_each_level
     type = pi(sort(:u), pi(var(0), app(const("Eq", :u), var(1), var(0), var(0))))
     proof = lam(sort(:u), lam(var(0), app(const("Eq.refl", :u), var(1), var(0))))
     error = assert_raises(MiniLean::Error) do
@@ -453,7 +453,7 @@ class DiagnosticTest < Minitest::Test
     [0, 1, 2].each do |level|
       expected = pi(sort(level), pi(var(0), app(const("Eq", level), var(1), var(0), var(0))))
       assert_equal expected, @k.infer(const("refl", level))
-      assert_equal const("refl", level), @k.whnf(const("refl", level))
+      assert_equal MiniLean::Levels.replace(proof, u: level), @k.whnf(const("refl", level))
     end
   end
 

@@ -29,6 +29,9 @@ private def kind : ConstantInfo → String
   | .quotInfo _ => "quotient"
 
 #eval show CoreM Unit from do
+  for name in [``SampleO, ``SampleT] do
+    let result ← ofExceptKernelException (Kernel.whnf (← getEnv) {} (mkConst name))
+    IO.println s!"HEAD {name} {result.getAppFn.constName?.getD .anonymous}"
   for name in [``Quot, ``Quot.mk, ``Quot.lift, ``Quot.ind] do
     let .quotInfo q ← getConstInfo name | throwError "expected quotient"
     let tag := match q.kind with

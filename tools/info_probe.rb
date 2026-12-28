@@ -31,6 +31,12 @@ module InfoProbe
     official = output.lines.grep(/^INFO /).map(&:strip)
     abort "Lean: #{official - rows}, Ruby: #{rows - official}" unless rows == official
     puts rows
+    heads = %w[SampleO SampleT].map do |name|
+      head, = spine(k.whnf(const(name)))
+      "HEAD #{name} #{head.fetch(1)}"
+    end
+    abort "WHNF mismatch: #{heads}" unless heads == output.lines.grep(/^HEAD /).map(&:strip)
+    puts heads
     quotient = %w[Quot Quot.mk Quot.lift Quot.ind].map do |name|
       "QUOTKIND #{name} #{k.find_constant(name).details.fetch(:quot_kind)}"
     end

@@ -75,6 +75,8 @@ module MiniLean
         levels, type, value = [], @types.fetch(key), @values[key]
       end
       kind = @declaration_kinds.fetch(name, value ? :definition : :axiom)
+      # ConstantInfo.value? の公開範囲とカーネルの展開規則は別。
+      value = nil if kind == :theorem && !include_opaque
       value ||= @hidden_values[name] if include_opaque
       memo = {}.compare_by_identity
       ConstantInfo.new(name: name.dup, kind: kind, levels: levels.dup,
@@ -214,9 +216,10 @@ module MiniLean
           check(candidate, type, mismatch_kind: :declTypeMismatch)
         end
       end
-      @schemes[name] = [levels.dup.freeze, type, nil]
+      @schemes[name] = [levels.dup.freeze, type, proof]
       remember_group(name, all)
-      remember_hidden(name, :theorem, proof)
+      @declaration_kinds[name] = :theorem
+      register_hint(name, :opaque)
       const(name, *levels)
     end
 

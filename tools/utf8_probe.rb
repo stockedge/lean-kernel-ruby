@@ -34,7 +34,7 @@ module Utf8Probe
 
   # 定義的に等しくても証明の形は違い得るので、ここでは配列を直接比較する。
   def literal_proofs(k)
-    ["", "a", "茶🍵"].map do |text|
+    ["", "a", "茶🍵"].flat_map do |text|
       char = const("Char")
       chars = app(const("List.nil", 0), char)
       text.codepoints.reverse_each do |code|
@@ -46,7 +46,10 @@ module Utf8Probe
       field = proj("String", 1, ["str", text])
       proof = k.whnf(field)
       k.check(proof, k.infer(field))
-      "VALID #{text.length} #{proof == expected}"
+      explicit = app(const("String.ofList"), chars)
+      other = k.whnf(proj("String", 1, explicit))
+      ["VALID #{text.length} #{proof == expected}",
+       "EXPLICIT #{text.length} #{other == proof} #{k.equal_terms?(string(text), explicit)}"]
     end
   end
 
@@ -56,13 +59,19 @@ module Utf8Probe
     rows = out.lines.grep(/^UTF8 /)
     abort "incomplete UTF-8 checks" unless rows.size == 13
     k = MiniLean::Prelude.new
-    expected = out.lines.grep(/^VALID /).map(&:strip)
+    expected = out.lines.grep(/^(VALID|EXPLICIT) /).map(&:strip)
+    begin
+      MiniLean::Checker.new.whnf(proj("String", 0, string("a")))
+      abort "missing String.ofList accepted"
+    rescue MiniLean::Error => e
+      raise unless e.kind == :unknownConstant && out.lines.map(&:strip).include?("BARESTR #{e.details.fetch(:name)}")
+    end
     rows_core, = ModuleReplay.export("Init.Core")
     replay = ModuleReplay.new(ModuleReplay.merge_modules(rows_core))
     roots = %w[String.ofList Char.ofNat rfl]
     result = replay.run(roots: roots)
     abort "missing string dependencies" unless roots.all? { |name| result.fetch(name).first == "checked" }
-    abort "unexpected Lean proof" unless expected == (0..2).map { |i| "VALID #{i} true" }
+    abort "unexpected Lean proof" unless expected.size == 6 && expected.none? { |row| row.include?("false") }
     [k, replay.checker].each do |checker|
       abort "string proof mismatch" unless literal_proofs(checker) == expected
     end

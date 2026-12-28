@@ -959,8 +959,8 @@ flowchart LR
 
 別のモジュールから同名の定理が届くことがある。証明を検査する前に定理を
 登録すると、その定理自身を証明として使えてしまう。[環境](../lib/environment.rb)
-は全証明が通るまで登録を待つ。登録後も簡約用の本体は nil にしておくので、
-定理の名前を展開して証明の中身を取り出すことはできない。
+は全証明が通るまで登録を待つ。登録後は先頭の証明を本体として保存し、
+簡約時に利用側の宇宙引数を代入する。
 この二つの性質は[診断テスト](../test/diagnostic_test.rb)で確認できる。
 
 ## 38. 自分の名前を使えるのはいつか
@@ -1220,7 +1220,11 @@ k.whnf(key)                                           # ["const", "answer", []]
 flowchart TD
   A["型と本体を検査"] --> B{"宣言の種類"}
   B -->|通常の定義| D["展開用の本体を保存"]
-  B -->|定理・不透明宣言| H["照会専用の本体を保存"]
+  B -->|不透明宣言| H["照会専用の本体を保存"]
+  B -->|定理| T["証明を保存"]
+  T --> W
+  T -->|通常の照会| N
+  T -->|include_opaque が true| I
   D --> W["whnf で展開できる"]
   D --> I["constant_info で複製を返す"]
   H -->|include_opaque が true| I
@@ -1790,8 +1794,8 @@ flowchart TD
   D --> E
 ```
 
-[expand_string](../lib/strings.rb) はこの証明を直接組み立てる。
-公式の String.ofList を展開して得る補助定理とは、弱頭簡約したときの形が違う。
+[expand_string](../lib/strings.rb) は文字のリストを作り、環境の `String.ofList` に渡す。
+公式環境では第 1 フィールドの補助定理を展開すると、上図の証明が現れる。
 同じ命題の証明は定義的等価性の判定で区別できないので、
 [比較試験](../tools/utf8_probe.rb) では型を検査した後、配列の構造も比較する。
 教材の Prelude と公式モジュールを再構築した環境の両方で実行する。
@@ -2011,8 +2015,8 @@ flowchart TD
 `max_heartbeats` は Ruby の処理ステップを数えるため、公式版と同じ数値で
 必ず同時に停止するとは限らない。
 
-調査用の `find_constant` は定理や不透明宣言の本体も返す。ただし簡約中には
-それを展開しない。[get_diagnostics](../lib/diagnostics.rb) は展開回数と計測の
+調査用の `find_constant` は定理や不透明宣言の本体も返す。この二つのうち
+簡約で展開するのは定理だけだ。[get_diagnostics](../lib/diagnostics.rb) は展開回数と計測の
 有効状態を保存する。`right.set_diagnostics(left.get_diagnostics)` の結果は、
 right の宣言と left の診断情報を持つ新しい環境になる。
 
@@ -2481,3 +2485,34 @@ p branch.unfold_counts             # {"A0"=>1}
 p branch.reset_diag.unfold_counts  # {}
 p branch.unfold_counts             # {"A0"=>1}
 ```
+
+## 82. 定理の本体が nil に見えるのに、なぜ簡約できるのか
+
+[公式版での実験](../tools/ConstantInfo.lean) では `SampleT` を
+`0 = 0` の証明、`SampleO` を値が 1 の不透明宣言として登録する。
+どちらも通常の `value?` は空だ。では、式の先頭を計算する
+`Kernel.whnf` に名前を渡すと何が返るだろう。
+
+```mermaid
+flowchart LR
+  T["SampleT"] --> Q["constant_info で照会"]
+  O["SampleO"] --> Q
+  Q --> N["value は nil"]
+  T --> R["whnf が証明を展開"]
+  R --> E["先頭は Eq.refl"]
+  O --> S["whnf が停止"]
+  S --> K["先頭は SampleO"]
+```
+
+[Ruby の環境](../lib/environment.rb) では、定理の証明を型と一緒に
+`@schemes` に保存する。照会用のコピーを作るときだけ本体を隠す。
+定理に付ける `:opaque` は、二つの式を比べる際に展開を後回しにする
+[優先度](../lib/delta.rb) を表す。一方、`opaque` 宣言の本体は
+`@hidden_values` に保存するので、簡約器が参照する本体は空になる。
+
+この違いは第 61 節の文字列にも現れる。公式の `String.ofList` は証明を
+補助定理に分けてある。補助定理の名前で簡約を止めても、証明の型は合っている。
+同じ命題の証明を等しいと扱うため、等価性のテストだけではこの差を見落とす。
+`ruby tools/utf8_probe.rb` の VALID 行は、証明の先頭と全引数が期待した式と
+一致するかを示す。EXPLICIT 行の二つの真偽値は、順に証明の構造の一致と、
+文字列そのものの定義的等価性を示す。

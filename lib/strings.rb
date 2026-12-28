@@ -96,10 +96,10 @@ module MiniLean
       tail
     end
 
-    # String.ofList を展開すると補助定理で止まる。リテラルは証明も直接組み立てる。
+    # 公式と同じく、リテラルの射影も環境内の String.ofList を経由する。
     def expand_string(text)
       chars = literal_list(const("Char"), text.codepoints, "Char.ofNat")
-      string_record(chars)
+      whnf(app(const("String.ofList"), chars))
     end
 
     # 正当性の証拠を再符号化した結果との等式から作る。
