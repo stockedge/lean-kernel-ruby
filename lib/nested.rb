@@ -9,7 +9,8 @@ module MiniLean
       with_levels(levels) do
         group, params = prepare_families({ name => [type, constructors] }, parameters, levels)
         parent = group.first
-        containers = [container].compact
+        containers = []
+        add_container_group(container, containers) if container
         constructors.each_value do |signature|
           find_containers(open_params(signature, params), parent, containers)
         end
@@ -41,22 +42,32 @@ module MiniLean
       return unless term.is_a?(Array) && occurs?(term, [parent])
       head, args = spine(term)
       if head.first == "const" && @containers.key?(head[1])
-        count, = @containers.fetch(head[1])
-        found << term if count == args.size && !found.include?(term)
+        add_container_group(term, found) if args.size == @containers.fetch(head[1]).arity
       end
       term.drop(1).each { |child| find_containers(child, parent, found) }
     end
 
+    # 親のフィールドに OddBag しか現れなくても、EvenBag の分岐が必要になる。
+    # motive の順序は出現順ではなく、元の mutual ブロックの宣言順で決まる。
+    def add_container_group(term, found)
+      head, args = spine(term)
+      template = @containers.fetch(head[1]) { raise Error, "unknown container" }
+      raise Error, "container must be fully applied" unless template.arity == args.size
+      template.siblings.each do |name|
+        instance = app(const(name, *head[2]), *args)
+        found << instance unless found.include?(instance)
+      end
+    end
+
     def specialize_container(group, nested, params, levels)
       head, actuals = spine(nested.specialization)
-      count, names = @containers.fetch(head[1]) { raise Error, "unknown container" }
-      raise Error, "container must be fully applied" unless count == actuals.size
-      names.each do |ctor|
+      template = @containers.fetch(head[1])
+      template.constructors.each do |ctor|
         signature = lookup(const(ctor, *head[2]))
         actuals.each { |arg| signature = substitute(signature[2], arg) }
         branch = analyze_branch(group, nested, params, ctor, close(params, signature), levels)
         branch.constructor = app(const(ctor, *head[2]), *actuals)
-        branch.skip = count
+        branch.skip = template.arity
         nested.cases << branch
       end
     end

@@ -58,3 +58,19 @@ theorem rowCount :
     Forest.rec_1 (motive_1 := fun _ ↦ Nat) (motive_2 := fun _ _ ↦ Nat)
       1 (fun _ _ ih ↦ ih) 0 (fun _ _ _ a b ↦ Nat.add a b)
       (.cons 1 .leaf (.cons 0 .leaf .nil)) = 2 := rfl
+
+mutual
+inductive EvenBag (A : Type) where
+  | nil
+  | push : A → OddBag A → EvenBag A
+inductive OddBag (A : Type) where
+  | push : A → EvenBag A → OddBag A
+end
+inductive Grove where
+  | tip
+  | fork : OddBag Grove → Grove
+
+theorem groveCount :
+    Grove.rec (motive_1 := fun _ ↦ Nat) (motive_2 := fun _ ↦ Nat) (motive_3 := fun _ ↦ Nat)
+      1 (fun _ ih ↦ ih) 0 (fun _ _ a b ↦ Nat.add a b) (fun _ _ a b ↦ Nat.add a b)
+      (.fork (.push .tip (.push .tip (.push .tip .nil)))) = 3 := rfl

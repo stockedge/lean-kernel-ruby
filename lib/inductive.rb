@@ -7,6 +7,7 @@ module MiniLean
       family.specialization ? family.name : "#{family.name}.rec"
     end
 
+    Container = Struct.new(:arity, :constructors, :siblings)
     Branch = Struct.new(:name, :fields, :indices, :calls, :constructor, :skip)
     Call = Struct.new(:position, :arguments, :target, :indices)
 
@@ -23,8 +24,11 @@ module MiniLean
           end
         end
         install_recursors(group, params, levels)
-        if group.one? && parameters.positive?
-          @containers[group.first.name] = [parameters, group.first.cases.map(&:name)]
+        if parameters.positive?
+          siblings = group.map(&:name)
+          group.each do |family|
+            @containers[family.name] = Container.new(parameters, family.cases.map(&:name), siblings)
+          end
         end
       end
     rescue Error

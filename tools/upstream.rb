@@ -54,7 +54,7 @@ Dir.chdir(File.expand_path("..", __dir__))
 FileUtils.mkdir_p("tmp")
 sources = FILES.to_h { |name, hash| [name, fetch_source(name, hash)] }
 names = %w[a1 a2 a3 c1 c2 aux1 aux2 aux3 aux4 aux5 p pAdd] + (2..10).map { |i| "tst#{i}" }
-examples = %w[liftZero._proof_1 liftZero liftZero_mk quotientCases projectValue project_mk greeting subtypeEta etaIndexK utf8Bytes byteWrap scalarTea scalarOverflow scalarSurrogate Child Ignore arborCompute forestCount rowCount]
+examples = %w[liftZero._proof_1 liftZero liftZero_mk quotientCases projectValue project_mk greeting subtypeEta etaIndexK utf8Bytes byteWrap scalarTea scalarOverflow scalarSurrogate Child Ignore arborCompute forestCount rowCount groveCount]
 names.concat(examples)
 commands = names.map { |name| "#eval dumpDecl `#{name} 0" }
 commands += ["#eval dumpDecl `ex 0", "#eval dumpDecl `ex 1"]
@@ -71,6 +71,9 @@ signatures = %w[Quot Quot.mk Quot.lift Quot.ind Quot.sound Eq Eq.refl Eq.rec Nat
                 Fin Fin.val Char Char.val Char.ofNat Char.toNat]
 tree = %w[Arbor Arbor.leaf Arbor.node Arbor.label Arbor.rec]
 indexed = %w[Row Row.nil Row.cons Row.rec Forest Forest.leaf Forest.node Forest.rec Forest.rec_1]
+bags = %w[EvenBag EvenBag.nil EvenBag.push EvenBag.rec OddBag OddBag.push OddBag.rec
+          Grove Grove.tip Grove.fork Grove.rec Grove.rec_1 Grove.rec_2]
+commands.concat(bags.map { |name| "#eval dumpSignature `#{name}" })
 commands.concat(indexed.map { |name| "#eval dumpSignature `#{name}" })
 commands.concat(tree.map { |name| "#eval dumpSignature `#{name}" })
 commands << "#eval dumpProof `ex"
@@ -86,7 +89,7 @@ File.write("tmp/Run.lean", parts.join("\n"), encoding: "UTF-8")
 out, status = Open3.capture2e("lean", "tmp/Run.lean")
 abort out unless status.success?
 rows = out.lines.grep(/^EXPORT /).map { |line| JSON.parse(line.delete_prefix("EXPORT ")) }
-abort "unexpected declarations" unless rows.map(&:first) == names + %w[ex ex] + exports + indexed + tree + ['ex'] + signatures
+abort "unexpected declarations" unless rows.map(&:first) == names + %w[ex ex] + exports + bags + indexed + tree + ['ex'] + signatures
 
 checker = MiniLean::Prelude.new
 require_relative "signature"
@@ -119,6 +122,24 @@ end
 
 auxiliary.compare(checker)
 puts "matched Forest.rec_1"
+
+bag_types = rows.pop(bags.size).to_h { |row| [row.first, Signature.new(*row)] }
+def family_spec(types, name, cases)
+  constructors = cases.to_h do |suffix|
+    ctor = "#{name}.#{suffix}"
+    [ctor, types.fetch(ctor).type]
+  end
+  [types.fetch(name).type, constructors]
+end
+
+group = { "EvenBag" => family_spec(bag_types, "EvenBag", %w[nil push]),
+          "OddBag" => family_spec(bag_types, "OddBag", %w[push]) }
+checker.inductive(group, parameters: 1)
+checker.nested_inductive("Grove", *family_spec(bag_types, "Grove", %w[tip fork]))
+%w[EvenBag.rec OddBag.rec Grove.rec Grove.rec_1 Grove.rec_2].each do |name|
+  bag_types.fetch(name).compare(checker)
+  puts "matched #{name}"
+end
 
 declarations = rows.pop(exports.size).to_h { |row| [row.first, Signature.new(*row)] }
 families.each do |family|

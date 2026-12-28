@@ -324,3 +324,21 @@ flowchart TD
 [nested.rb](../lib/nested.rb) は Row の引数を Forest まで固定する。この時点の型は Nat → Type なので、補助再帰子の結果を指定する関数も長さと列の両方を受け取る。cons の場合は先頭の木と末尾の列がそれぞれ帰納法の仮定を持つ。末尾の長さはコンストラクタの型から読み取る。
 
 [テスト](../test/indexed_container_test.rb) は空列から子を一つずつ増やして補助再帰子を直接呼ぶ。葉の枚数と列の長さは一般には一致しない。たとえば子が二枚の葉を持つ節一つなら、列の長さは 1 で葉は 2 枚になる。
+
+## 16　相互に参照する二つの容器
+
+[教材の Grove](../tools/Cases.lean) は葉 tip と、奇数個の子を持つ fork からなる。奇数個の列 OddBag は先頭を取り出すと偶数個の列 EvenBag になる。偶数個の列には空列と、奇数個の列に一つ追加したものがある。
+
+```mermaid
+flowchart TD
+  T["Grove.rec　木を調べる"] -->|fork| O["Grove.rec_2　奇数個の列"]
+  O -->|先頭| T
+  O -->|末尾| E["Grove.rec_1　偶数個の列"]
+  E -->|空列| Z["葉の数は 0"]
+  E -->|先頭| T
+  E -->|末尾| O
+```
+
+fork の型には OddBag だけが現れる。それでも両方の型の分岐が必要になる。[add_container_group](../lib/nested.rb) は元の mutual ブロックを宣言順にたどり、EvenBag Grove と OddBag Grove を順に登録する。これで結果の型を指定する関数も、木、偶数個の列、奇数個の列の順に並ぶ。
+
+[回帰テスト](../test/mutual_container_test.rb) では親に EvenBag を受け取る分岐も加える。同じ組を二度発見しても補助再帰子は二つだけになる。空列を奇数個の列の再帰子へ渡すと型検査で拒否される。
