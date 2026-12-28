@@ -2,12 +2,17 @@
 
 require "minitest/autorun"
 require_relative "../lib/prelude"
+require_relative "../tools/nat_size_probe"
 
 class NatSizeTest < Minitest::Test
   include MiniLean::Terms
 
   def setup
     @k = MiniLean::Prelude.new(nat_max_bytes: 16)
+  end
+
+  def test_proof_comparison_does_not_evaluate_the_recursion_argument
+    assert_equal ["PROOF 0 true", "PROOF 1 false"], NatSizeProbe.proof_cases(@k)
   end
 
   def test_literals_and_growth

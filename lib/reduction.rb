@@ -60,6 +60,19 @@ module MiniLean
     end
 
     def compare_terms(left, right, ctx)
+      # 公式の quick_is_def_eq と同じく、同じ束縛形式と Sort は先に比較する。
+      case [left, right]
+      in [["sort", u], ["sort", v]]
+        return Levels.equal?(u, v)
+      in [[tag, d, x], [^tag, e, y]] if %w[lam pi].include?(tag)
+        return equal_terms?(d, e, ctx) && equal_terms?(x, y, [d, *ctx])
+      in [["mdata", _, x], ["mdata", _, y]]
+        return equal_terms?(x, y, ctx)
+      else
+        proof_result = compare_proofs(left, right, ctx)
+        return proof_result unless proof_result.nil?
+      end
+
       left, right = lazy_delta(left, right, ctx)
       return true if left == right
       a = whnf(left, ctx)
@@ -67,7 +80,6 @@ module MiniLean
       return true if a == b
       offset = compare_offsets(a, b, ctx)
       return offset unless offset.nil?
-      return true if same_proposition?(a, b, ctx)
 
       return true if unit_like?(a, b, ctx)
       return true if record_eta?(a, b, ctx) || record_eta?(b, a, ctx)
@@ -221,10 +233,11 @@ module MiniLean
     end
 
     # h₁ : P と h₂ : P は、P : Prop のとき等しい。
-    def same_proposition?(a, b, ctx)
+    # nil は通常の比較を続ける合図。異なる命題の証明なら false で確定する。
+    def compare_proofs(a, b, ctx)
       type = known_type(a, ctx)
       kind = whnf(known_type(type, ctx), ctx)
-      return false unless kind.first == "sort" && Levels.equal?(kind.last, 0)
+      return nil unless kind.first == "sort" && Levels.equal?(kind.last, 0)
 
       equal_terms?(type, known_type(b, ctx), ctx)
     end

@@ -16,3 +16,15 @@ open Lean
     let e := mkApp2 (mkConst op) (mkRawNatLit a) (mkRawNatLit b)
     -- isOk は等しいかどうかにかかわらず、比較を完了したことを表す。
     IO.println s!"SIZE {op} {a} {b} {(Kernel.isDefEq env {} e (mkRawNatLit 3)).isOk}"
+  let n := mkConst ``Nat
+  let zero := mkRawNatLit 0
+  let prop := mkApp3 (mkConst ``Eq [.one]) n zero zero
+  let refl := fun i ↦ mkApp2 (mkConst ``Eq.refl [.one]) n (mkRawNatLit i)
+  let motive := mkLambda `i .default n prop
+  let step := mkLambda `i .default n (mkLambda `h .default prop (mkBVar 0))
+  let big := mkApp2 (mkConst ``Nat.pow) (mkRawNatLit 2) (mkRawNatLit 3)
+  let proof := mkApp4 (mkConst ``Nat.rec [.zero]) motive (refl 0) step big
+  let _ ← ofExceptKernelException (Kernel.check env {} proof)
+  for i in [0, 1] do
+    let same ← ofExceptKernelException (Kernel.isDefEq env {} proof (refl i))
+    IO.println s!"PROOF {i} {same}"
