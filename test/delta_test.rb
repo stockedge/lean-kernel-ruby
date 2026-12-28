@@ -27,6 +27,31 @@ class DeltaTest < Minitest::Test
     end
   end
 
+  def test_alternating_projection_and_successor_does_not_grow_comparison_depth
+    box = const("WrappedFn")
+    @k.inductive({ "WrappedFn" => [sort(1), { "wrap" => pi(@fn, box) }] })
+    succ = proj("WrappedFn", 0, app(const("wrap"), const("Nat.succ")))
+    term = 1024.times.reduce(nat(0)) { |arg, _| app(succ, arg) }
+    @k.with_limits(max_rec_depth: 12, max_heartbeats: 100_000) do
+      assert @k.equal_terms?(term, nat(1024))
+      refute @k.equal_terms?(term, nat(1025))
+    end
+  end
+
+  def test_projection_on_checked_data_does_not_recheck_every_inner_constructor
+    box = const("WrappedNat")
+    @k.inductive({ "WrappedNat" => [sort(1), { "wrap" => pi(@n, box) }] })
+    term = 1024.times.reduce(nat(0)) do |arg, _|
+      proj("WrappedNat", 0, app(const("wrap"), app(const("Nat.succ"), arg)))
+    end
+    @k.with_limits(max_rec_depth: 12, max_heartbeats: 100_000) do
+      assert @k.equal_terms?(term, nat(1024))
+      refute @k.equal_terms?(term, nat(1025))
+    end
+    bad = proj("WrappedNat", 0, app(const("wrap"), @n))
+    assert_equal :appTypeMismatch, assert_raises(MiniLean::Error) { @k.infer(bad) }.kind
+  end
+
   def test_projection_before_unfolding
     box = const("Box")
     @k.inductive({ "Box" => [sort(1), { "box" => pi(@fn, box) }] })

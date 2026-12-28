@@ -65,13 +65,13 @@ module MiniLean
       end
     end
 
-    def compare_offsets(left, right, ctx)
+    def cancel_offsets(left, right)
       x, m = split_offset(left)
       return if m.zero?
       y, n = split_offset(right)
       return if n.zero?
       common = [m, n].min
-      equal_terms?(add_offset(x, m - common), add_offset(y, n - common), ctx)
+      Reduction::NextPair.new(add_offset(x, m - common), add_offset(y, n - common))
     end
   end
 end

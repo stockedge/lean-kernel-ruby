@@ -71,7 +71,21 @@ module MiniLean
       @comparisons = nil if outermost
     end
 
+    # 射影と succ の除去が交互に続いても、比較の呼び出しを積み重ねない。
+    NextPair = Data.define(:left, :right)
+
     def compare_terms(left, right, ctx)
+      loop do
+        result = compare_once(left, right, ctx)
+        return result unless result.is_a?(NextPair)
+
+        @budget&.tick
+        left, right = result.left, result.right
+        return true if @comparisons.same_syntax?(left, right)
+      end
+    end
+
+    def compare_once(left, right, ctx)
       # 公式の quick_is_def_eq と同じく、同じ束縛形式と Sort は先に比較する。
       case [left, right]
       in [["nat" | "str", _], ["nat" | "str", _]]
@@ -91,14 +105,14 @@ module MiniLean
         return proof_result unless proof_result.nil?
       end
 
-      reduced = lazy_delta(left, right, ctx)
+      reduced = lazy_delta(left, right, ctx) { |x, y| NextPair.new(x, y) }
       return reduced unless reduced.is_a?(Array)
       left, right = reduced
       a = whnf(left, ctx)
       b = whnf(right, ctx)
       return true if @comparisons.same_syntax?(a, b)
       return true if nat_zero?(a) && nat_zero?(b)
-      offset = compare_offsets(a, b, ctx)
+      offset = cancel_offsets(a, b)
       return offset unless offset.nil?
 
       if a.first == "app" && b.first == "app"
@@ -217,6 +231,8 @@ module MiniLean
     def known_type_core(term, ctx)
       @budget&.tick
       case term
+      in ["proj", name, index, value]
+        projection_type(name, index, value, ctx, infer_only: true)
       in ["app", _, _]
         head, args = spine(term)
         type = known_type(head, ctx)

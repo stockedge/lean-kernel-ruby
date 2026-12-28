@@ -115,6 +115,7 @@ module MiniLean
           x = projected_call(f, xs, ctx)
           y = projected_call(g, ys, ctx)
           if x || y
+            return yield(x || left, y || right) if block_given?
             return equal_terms?(x || left, y || right, ctx)
           end
         end

@@ -131,8 +131,8 @@ module MiniLean
       substitute_many(Levels.replace(body, levels), arguments)
     end
 
-    def projection_type(name, index, value, ctx)
-      subject_type = infer(value, ctx)
+    def projection_type(name, index, value, ctx, infer_only: false)
+      subject_type = infer_only ? known_type(value, ctx) : infer(value, ctx)
       head, args = spine(whnf(subject_type, ctx))
       count, ctor, size, indices = @projections[name]
       unless ctor && head.first == "const" && head[1] == name && args.size == count + indices &&
