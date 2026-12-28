@@ -96,6 +96,10 @@ module MiniLean
       tail
     end
 
+    def string_of_list?(term)
+      term in ["app", ["const", "String.ofList", []], _]
+    end
+
     # 公式と同じく、リテラルの射影も環境内の String.ofList を経由する。
     def expand_string(text)
       chars = literal_list(const("Char"), text.codepoints, "Char.ofNat")

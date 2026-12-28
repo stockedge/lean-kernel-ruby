@@ -38,3 +38,21 @@ private def compare (env : Environment) (label : String) (a b : Expr) : IO Unit 
     compare full s!"{ctor}.reverse" (mkConst fn) (mkConst ctor)
   for ty in [``Unit, ``Nat] do
     compare full s!"Dep.{ty}" (mkApp (mkConst ``Dep.mk) (mkConst ty)) (mkApp (mkConst ``dep) (mkConst ty))
+
+  -- 検査用の分岐で本体だけを隠し、構造体の η 規則を使えなくする。
+  let info ← getConstInfo ``String.ofList
+  let decl := Declaration.axiomDecl ⟨info.toConstantVal, false⟩
+  let .ok hidden := full.addDeclCore 0 1000 decl none false | throwError "hide String.ofList"
+  let nil := mkApp (mkConst ``List.nil [.zero]) (mkConst ``Char)
+  let item := mkApp (mkConst ``Char.ofNat) (mkRawNatLit 33590)
+  let chars := mkApp3 (mkConst ``List.cons [.zero]) (mkConst ``Char) item nil
+  let explicit := mkApp (mkConst ``String.ofList) chars
+  let .ok head := Kernel.whnf hidden {} explicit | throwError "whnf"
+  unless head == explicit do throwError "unexpected unfolding"
+  compare hidden "string.forward" (mkStrLit "茶") explicit
+  compare hidden "string.reverse" explicit (mkStrLit "茶")
+  compare hidden "string.different" (mkStrLit "a") explicit
+  compare hidden "string.empty" (mkStrLit "") (mkApp (mkConst ``String.ofList) nil)
+  let other := Declaration.axiomDecl ⟨⟨`otherString, [], info.type⟩, false⟩
+  let .ok extended := hidden.addDeclCore 0 1000 other none | throwError "otherString"
+  compare extended "string.other" (mkStrLit "茶") (mkApp (mkConst `otherString) chars)

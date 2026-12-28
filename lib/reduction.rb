@@ -143,6 +143,10 @@ module MiniLean
                        xs.each_index.all? { |i| equal_terms?(xs[i], ys[i], ctx) }
       end
       return true if record_eta?(b, a, ctx) || record_eta?(a, b, ctx)
+      # String.ofList が未展開なら、リテラル側を同じ呼び出しの形に揃える。
+      # 公式の try_string_lit_expansion と同様、左右どちらでも展開後の式を先に置く。
+      return NextPair.new(expand_string(a.last), b) if a.first == "str" && string_of_list?(b)
+      return NextPair.new(expand_string(b.last), a) if b.first == "str" && string_of_list?(a)
       return true if unit_like?(a, b, ctx)
       case [a, b]
       in [["sort", u], ["sort", v]]

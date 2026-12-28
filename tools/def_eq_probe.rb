@@ -48,12 +48,30 @@ module DefEqProbe
     rows
   end
 
+  def string_cases(k)
+    type = k.infer(const("String.ofList"))
+    hidden = k.add_decl_without_checking(:axiom, name: "String.ofList", type: type)
+    char = const("Char")
+    tail = app(const("List.nil", 0), char)
+    item = app(const("Char.ofNat"), nat(33590))
+    chars = app(const("List.cons", 0), char, item, tail)
+    explicit = app(const("String.ofList"), chars)
+    raise "unexpected unfolding" unless hidden.kernel_whnf(explicit) == explicit
+    extended = hidden.add_decl_core(:axiom, name: "otherString", type: type)
+    [row(hidden, "string.forward", string("茶"), explicit),
+     row(hidden, "string.reverse", explicit, string("茶")),
+     row(hidden, "string.different", string("a"), explicit),
+     row(hidden, "string.empty", string(""), app(const("String.ofList"), tail)),
+     row(extended, "string.other", string("茶"), app(const("otherString"), chars))]
+  end
+
   def compare
     out, status = Open3.capture2e("lean", File.join(__dir__, "DefEq.lean"))
     abort out unless status.success?
     official = out.lines.grep(/^DEFEQ /).map(&:strip)
     k = MiniLean::Prelude.new
     ruby = simple_cases(MiniLean::Checker.new, "bare") + simple_cases(k, "full") + eta_cases(k)
+    ruby.concat(string_cases(k))
     abort "Lean only: #{official - ruby}, Ruby only: #{ruby - official}" unless official == ruby
     puts official
   end

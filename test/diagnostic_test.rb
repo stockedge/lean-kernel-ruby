@@ -49,6 +49,14 @@ class DiagnosticTest < Minitest::Test
     assert_equal nat(3), @k.kernel_whnf(app(lam(@n, var(0)), nat(3)))
   end
 
+  def test_string_equality_when_of_list_has_no_body
+    assert_equal ["DEFEQ string.forward true true", "DEFEQ string.reverse true true",
+                  "DEFEQ string.different false false", "DEFEQ string.empty true true",
+                  "DEFEQ string.other false false"],
+                 DefEqProbe.string_cases(@k)
+    refute_nil @k.find_constant("String.ofList").value
+  end
+
   def test_rule_structure_keeps_variable_indices_and_domains
     plain = lam(@n, var(0))
     named = lam(@n, var(0), name: "n", info: :strictImplicit)
