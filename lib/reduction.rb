@@ -145,6 +145,17 @@ module MiniLean
     # 比較する項は既に検査済み。f x の型を知るために x の証明を
     # 検査し直す必要はない。公開の infer とはキャッシュを共有しない。
     def known_type(term, ctx)
+      @comparisons.known_type(term, ctx) { known_type_core(term, ctx) }
+    end
+
+    def known_sort(term, ctx)
+      kind = known_type(term, ctx)
+      kind = whnf(kind, ctx) unless kind.first == "sort"
+      reject(:typeExpected, "expected a type", term: term) unless kind.first == "sort"
+      kind.last
+    end
+
+    def known_type_core(term, ctx)
       @budget&.tick
       case term
       in ["app", _, _]
@@ -156,6 +167,8 @@ module MiniLean
           type = substitute(type[2], arg)
         end
         type
+      in ["pi", domain, body]
+        sort(Levels.imax(known_sort(domain, ctx), known_sort(body, [domain, *ctx])))
       in ["lam", domain, body]
         pi(domain, cheap_beta(known_type(body, [domain, *ctx])))
       in ["let", type, value, body]

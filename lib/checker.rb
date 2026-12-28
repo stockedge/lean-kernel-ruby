@@ -74,15 +74,17 @@ module MiniLean
     end
 
     def universe(type, context = [])
-      case whnf(infer(type, context), context)
-      in ["sort", u] then u
-      else reject(:typeExpected, "expected a type: #{type.inspect}", term: type)
+      with_comparisons do
+        case whnf(infer(type, context), context)
+        in ["sort", u] then u
+        else reject(:typeExpected, "expected a type: #{type.inspect}", term: type)
+        end
       end
     end
 
     # context[0] は直近の束縛。各型はその束縛を追加する直前の文脈で保存する。
     def infer(term, context = [])
-      return infer_core(term, context) unless @comparisons && term.is_a?(Array) && term.first == "app"
+      return infer_core(term, context) unless @comparisons && term.is_a?(Array)
 
       @comparisons.inferred_type(term, context) { infer_core(term, context) }
     end
@@ -130,23 +132,33 @@ module MiniLean
     def infer_application(fn, arg, context)
       initial = @budget&.depth
       pending = []
+      actual = nil
       loop do
         type = infer(fn, context)
         type = whnf(type, context) unless type.first == "pi"
         reject(:funExpected, "expected a function", term: fn) unless type.first == "pi"
         pending << [type, arg]
         break unless arg.is_a?(Array) && arg.first == "app" && arg.size == 3
+        # 右側の適用は反復処理で降りるため、infer の入口を通らない。
+        # すでに同じ文脈で検査した引数なら、その型から外へ戻れる。
+        actual = @comparisons&.cached_type(arg, context)
+        break if actual
+
         @budget&.enter
         _, fn, arg = arg
       end
 
-      actual = infer(arg, context)
+      actual ||= infer(arg, context)
       until pending.empty?
         (_, domain, result), value = pending.pop
         unless equal_terms?(actual, domain, context)
           mismatch(:appTypeMismatch, value, domain, actual)
         end
         actual = substitute(result, value)
+        unless pending.empty?
+          application = pending.last.last
+          @comparisons&.inferred_type(application, context) { actual }
+        end
         @budget&.restore(initial + pending.size - 1) unless pending.empty?
       end
       actual

@@ -7,6 +7,7 @@ module MiniLean
     def initialize
       @index = TermIndex.new
       @types = {}
+      @known = {}
       @heads = {}
       @success = {}
       @failed_arguments = {}
@@ -14,11 +15,20 @@ module MiniLean
 
     # 同じ項でも var(0) の意味は束縛ごとに変わる。成功した推論だけを保存する。
     def inferred_type(term, context)
-      @types[[@index.id(term), @index.id(context)]] ||= yield
+      @types[term_key(term, context)] ||= yield
+    end
+
+    def cached_type(term, context)
+      @types[term_key(term, context)]
+    end
+
+    def known_type(term, context)
+      key = term_key(term, context)
+      @types[key] || (@known[key] ||= yield)
     end
 
     def reduced_head(term, context)
-      @heads[[@index.id(term), @index.id(context)]] ||= yield
+      @heads[term_key(term, context)] ||= yield
     end
 
     def equivalent?(left, right, context)
@@ -40,9 +50,14 @@ module MiniLean
 
     private
 
+    def term_key(term, context)
+      id = @index.id(term)
+      [id, @index.context_id(context, id)]
+    end
+
     def pair(left, right, context)
       a, b = [@index.id(left), @index.id(right)].minmax
-      [a, b, @index.id(context)]
+      [a, b, @index.context_id(context, a, b)]
     end
   end
 end

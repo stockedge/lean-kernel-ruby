@@ -68,4 +68,26 @@ class ComparisonCacheTest < Minitest::Test
     assert_equal n, cache.inferred_type(term, [pi(n, n)]) { flunk }
     assert_equal b, cache.inferred_type(term, [pi(n, b)]) { b }
   end
+
+  def test_derived_types_cannot_bypass_argument_checks
+    cache = MiniLean::ComparisonCache.new
+    term = app(const("Nat.succ"), sort(0))
+    n = const("Nat")
+    assert_equal n, cache.known_type(term, []) { n }
+    assert_nil cache.cached_type(term, [])
+    assert_raises(MiniLean::Error) do
+      cache.inferred_type(term, []) { MiniLean::Prelude.new.infer(term) }
+    end
+    assert_nil cache.cached_type(term, [])
+  end
+
+  def test_only_variable_free_terms_share_across_contexts
+    cache = MiniLean::ComparisonCache.new
+    closed = app(const("Nat.succ"), nat(0))
+    open_term = app(const("Nat.succ"), var(0))
+    cache.reduced_head(closed, []) { nat(1) }
+    assert_equal nat(1), cache.reduced_head(closed, [sort(0)]) { flunk }
+    cache.reduced_head(open_term, [sort(0)]) { nat(1) }
+    assert_equal nat(2), cache.reduced_head(open_term, [sort(1)]) { nat(2) }
+  end
 end

@@ -183,3 +183,16 @@ ruby tools/module_replay.rb Init.Data.Array.Lemmas
 生成した型の照合55件、公理2件。二つ目のコマンドでは全21,634宣言を対象にする。
 progress.jsonl は中間経過で、終了時に全件の結果を replay.json に保存する。
 宣言ごとの nodes と ref の読み方は図解の第32節を参照。
+
+## 宣言と依存先だけを再検査する
+
+~~~sh
+ruby tools/module_replay.rb Init.Data.Array.Lemmas --only=Array.foldlM_toList.aux._unary
+ruby tools/module_replay.rb Init.Data.Array.Lemmas --steps=2000000 --only=_private.Init.Data.Array.Lemmas.0.Array.toList_reverse.go._unary
+~~~
+
+--only は複数回指定できる。指定した宣言とその依存先を空の環境から検査し、
+結果を selected.json に保存する。全件の replay.json とは別の記録である。
+--steps は宣言ごとの Ruby 側の計算量上限で、既定値は 150,000。
+公式カーネルのハートビートと単位は一致しない。上限を上げた試験は、
+証明そのものの検査に通るかと、既定の計算量で終了するかを分けて調べるために使う。

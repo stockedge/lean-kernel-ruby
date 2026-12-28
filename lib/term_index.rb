@@ -7,6 +7,7 @@ module MiniLean
     def initialize
       @by_object = {}.compare_by_identity
       @by_shape = {}
+      @open = {}
     end
 
     def id(root)
@@ -32,9 +33,17 @@ module MiniLean
           key << (composite?(child) ? [:child, @by_object.fetch(child)] : child)
         end
         @by_object[current] = @by_shape[key] ||= @by_shape.length
+        @open[@by_object[current]] = children.first == "var" || children.any? do |child|
+          composite?(child) && @open[@by_object.fetch(child)]
+        end
         stack.pop
       end
       @by_object.fetch(root)
+    end
+
+    # 束縛変数を含まない式は、この検査の間どの文脈でも同じ意味を持つ。
+    def context_id(context, *ids)
+      id(context) if ids.any? { |i| @open[i] }
     end
 
     private

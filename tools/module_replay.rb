@@ -31,7 +31,11 @@ class ModuleReplay
     end
   end
 
-  def initialize(entries)
+  DEFAULT_STEPS = 150_000
+
+  def initialize(entries, steps: DEFAULT_STEPS)
+    raise ArgumentError, "expected a positive step limit" unless steps.is_a?(Integer) && steps.positive?
+    @steps = steps
     @entries = entries.to_h { |e| [e.fetch("name"), e] }
     raise "duplicate declaration" unless @entries.size == entries.size
     @checker = MiniLean::Checker.new(lean_nat: true)
@@ -91,7 +95,7 @@ class ModuleReplay
       return ["blocked", dep, status] unless %w[checked assumed generated primitive].include?(status)
     end
 
-    @checker.with_limits(max_heartbeats: 150_000) do
+    @checker.with_limits(max_heartbeats: @steps) do
       return install_restricted(entry, members, safety) if safety
       case kind
       when "inductive"
@@ -175,9 +179,20 @@ end
 
 if $PROGRAM_NAME == __FILE__
   Dir.chdir(File.expand_path("..", __dir__))
-  variants = ARGV.include?("--variants")
-  abort "choose either --negative or --variants" if variants && ARGV.include?("--negative")
-  targets = ARGV - %w[--negative --variants]
+  require "optparse"
+  steps = ModuleReplay::DEFAULT_STEPS
+  roots = []
+  variants = negative = false
+  OptionParser.new do |options|
+    options.on("--steps=N", Integer) { |n| steps = n }
+    options.on("--only=NAME", String) { |name| roots << name }
+    options.on("--variants") { variants = true }
+    options.on("--negative") { negative = true }
+  end.parse!
+  abort "expected positive --steps" unless steps.positive?
+  abort "choose one mode" if [negative, variants, !roots.empty?].count(true) > 1
+  warn "Ruby step limit per declaration: #{steps}"
+  targets = ARGV
   target = targets.first || "Init.Prelude"
   abort "expected one Init module" unless targets.size <= 1 && target.match?(/\AInit(?:\.[A-Za-z0-9_]+)*\z/)
   directory = "tmp/#{target}"
@@ -193,10 +208,21 @@ if $PROGRAM_NAME == __FILE__
   end
   abort "incomplete export" unless out.lines.map(&:strip).include?("EXPORTED #{rows.size}") && rows.any?
   entries = ModuleReplay.merge_modules(rows)
+  if roots.any?
+    unknown = roots - entries.map { |entry| entry.fetch("name") }
+    abort "unknown declarations: #{unknown.join(', ')}" if unknown.any?
+    results = ModuleReplay.new(entries, steps: steps).run(roots: roots)
+    File.write("#{directory}/selected.json", JSON.pretty_generate(results.sort.to_h))
+    puts "PARTIAL #{roots.size} selected declarations and dependencies"
+    p results.values.map(&:first).tally
+    abort "selection failed" if results.values.any? { |status,| %w[failed blocked].include?(status) }
+    exit 0
+  end
+
   if variants
     roots = entries.select { |e| e.key?("alternatives") }.map { |e| e.fetch("name") }
     abort "no alternative proofs" if roots.empty?
-    results = ModuleReplay.new(entries).run(roots: roots)
+    results = ModuleReplay.new(entries, steps: steps).run(roots: roots)
     File.write("#{directory}/variants.json", JSON.pretty_generate(results.sort.to_h))
     puts "PARTIAL #{roots.size} theorems and dependencies"
     p results.values.map(&:first).tally
@@ -206,7 +232,7 @@ if $PROGRAM_NAME == __FILE__
 
   results = File.open("#{directory}/progress.jsonl", "w") do |log|
     log.sync = true
-    ModuleReplay.new(entries).run do |done, total, name, result|
+    ModuleReplay.new(entries, steps: steps).run do |done, total, name, result|
       log.puts JSON.generate([name, *result])
       warn "#{target} #{done}/#{total}" if (done % 100).zero?
       warn "failed #{name} #{result.last[0, 80]}" if result.first == "failed"
@@ -234,13 +260,13 @@ if $PROGRAM_NAME == __FILE__
     abort "unexpected totals" unless counts.values_at("checked", "generated", "primitive", "assumed") == totals[target]
   end
 
-  if ARGV.include?("--negative")
+  if negative
     # メモリ上のコピーだけを書き換え、公式ファイルと正常時の記録は残す。
     name = "Nat.mul_pos"
     theorem = entries.find { |e| e["name"] == name && e["kind"] == "theorem" }
     raise "missing theorem" unless theorem
     theorem["body"] = ["sort", 0]
-    invalid = ModuleReplay.new(entries).run
+    invalid = ModuleReplay.new(entries, steps: steps).run
     abort "bad proof accepted" unless invalid.fetch(name).first == "failed"
     abort "dependent declaration accepted" unless invalid.value?(["blocked", name, "failed"])
     puts "REJECTED #{name} and blocked its dependents"
