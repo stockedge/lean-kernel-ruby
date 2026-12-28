@@ -81,7 +81,7 @@ module MiniLean
         # 実際のコンストラクタ型から添字を読み直す。先行フィールドを順に代入。
         type = lookup(ctor)
         all_fields.take(count + call.position).each { |arg| type = substitute(type[2], arg) }
-        inputs, result = telescope(type[1])
+        inputs, result = telescope(type[1]) { |part| whnf(part, ctx) }
         indices = spine(result).last.last(call.indices.size)
         child = app(fields.fetch(call.position), *inputs.map(&:first))
         rec = const("#{call.target}.rec", *head[2])

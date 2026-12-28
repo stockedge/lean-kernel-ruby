@@ -285,3 +285,22 @@ flowchart TD
 ```
 
 [テスト](../test/signature_test.rb) では同じ関数型を使い、宇宙変数の宣言順だけを反転させる。型の比較に加え、公式の proofIrrelFVar.lean については多相の証明本体も Ruby に渡す。
+
+## 14　型の別名と正値性
+
+[Cases.lean](../tools/Cases.lean) の Arbor には、Child Arbor と Ignore Arbor という二種類のフィールドがある。どちらにも Arbor という名前が書かれている。再帰呼び出しが必要なのはどちらだろうか。
+
+```mermaid
+flowchart TD
+  A["フィールドの型を弱頭正規形にする"] --> B["Child Arbor → Nat から Arbor への関数"]
+  A --> C["Ignore Arbor → Nat"]
+  A --> D["Negative Arbor → Arbor から Nat への関数"]
+  B --> E["引数 Nat に再帰なし。結果 Arbor に再帰あり"]
+  E --> F["番号 i ごとの帰納法の仮定を追加"]
+  C --> G["再帰なし。仮定を追加しない"]
+  D --> H["引数側に Arbor があるため拒否"]
+```
+
+[recursive_domain](../lib/inductive.rb) は Π を一段開くたびに、その先の型を再び簡約する。引数の型に自分自身が現れるときは拒否する。結果の型から再帰が消えれば、その分岐は通常のフィールドとして扱う。
+
+計算時の [reduce_recursor](../lib/recursor.rb) でも同じように Π を開く。型の検査だけを修正すると、子を選ぶ番号を渡せない。arborCompute では番号 i にラベル i を返す子を作り、5 番の子の結果が 5 になることを確認する。[拒否例](../test/positivity_test.rb) は負の位置に隠れた再帰が原因で検査が失敗し、仮登録も取り消されることを確認する。

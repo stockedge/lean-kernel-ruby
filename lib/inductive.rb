@@ -74,6 +74,17 @@ module MiniLean
       [target, indices]
     end
 
+    # 各 Π の手前で型の別名を展開する。引数側は負の位置なので展開前に調べる。
+    def recursive_domain(domain, group)
+      telescope(domain) do |part|
+        type = whnf(part)
+        if type.first == "pi" && occurs?(type[1], group)
+          raise Error, "negative occurrence"
+        end
+        type
+      end
+    end
+
     def analyze_branch(group, owner, params, name, type, levels)
       fields, result = telescope(open_params(type, params))
       target, indices = family_use(result, group, params, levels)
@@ -85,8 +96,8 @@ module MiniLean
           raise Error, "field universe too large"
         end
         next unless occurs?(domain, group)
-        arguments, codomain = telescope(domain)
-        raise Error, "negative occurrence" if occurs?(arguments, group)
+        arguments, codomain = recursive_domain(domain, group)
+        next unless occurs?(codomain, group)
         child, child_indices = family_use(codomain, group, params, levels)
         calls << Call.new(position, arguments, child.name, child_indices)
       end

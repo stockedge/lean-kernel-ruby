@@ -30,3 +30,14 @@ theorem byteWrap : (UInt8.ofNat 259).toBitVec.toFin.val = 3 := rfl
 theorem scalarTea : (Char.ofNat 127861).val.toBitVec.toFin.val = 127861 := rfl
 theorem scalarOverflow : (Char.ofNat 4294967361).toNat = 0 := rfl
 theorem scalarSurrogate : (Char.ofNat 55296).toNat = 0 := rfl
+
+def Child (T : Type) := Nat → T
+def Ignore (_T : Type) := Nat
+inductive Arbor where
+  | leaf
+  | node (children : Child Arbor)
+  | label (n : Ignore Arbor)
+
+theorem arborCompute :
+    Arbor.rec (motive := fun _ ↦ Nat) 0 (fun _ ih ↦ ih 5) (fun n ↦ n)
+      (Arbor.node (fun i ↦ Arbor.label i)) = 5 := rfl

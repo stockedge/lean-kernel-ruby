@@ -54,7 +54,7 @@ Dir.chdir(File.expand_path("..", __dir__))
 FileUtils.mkdir_p("tmp")
 sources = FILES.to_h { |name, hash| [name, fetch_source(name, hash)] }
 names = %w[a1 a2 a3 c1 c2 aux1 aux2 aux3 aux4 aux5 p pAdd] + (2..10).map { |i| "tst#{i}" }
-examples = %w[liftZero._proof_1 liftZero liftZero_mk quotientCases projectValue project_mk greeting subtypeEta etaIndexK utf8Bytes byteWrap scalarTea scalarOverflow scalarSurrogate]
+examples = %w[liftZero._proof_1 liftZero liftZero_mk quotientCases projectValue project_mk greeting subtypeEta etaIndexK utf8Bytes byteWrap scalarTea scalarOverflow scalarSurrogate Child Ignore arborCompute]
 names.concat(examples)
 commands = names.map { |name| "#eval dumpDecl `#{name} 0" }
 commands += ["#eval dumpDecl `ex 0", "#eval dumpDecl `ex 1"]
@@ -69,6 +69,8 @@ signatures = %w[Quot Quot.mk Quot.lift Quot.ind Quot.sound Eq Eq.refl Eq.rec Nat
                 UInt8 UInt8.ofBitVec UInt8.toBitVec UInt8.ofNat UInt8.toNat
                 BitVec BitVec.ofFin BitVec.toFin BitVec.toNat BitVec.ofNat
                 Fin Fin.val Char Char.val Char.ofNat Char.toNat]
+tree = %w[Arbor Arbor.leaf Arbor.node Arbor.label Arbor.rec]
+commands.concat(tree.map { |name| "#eval dumpSignature `#{name}" })
 commands << "#eval dumpProof `ex"
 commands.concat(signatures.map { |name| "#eval dumpSignature `#{name}" })
 parts = ["import Lean.CoreM", sources["inductive1"].split("universe u v").first,
@@ -82,7 +84,7 @@ File.write("tmp/Run.lean", parts.join("\n"), encoding: "UTF-8")
 out, status = Open3.capture2e("lean", "tmp/Run.lean")
 abort out unless status.success?
 rows = out.lines.grep(/^EXPORT /).map { |line| JSON.parse(line.delete_prefix("EXPORT ")) }
-abort "unexpected declarations" unless rows.map(&:first) == names + %w[ex ex] + exports + ['ex'] + signatures
+abort "unexpected declarations" unless rows.map(&:first) == names + %w[ex ex] + exports + tree + ['ex'] + signatures
 
 checker = MiniLean::Prelude.new
 require_relative "signature"
@@ -96,6 +98,7 @@ end
 Signature.new(*rows.pop).replay(checker)
 puts "polymorphic ex"
 
+arbor = rows.pop(tree.size).map { |row| Signature.new(*row) }
 declarations = rows.pop(exports.size).to_h { |row| [row.first, Signature.new(*row)] }
 families.each do |family|
   definition = declarations.fetch(family)
@@ -110,6 +113,12 @@ families.each do |family|
 end
 
 rows.each_with_index do |(name, type, value), index|
+  if name == "arborCompute"
+    constructors = arbor[1...-1].to_h { |ctor| [ctor.name, ctor.type] }
+    checker.inductive({ arbor.first.name => [arbor.first.type, constructors] })
+    arbor.last.compare(checker)
+    puts "matched Arbor.rec"
+  end
   key = name == "ex" ? "ex#{index - names.size}" : name
   axiom = %w[p pAdd].include?(name)
   checker.declare(key, translate(type), axiom ? nil : translate(value))
