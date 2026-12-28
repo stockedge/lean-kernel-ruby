@@ -19,30 +19,33 @@ module TrustedImportProbe
     z = nat(0)
     name = "Imported"
     rows = []
-    compare = lambda do |label, kind, data, &checked|
-      normal = attempt { k.extend_environment(&checked) }
+    compare = lambda do |label, kind, data|
+      normal = attempt { k.add_decl_core(kind, **data) }
       imported = attempt { k.add_decl_without_checking(kind, **data) }
-      info = attempt { imported&.constant_info(name, include_opaque: true) }
+      info = imported&.find_constant(name)
       rows << "IMPORT #{label} #{!!normal} #{!!imported} #{info&.value == z}"
     end
-    compare.call("axiom", :axiom, name: name, type: z) { |e| e.declare(name, z) }
-    compare.call("definition", :definition, name: name, type: n, value: n) { |e| e.definition(name, n, n) }
-    compare.call("theorem", :theorem, name: name, type: n, value: z) { |e| e.theorem(name, n, z) }
-    compare.call("opaque", :opaque, name: name, type: n, value: n) { |e| e.declare(name, n, n, opaque: true) }
+    compare.call("axiom", :axiom, name: name, type: z)
+    compare.call("definition", :definition, name: name, type: n, value: n)
+    compare.call("theorem", :theorem, name: name, type: n, value: z)
+    compare.call("opaque", :opaque, name: name, type: n, value: n)
     { empty: [], safe: [z], mutual: [n], duplicate: [n, z] }.each do |label, bodies|
       safety = label == :safe ? :safe : :unsafe
       members = bodies.map { |body| { name: name, safety: safety, type: n, value: body } }
-      compare.call(label, :mutual, members: members) do |e|
-        e.mutual(bodies.map { |body| [name, [n, body]] }, safety: safety)
-      end
+      compare.call(label, :mutual, members: members)
     end
+    first = { name: name, safety: :unsafe, type: n, value: z }
+    second = first.merge(name: "Next")
+    compare.call("mixedSafety", :mutual, members: [first, second.merge(safety: :partial)])
+    compare.call("mixedLevels", :mutual, members: [first, second.merge(levels: [:u])])
+    compare.call("validGroup", :mutual, members: [first, second.merge(value: const(name))])
     { inductive: z, validInductive: sort(1) }.each do |label, type|
       families = { name => [type, {}] }
-      compare.call(label, :inductive, families: families) { |e| e.inductive(families) }
+      compare.call(label, :inductive, families: families)
     end
-    compare.call("quotient", :quotient, {}) { |e| e.install_quotient(include_sound: false) }
+    compare.call("quotient", :quotient, {})
     k = MiniLean::Checker.new
-    compare.call("missingEq", :quotient, {}) { |e| e.install_quotient(include_sound: false) }
+    compare.call("missingEq", :quotient, {})
     rows
   end
 

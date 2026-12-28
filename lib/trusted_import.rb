@@ -14,11 +14,9 @@ module MiniLean
 
     def import_declaration(kind, data)
       case kind
-      when :inductive
+      when :inductive, :quotient
         # 帰納型と商型には、公式にも検査を省略する経路がない。
-        inductive(data.fetch(:families), **data.except(:families))
-      when :quotient
-        install_quotient(include_sound: false)
+        check_declaration(kind, data)
       when :mutual
         members = data.fetch(:members)
         raise Error, "empty mutual definition" if members.empty?

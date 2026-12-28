@@ -208,13 +208,14 @@ module DiagnosticProbe
       k.enable_diagnostics
       k.definition("Second", outer, nat(0))
     end
-    two = one.extend_environment { |k| k.definition("Third", outer, nat(0)) }
+    two = one.add_decl_core(:definition, name: "Third", type: outer, value: nat(0))
     motive = lam(const("Bool"), sort(1))
     choice = app(const("Bool.rec", 2), motive, const("Bool"), const("Nat"), const("Bool.true"))
-    rec = two.extend_environment { |k| k.definition("Fourth", choice, nat(0)) }
+    rec = two.add_decl_core(:definition, name: "Fourth", type: choice, value: nat(0))
     paused = rec.extend_environment { |k| k.enable_diagnostics(false) }
     reset = rec.extend_environment(&:reset_diagnostics)
-    [off, one, two, rec, paused, reset].map do |k|
+    restored = reset.set_diagnostics(one.get_diagnostics)
+    [off, one, two, rec, paused, reset, restored].map do |k|
       counts = k.unfold_counts
       values = %w[CountOuter CountAlias Bool.rec].map { |name| counts.fetch(name, 0) }
       "COUNT #{k.diagnostics_enabled?} #{values.join(' ')}"
@@ -224,7 +225,7 @@ module DiagnosticProbe
   def branch_cases
     base = MiniLean::Prelude.new
     add = lambda do |env, n|
-      env.extend_environment { |k| k.definition("BranchValue", const("Nat"), nat(n)) }
+      env.add_decl_core(:definition, name: "BranchValue", type: const("Nat"), value: nat(n))
     end
     [base, add.call(base, 1), add.call(base, 2)].map do |env|
       begin

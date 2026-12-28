@@ -6,6 +6,56 @@ require_relative "../tools/trusted_import_probe"
 class TrustedImportTest < Minitest::Test
   include MiniLean::Terms
 
+  def test_checked_declarations_return_independent_environments
+    base = MiniLean::Prelude.new
+    n = const("Nat")
+    first = base.add_decl_core(:axiom, name: "a", type: n)
+    second = first.add_decl_core(:definition, name: "d", type: n, value: const("a"))
+    third = second.add_decl_core(:opaque, name: "o", type: n, value: const("d"))
+    assert_nil base.find_constant("a")
+    assert_nil first.find_constant("d")
+    assert_nil second.find_constant("o")
+    assert_equal const("a"), third.whnf(const("d"))
+    assert_equal const("o"), third.whnf(const("o"))
+    assert_equal const("d"), third.find_constant("o").value
+    claim = app(const("Eq", 1), n, const("d"), const("a"))
+    proof = app(const("Eq.refl", 1), n, const("a"))
+    fourth = third.add_decl_core(:theorem, name: "t", type: claim, value: proof)
+    assert_equal :theorem, fourth.find_constant("t").kind
+    assert_equal proof, fourth.find_constant("t").value
+    assert_nil third.find_constant("t")
+  end
+
+  def test_interruption_does_not_commit_a_partial_registration_or_diagnostics
+    base = MiniLean::Prelude.new
+    base.enable_diagnostics
+    base.definition("Alias", sort(1), const("Nat"))
+    data = { name: "a", type: const("Alias"), value: nat(0) }
+    before = base.get_diagnostics
+    assert_raises(MiniLean::Interrupted) do
+      base.add_decl_core(:definition, **data, cancelled: -> { true })
+    end
+    assert_nil base.find_constant("a")
+    after = base.add_decl_core(:definition, **data)
+    assert_equal before, base.get_diagnostics
+    assert_equal 1, after.unfold_counts.fetch("Alias")
+    restored = after.set_diagnostics(before)
+    assert_equal before, restored.get_diagnostics
+    assert_equal :definition, restored.find_constant("a").kind
+    assert_raises(FrozenError) { before.unfold_counter["Alias"] = 99 }
+  end
+
+  def test_mixed_members_do_not_register_the_first_member
+    base = MiniLean::Prelude.new
+    member = { name: "a", type: const("Nat"), value: nat(0), safety: :unsafe }
+    [{ safety: :partial }, { levels: [:v] }].each do |change|
+      other = member.merge(name: "b").merge(change)
+      assert_raises(MiniLean::Error) { base.add_decl_core(:mutual, members: [member, other]) }
+      assert_nil base.find_constant("a")
+      assert_nil base.find_constant("b")
+    end
+  end
+
   def test_unchecked_theorem_is_confined_to_the_returned_environment
     base = MiniLean::Prelude.new
     n = const("Nat")

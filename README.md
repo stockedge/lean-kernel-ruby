@@ -3,7 +3,7 @@
 `fun (A : Type) (x : A) => x` に `Nat` と `7` を渡すと、なぜ答えの型まで分かるのか。
 Ruby の配列とパターンマッチで、証明項を検査する仕組みを追う教材です。
 
-証明を検査する場合は `theorem` を使ってください。[検査を省略する API](lib/trusted_import.rb) は入力を信頼するため、誤った証明も登録できます。
+証明の検査には `theorem` または [add_decl_core(:theorem, ...)](lib/declaration.rb) を使ってください。[検査を省略する API](lib/trusted_import.rb) は入力を信頼するため、誤った証明も登録できます。
 
 **[図解入門](docs/guide.md)** ・ **[帰納型と商型の図解](docs/advanced.md)** ・ [実装と検査の対応表](docs/coverage.md) ・ [公式テストの再現手順](docs/tests.md) ・ [Lean 公式の型理論解説](https://lean-lang.org/doc/reference/latest/The-Type-System/)
 

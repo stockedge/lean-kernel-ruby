@@ -1965,3 +1965,53 @@ flowchart TD
 `ruby tools/trusted_import_probe.rb` は [Lean 側の比較例](../tools/TrustedImport.lean) を実行する。
 たとえば `IMPORT duplicate false true true` は、通常は拒否、検査省略なら受理、
 同名の定義のうち最後に渡した本体 0 が残った、という意味だ。
+
+## 67. 宣言を一つ加えた新しい環境を返す
+
+公式の Kernel.Environment.addDeclCore に対応する入口が
+[add_decl_core](../lib/declaration.rb) だ。ここでは同じ名前に二つの値を割り当て、
+別々の環境で何が見えるかを確かめる。リポジトリのルートで Ruby を起動して試せる。
+
+```ruby
+require_relative "lib/prelude"
+
+base = MiniLean::Prelude.new
+decl = { name: "answer", type: base.const("Nat") }
+left  = base.add_decl_core(:definition, **decl, value: base.nat(1))
+right = base.add_decl_core(:definition, **decl, value: base.nat(2))
+
+p base.find_constant("answer")               # nil
+p left.whnf(left.const("answer"))            # ["nat", 1]
+p right.whnf(right.const("answer"))          # ["nat", 2]
+```
+
+```mermaid
+flowchart TD
+  B["base に answer はない"] --> L["1 の型を検査"]
+  B --> R["2 の型を検査"]
+  L --> A["left に answer = 1"]
+  R --> C["right に answer = 2"]
+  A --> D["もう一度 answer を登録"]
+  D --> E["alreadyDeclared。left は元のまま"]
+```
+
+最初の引数で宣言の種類を指定する。通常の登録と前節の検査省略には同じデータを渡せる。
+
+| 種類 | 主な引数 |
+| --- | --- |
+| :axiom | name、type |
+| :definition、:opaque、:theorem | name、type、value。定理の場合の value は証明項 |
+| :mutual | members に定義の配列を渡す。全員の safety と levels が一致する必要がある |
+| :inductive | families、共通パラメータ数 parameters、宇宙パラメータ levels |
+| :quotient | 追加の引数は不要。環境に Eq が必要 |
+
+[環境の複製](../lib/environment.rb) は登録済みの式を共有し、宣言の表を複製する。
+式の配列は登録した後に変更しない。型エラーや中断で例外が発生すると、
+作業中の環境は呼び出し元に返らない。リソース制限はこの一回の検査に適用する。
+`max_heartbeats` は Ruby の処理ステップを数えるため、公式版と同じ数値で
+必ず同時に停止するとは限らない。
+
+調査用の `find_constant` は定理や不透明宣言の本体も返す。ただし簡約中には
+それを展開しない。[get_diagnostics](../lib/diagnostics.rb) は展開回数と計測の
+有効状態を保存する。`right.set_diagnostics(left.get_diagnostics)` の結果は、
+right の宣言と left の診断情報を持つ新しい環境になる。

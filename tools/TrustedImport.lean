@@ -20,6 +20,9 @@ private def member (safety : DefinitionSafety) (value : Expr) : DefinitionVal :=
     ("safe", .mutualDefnDecl [member .safe zero]),
     ("mutual", .mutualDefnDecl [invalid]),
     ("duplicate", .mutualDefnDecl [invalid, valid]),
+    ("mixedSafety", .mutualDefnDecl [valid, { valid with name := `Next, safety := .partial }]),
+    ("mixedLevels", .mutualDefnDecl [valid, { valid with name := `Next, levelParams := [`u] }]),
+    ("validGroup", .mutualDefnDecl [valid, { valid with name := `Next, value := mkConst `Imported }]),
     ("inductive", .inductDecl [] 0 [⟨`Imported, zero, []⟩] false),
     ("validInductive", .inductDecl [] 0 [⟨`Imported, mkSort .one, []⟩] false),
     ("quotient", .quotDecl)]

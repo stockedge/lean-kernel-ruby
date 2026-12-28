@@ -167,7 +167,8 @@ def CountOuter := CountAlias
   let choice := mkApp4 (mkConst ``Bool.rec [Level.succ .one]) motive
     (mkConst ``Bool) (mkConst ``Nat) (mkConst ``Bool.true)
   let .ok recEnv := add two `Fourth choice | throwError "rec"
-  for env in [off, one, two, recEnv, recEnv.enableDiag false, recEnv.resetDiag] do
+  let restored := recEnv.resetDiag.setDiagnostics one.getDiagnostics
+  for env in [off, one, two, recEnv, recEnv.enableDiag false, recEnv.resetDiag, restored] do
     let count := fun n ↦ ((env.getDiagnostics.unfoldCounter.find? n).getD 0)
     IO.println s!"COUNT {env.isDiagnosticsEnabled} {count ``CountOuter} {count ``CountAlias} {count ``Bool.rec}"
 

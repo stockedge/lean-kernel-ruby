@@ -48,9 +48,8 @@ module LimitProbe
       depth = kind == "BEATS" ? 100_000 : Integer(limit)
       beats = kind == "BEATS" ? Integer(limit) : 0
       actual = outcome do
-        checker.with_limits(max_rec_depth: depth, max_heartbeats: beats) do
-          checker.declare("deep#{kind}_#{count}_#{limit}", type, term, hint: :opaque)
-        end
+        checker.add_decl_core(:definition, name: "deep", type: type, value: term, hint: :opaque,
+                              max_rec_depth: depth, max_heartbeats: beats)
       end
       abort "#{line.strip} Ruby: #{actual}" unless actual == expected
       puts line
@@ -59,7 +58,7 @@ module LimitProbe
     # 上流の #guard_msgs と assert! が .interrupted を確認する。
     run("tmp/kernelInterrupt.lean")
     actual = outcome do
-      checker.with_limits(cancelled: -> { true }) { checker.declare("test", const("Nat")) }
+      checker.add_decl_core(:axiom, name: "test", type: const("Nat"), cancelled: -> { true })
     end
     abort "missing interruption" unless actual == "interrupt"
     puts "CANCEL interrupt"

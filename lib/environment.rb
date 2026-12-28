@@ -58,6 +58,13 @@ module MiniLean
 
     ConstantInfo = Struct.new(:name, :kind, :levels, :type, :value, :safety, :details, keyword_init: true)
 
+    def find_constant(name)
+      constant_info(name, include_opaque: true)
+    rescue Error => error
+      raise unless error.kind == :unknownConstant
+      nil
+    end
+
     # 宣言時の型と本体を調べる。展開規則を変更せず、呼び出し元には独立した木を渡す。
     def constant_info(name, include_opaque: false)
       if @schemes.key?(name)
