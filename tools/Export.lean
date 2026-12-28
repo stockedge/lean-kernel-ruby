@@ -30,7 +30,19 @@ private def dumpDecl (name : Name) (u : Nat) : CoreM Unit := do
   let info ← getConstInfo name
   let levels := info.levelParams.map fun _ ↦ Level.ofNat u
   let encode := fun e ↦ encodeTerm (Expr.instantiateLevelParams e info.levelParams levels)
-  let row := Json.arr #[toJson name.toString, encode info.type, toJson ((info.value? true).map encode)]
+  let (kind, hint) := match info with
+    | .defnInfo d =>
+      let priority := match d.hints with
+        | .abbrev => toJson "abbrev"
+        | .opaque => toJson "opaque"
+        | .regular h => toJson h.toNat
+      ("definition", priority)
+    | .thmInfo _ => ("theorem", Json.null)
+    | .axiomInfo _ => ("axiom", Json.null)
+    | .opaqueInfo _ => ("opaque", Json.null)
+    | _ => ("unsupported", Json.null)
+  let row := Json.arr #[toJson name.toString, encode info.type,
+    toJson ((info.value? true).map encode), toJson kind, hint]
   IO.println ("EXPORT " ++ row.compress)
 
 private def dumpSignature (name : Name) : CoreM Unit := do

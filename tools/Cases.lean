@@ -91,3 +91,10 @@ theorem treeCount :
 theorem offsetLarge (n : Nat) : n + 100000 = (n + 99999).succ := rfl
 theorem offsetOpen (n m : Nat) : n + m.succ = (n + m).succ := rfl
 theorem offsetShift (n : Nat) : (n + 4) + 3 = n + 7 := rfl
+
+def largePower (n : Nat) : Nat := Nat.pow 2 n
+abbrev largeAlias (n : Nat) : Nat := largePower n
+def discardArg (_n : Nat) : Nat := 7
+
+theorem largeSame : largeAlias (10000000 + 0) = largePower 10000000 := rfl
+theorem discarded : discardArg 2 = discardArg 3 := rfl

@@ -54,7 +54,7 @@ Dir.chdir(File.expand_path("..", __dir__))
 FileUtils.mkdir_p("tmp")
 sources = FILES.to_h { |name, hash| [name, fetch_source(name, hash)] }
 names = %w[a1 a2 a3 c1 c2 aux1 aux2 aux3 aux4 aux5 p pAdd] + (2..10).map { |i| "tst#{i}" }
-examples = %w[liftZero._proof_1 liftZero liftZero_mk quotientCases projectValue project_mk greeting subtypeEta etaIndexK utf8Bytes byteWrap scalarTea scalarOverflow scalarSurrogate Child Ignore arborCompute forestCount rowCount groveCount treeCount offsetLarge offsetOpen offsetShift]
+examples = %w[liftZero._proof_1 liftZero liftZero_mk quotientCases projectValue project_mk greeting subtypeEta etaIndexK utf8Bytes byteWrap scalarTea scalarOverflow scalarSurrogate Child Ignore arborCompute forestCount rowCount groveCount treeCount largePower largeAlias discardArg largeSame discarded offsetLarge offsetOpen offsetShift]
 names.concat(examples)
 commands = names.map { |name| "#eval dumpDecl `#{name} 0" }
 commands += ["#eval dumpDecl `ex 0", "#eval dumpDecl `ex 1"]
@@ -122,11 +122,20 @@ types = rows.pop(exports.size).to_h do |name, type, params|
 end
 blocks.each { |block| block.compare(checker, types) }
 
-rows.each_with_index do |(name, type, value), index|
+rows.each_with_index do |(name, type, value, kind, hint), index|
   arbor.compare(checker, types) if name == "arborCompute"
   key = name == "ex" ? "ex#{index - names.size}" : name
-  axiom = %w[p pAdd].include?(name)
-  checker.declare(key, translate(type), axiom ? nil : translate(value))
+  axiom = kind == "axiom"
+  abort "unexpected axiom: #{name}" unless axiom == %w[p pAdd].include?(name)
+  case kind
+  when "axiom" then checker.declare(key, translate(type))
+  when "theorem" then checker.theorem(key, translate(type), translate(value))
+  when "opaque" then checker.declare(key, translate(type), translate(value), opaque: true)
+  when "definition"
+    hint = hint.to_sym if hint.is_a?(String)
+    checker.declare(key, translate(type), translate(value), hint: hint)
+  else abort "unsupported declaration: #{name}"
+  end
   origin = examples.include?(name) ? "lesson" : "upstream"
   puts "#{origin} #{axiom ? 'assumed' : 'checked'} #{key}"
 end

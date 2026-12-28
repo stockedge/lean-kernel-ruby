@@ -1,0 +1,54 @@
+# frozen_string_literal: true
+
+require "minitest/autorun"
+require_relative "../lib/prelude"
+
+class DeltaTest < Minitest::Test
+  include MiniLean::Terms
+
+  def setup
+    @k = MiniLean::Prelude.new
+    @n = const("Nat")
+    @fn = pi(@n, @n)
+    body = lam(@n, app(const("Nat.pow"), nat(2), var(0)))
+    @power = @k.declare("power", @fn, body, hint: 4)
+    @big = nat(10_000_000)
+    @call = app(@power, @big)
+  end
+
+  def test_height_and_abbreviation
+    assert_raises(MiniLean::Error) { @k.whnf(@call) }
+    [:abbrev, 5].each do |hint|
+      f = @k.declare("alias#{hint}", @fn, @power, hint: hint)
+      term = app(f, app(const("Nat.add"), @big, nat(0)))
+      assert @k.check(term, @n)
+      assert @k.equal_terms?(term, @call)
+      assert @k.equal_terms?(@call, term)
+    end
+  end
+
+  def test_projection_before_unfolding
+    box = const("Box")
+    @k.inductive({ "Box" => [sort(1), { "box" => pi(@fn, box) }] })
+    field = proj("Box", 0, app(const("box"), @power))
+    term = app(field, @big)
+    assert @k.check(term, @n)
+    assert @k.equal_terms?(@call, term)
+    assert @k.equal_terms?(term, @call)
+  end
+
+  def test_failed_argument_comparison_is_not_inequality
+    ignore = @k.declare("ignore", @fn, lam(@n, nat(7)))
+    assert @k.equal_terms?(app(ignore, nat(2)), app(ignore, nat(3)))
+    refute @k.equal_terms?(app(@power, nat(2)), app(@power, nat(3)))
+  end
+
+  def test_opaque_hint_and_opaque_declaration
+    slow = @k.declare("slow", @n, nat(1), hint: :opaque)
+    hidden = @k.declare("hidden", @n, nat(1), opaque: true)
+    assert @k.equal_terms?(slow, nat(1))
+    refute @k.equal_terms?(hidden, nat(1))
+    assert_raises(MiniLean::Error) { @k.declare("bad", @n, nat(1), hint: -1) }
+    assert_raises(MiniLean::Error) { @k.infer(const("bad")) }
+  end
+end

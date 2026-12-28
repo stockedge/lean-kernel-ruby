@@ -1,10 +1,12 @@
 # frozen_string_literal: true
 
 require_relative "nat_reduction"
+require_relative "delta"
 
 module MiniLean
   module Reduction
     include NatReduction
+    include Delta
 
     # 弱頭正規形。λ の内側には入らず、関数の形が見えたら止まる。
     def whnf(term, ctx = [])
@@ -29,6 +31,19 @@ module MiniLean
 
     # 検査済みの項を比較する。型の整合性も必要な入口は check。
     def equal_terms?(left, right, ctx = [])
+      outermost = @failed_calls.nil?
+      @failed_calls ||= {}
+      compare_terms(left, right, ctx)
+    ensure
+      @failed_calls = nil if outermost
+    end
+
+    private
+
+    def compare_terms(left, right, ctx)
+      return true if left == right
+      left, right = lazy_delta(left, right, ctx)
+      return true if left == right
       a = whnf(left, ctx)
       b = whnf(right, ctx)
       return true if a == b
@@ -56,8 +71,6 @@ module MiniLean
       else false
       end
     end
-
-    private
 
     def reduce_call(fn, arg, ctx)
       case fn

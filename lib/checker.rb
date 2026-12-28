@@ -33,16 +33,18 @@ module MiniLean
       @containers = {}
       @types = {}
       @values = {}
+      @priorities = {}
     end
 
     # 型と本体の検査が両方済むまで、名前を環境に加えない。
-    def declare(name, type, value = nil, levels: [], opaque: false)
+    def declare(name, type, value = nil, levels: [], opaque: false, hint: 0)
       closed_declaration!
       levels.each { |u| validate_level(u) }
       key = const(name, *levels)
       raise Error, "duplicate: #{name}" if @types.key?(key) || @schemes.key?(name)
       universe(type)
       check(value, type) unless value.nil?
+      register_hint(name, hint) if value && !opaque
       @types[key] = type
       @values[key] = value if value && !opaque
       key

@@ -25,7 +25,7 @@ module MiniLean
       @safety = previous if previous
     end
 
-    def polymorphic(name, params, type, body = nil, opaque: false)
+    def polymorphic(name, params, type, body = nil, opaque: false, hint: 0)
       closed_declaration!
       valid = params.all?(Symbol) && (params & %i[max imax succ]).empty? && params.uniq == params
       raise Error, "invalid parameters" unless valid
@@ -34,6 +34,7 @@ module MiniLean
         universe(type)
         check(body, type) if body
       end
+      register_hint(name, hint) if body && !opaque
       @schemes[name] = [params, type, opaque ? nil : body]
       const(name, *params)
     end

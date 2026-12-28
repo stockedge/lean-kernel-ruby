@@ -49,7 +49,7 @@ Lean は構文解析、暗黙引数の補完、証明項生成を担当し、Lea
 | polymorphic | 1 | ex の型と証明項を宇宙変数を残して検査 |
 | upstream checked | 21 | 公式テスト由来の定義10件と証明項11件 |
 | upstream assumed | 2 | 型だけを登録した p と pAdd |
-| lesson checked | 24 | [教材用の宣言](../tools/Cases.lean)23件と Lean が作った補助証明1件 |
+| lesson checked | 29 | [教材用の宣言](../tools/Cases.lean)28件と Lean が作った補助証明1件 |
 
 signature の対象には商型、等式、再帰子、配列、文字列、固定幅整数の宣言が含まれます。全件は [upstream.rb の signatures](../tools/upstream.rb) にあります。matched では [FamilyBlock](../tools/family_block.rb) が各帰納型の型とコンストラクタを読み込み、Ruby 側が生成した再帰子の型と比較します。計算は別に [Ruby のテスト](../test/extended_test.rb) で確認します。
 
