@@ -2,7 +2,16 @@
 
 module MiniLean
   class Error < StandardError
-    attr_reader :kind, :details
+    attr_reader :kind, :details, :context, :locals
+
+    # 外側の infer に戻っても、失敗した最も内側の束縛を残す。
+    # 項は共有し、スコープを抜けると変化する入れ物だけを複製する。
+    def capture_context(context, locals)
+      return if @context
+
+      @context = context.dup.freeze
+      @locals = locals.transform_values { |entry| entry.dup.freeze }.freeze
+    end
 
     def initialize(message = nil, kind: :other, **details)
       @kind = kind

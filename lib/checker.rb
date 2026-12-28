@@ -71,6 +71,9 @@ module MiniLean
 
         mismatch(mismatch_kind, term, expected, actual)
       end
+    rescue Error => error
+      error.capture_context(context, @locals)
+      raise
     end
 
     def universe(type, context = [])
@@ -80,6 +83,9 @@ module MiniLean
         else reject(:typeExpected, "expected a type: #{type.inspect}", term: type)
         end
       end
+    rescue Error => error
+      error.capture_context(context, @locals)
+      raise
     end
 
     # context[0] は直近の束縛。各型はその束縛を追加する直前の文脈で保存する。
@@ -87,6 +93,9 @@ module MiniLean
       return infer_core(term, context) unless @comparisons && term.is_a?(Array)
 
       @comparisons.inferred_type(term, context) { infer_core(term, context) }
+    rescue Error => error
+      error.capture_context(context, @locals)
+      raise
     end
 
     private

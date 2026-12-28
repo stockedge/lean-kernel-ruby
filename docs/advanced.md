@@ -905,3 +905,24 @@ List.append は先頭のリストが空になるまで、先頭要素を rest �
 先頭の文字そのものが変数なら、何バイト必要かはまだ決まらない。
 この場合の教材版は Bool.rec の式を残す。[回帰テスト](../test/utf8_test.rb) では
 この式の型が List UInt8 であることと、文字列の第1フィールドが正しい型の証明であることも調べる。
+
+## 36. 型エラーの場所から変数をたどる
+
+[診断テスト](../test/diagnostic_test.rb) の例では、局所定義 `x := 2` の下で
+`fun (n : Nat) (A : Type) => Nat.succ A` に相当する項を調べる。
+`Nat.succ` は自然数を要求するが、渡された A は型なので検査に失敗する。
+
+```mermaid
+flowchart TD
+  X["assuming で x を登録"] --> N["n を束縛"]
+  N --> A["A を束縛"]
+  A --> E["Nat.succ に var(0) を渡して失敗"]
+  E --> C["error.context は先頭から Type, Nat"]
+  E --> L["error.locals に x の型 Nat と値 2 を保存"]
+  L --> R["assuming が終了し検査器から x を削除"]
+```
+
+`error.context[0]` は一番内側の A の型、`error.context[1]` は n の型を表す。
+外側の infer も同じ例外を受け取る。そこで文脈を上書きすると var(0) が
+n を指すように見えてしまうため、[capture_context](../lib/diagnostics.rb) は
+最初の一度だけ記録する。配列とハッシュの中の項は検査器と共有している。

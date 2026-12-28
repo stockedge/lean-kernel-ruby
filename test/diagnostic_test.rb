@@ -11,6 +11,20 @@ class DiagnosticTest < Minitest::Test
     @n = const("Nat")
   end
 
+  def test_failure_preserves_the_innermost_scope
+    local = nil
+    error = assert_raises(MiniLean::Error) do
+      @k.assuming(@n, nat(2)) do |x|
+        local = x
+        @k.infer(lam(@n, lam(sort(1), app(const("Nat.succ"), var(0)))))
+      end
+    end
+    assert_equal :appTypeMismatch, error.kind
+    assert_equal [sort(1), @n], error.context
+    assert_equal [@n, nat(2)], error.locals.fetch(local)
+    assert_raises(MiniLean::Error) { @k.infer(local) }
+  end
+
   def test_missing_proof_is_not_an_axiom
     p = app(const("Eq", 1), @n, nat(0), nat(1))
     assert_raises(MiniLean::Error) { @k.theorem("falseClaim", p, nil) }
