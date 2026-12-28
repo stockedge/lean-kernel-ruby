@@ -43,3 +43,33 @@ private def probe (label : String) (s : DefinitionSafety) : CoreM Unit := do
 #eval probe "safe" .safe
 #eval probe "partial" .partial
 #eval probe "unsafe" .unsafe
+
+private def familyProbe (flag : Bool) : CoreM Unit := do
+  let env ← getEnv
+  let t := mkConst `TreeProbe
+  let nat := mkConst ``Nat
+  let arrow := fun a b ↦ mkForall `x .default a b
+  let add := fun field result ↦
+    let ctor := Constructor.mk `TreeProbe.mk (arrow field result)
+    let decl := Declaration.inductDecl [] 0 [⟨`TreeProbe, mkSort .one, [ctor]⟩] flag
+    env.addDeclCore 1000000 1000 decl none
+  let tag := if flag then "unsafe" else "safe"
+  IO.println s!"SAFETY {tag} negative {(add (arrow t nat) t).isOk}"
+  IO.println s!"SAFETY {tag} wrongResult {(add nat nat).isOk}"
+  IO.println s!"SAFETY {tag} largeField {(add (mkSort .one) t).isOk}"
+  let field := mkApp t (mkRawNatLit 0)
+  let ctor := Constructor.mk `TreeProbe.mk (arrow nat (arrow field (mkApp t (mkBVar 1))))
+  let decl := Declaration.inductDecl [] 1 [⟨`TreeProbe, arrow nat (mkSort .one), [ctor]⟩] flag
+  IO.println s!"SAFETY {tag} differentParam {(env.addDeclCore 1000000 1000 decl none).isOk}"
+  let .ok e := add nat t | throwError "missing family"
+  for (label, name, us) in [("type", `TreeProbe, []), ("ctor", `TreeProbe.mk, []),
+      ("rec", `TreeProbe.rec, [Level.one])] do
+    let some info := e.find? name | throwError "missing constant"
+    for (mode, s) in [("Safe", DefinitionSafety.safe), ("Unsafe", .unsafe)] do
+      let value := mkConst name us
+      let type := info.type.instantiateLevelParams info.levelParams us
+      let decl := Declaration.defnDecl (member `User s type value)
+      IO.println s!"SAFETY {tag} {label}{mode} {(e.addDeclCore 1000000 1000 decl none).isOk}"
+
+#eval familyProbe false
+#eval familyProbe true

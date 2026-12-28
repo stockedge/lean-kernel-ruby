@@ -51,12 +51,49 @@ module SafetyProbe
     results
   end
 
+  def family_cases(unsafe)
+    t = const("TreeProbe")
+    n = const("Nat")
+    install = lambda do |k, field, result|
+      cases = { "TreeProbe.mk" => pi(field, result) }
+      k.inductive({ "TreeProbe" => [sort(1), cases] }, unsafe: unsafe)
+    end
+    results = {
+      negative: accepted? { install.call(MiniLean::Prelude.new, pi(t, n), t) },
+      wrongResult: accepted? { install.call(MiniLean::Prelude.new, n, n) },
+      largeField: accepted? { install.call(MiniLean::Prelude.new, sort(1), t) }
+    }
+    results[:differentParam] = accepted? do
+      ctor_type = pi(n, pi(app(t, nat(0)), app(t, var(1))))
+      family = [pi(n, sort(1)), { "TreeProbe.mk" => ctor_type }]
+      MiniLean::Prelude.new.inductive({ "TreeProbe" => family }, parameters: 1, unsafe: unsafe)
+    end
+    k = MiniLean::Prelude.new
+    install.call(k, n, t)
+    ctor = const("TreeProbe.mk")
+    rec_type = k.forall(pi(t, sort(1))) do |motive|
+      branch = k.forall(n) { |x| app(motive, app(ctor, x)) }
+      pi(branch, k.forall(t) { |x| app(motive, x) })
+    end
+    constants = { type: [sort(1), t], ctor: [pi(n, t), ctor], rec: [rec_type, const("TreeProbe.rec", 1)] }
+    constants.each do |label, (type, value)|
+      %i[safe unsafe].each do |mode|
+        key = "#{label}#{mode.capitalize}"
+        results[key] = accepted? { k.definition("User#{key}", type, value, safety: mode) }
+      end
+    end
+    results
+  end
+
   def compare
     out, status = Open3.capture2e("lean", File.join(__dir__, "Safety.lean"))
     abort out unless status.success?
     official = out.lines.grep(/^SAFETY /).map(&:strip)
     ruby = %i[safe partial unsafe].flat_map do |safety|
       cases(safety).map { |name, result| "SAFETY #{safety} #{name} #{result}" }
+    end
+    %i[safe unsafe].each do |mode|
+      family_cases(mode == :unsafe).each { |name, result| ruby << "SAFETY #{mode} #{name} #{result}" }
     end
     abort "Lean only: #{official - ruby}, Ruby only: #{ruby - official}" unless official.sort == ruby.sort
     puts official

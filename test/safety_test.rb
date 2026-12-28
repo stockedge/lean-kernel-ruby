@@ -6,6 +6,32 @@ require_relative "../tools/safety_probe"
 class SafetyTest < Minitest::Test
   include MiniLean::Terms
 
+  def test_unsafe_inductive_boundaries
+    [false, true].each do |unsafe|
+      result = SafetyProbe.family_cases(unsafe)
+      assert_equal unsafe, result.fetch(:negative)
+      %i[wrongResult largeField differentParam].each { |key| refute result.fetch(key) }
+      %w[type ctor rec].each do |key|
+        assert_equal !unsafe, result.fetch("#{key}Safe")
+        assert result.fetch("#{key}Unsafe")
+      end
+    end
+  end
+
+  def test_failed_family_restores_safe_mode_and_releases_names
+    k = MiniLean::Prelude.new
+    t = const("Tree")
+    n = const("Nat")
+    bad = { "Tree" => [sort(1), { "leaf" => t, "wrong" => n }] }
+    assert_raises(MiniLean::Error) { k.inductive(bad, unsafe: true) }
+    correct = { "Tree" => [sort(1), { "leaf" => t }] }
+    k.inductive(correct, unsafe: true)
+    assert k.verify_signature("leaf", [], t, unsafe: true)
+    assert_raises(MiniLean::Error) { k.verify_signature("leaf", [], t) }
+    assert_raises(MiniLean::Error) { k.infer(t) }
+    assert_equal sort(1), k.infer(n)
+  end
+
   def test_mutual_rules
     assert_equal [:singleClosed], SafetyProbe.cases(:safe).select { |_, ok| ok }.keys
     %i[partial unsafe].each do |mode|

@@ -96,18 +96,19 @@ class ModuleReplay
     end
 
     @checker.with_limits(max_heartbeats: @steps) do
-      return install_restricted(entry, members, safety) if safety
       case kind
       when "inductive"
         install_family(entry)
       when "constructor", "recursor"
-        signature(entry).compare(@checker)
+        sig = signature(entry)
+        @checker.verify_signature(sig.name, sig.params, sig.type, unsafe: entry["unsafe"])
         ["generated"]
       when "quotient"
         @checker.install_quotient(include_sound: false)
         signature(entry).compare(@checker)
         ["primitive"]
       else
+        return install_restricted(entry, members, safety) if safety
         install_value(entry)
       end
     end
@@ -154,7 +155,8 @@ class ModuleReplay
       cases = row["ctors"].to_h { |ctor| [ctor, signature(@entries.fetch(ctor)).type] }
       [name, [signature(row).type, cases]]
     end
-    @checker.inductive(group, parameters: entry["params"], levels: signature(entry).params)
+    @checker.inductive(group, parameters: entry["params"], levels: signature(entry).params,
+                       unsafe: entry["unsafe"])
     group.each_key { |name| @results[name] = ["checked"] }
     ["checked"]
   end

@@ -13,7 +13,12 @@ module MiniLean
 
     # families は { 名前 => [型, { コンストラクタ名 => 型 }] }。
     # 共通の先頭引数だけをパラメータとして扱う。
-    def inductive(families, parameters: 0, levels: [], container: nil)
+    def inductive(families, parameters: 0, levels: [], container: nil, unsafe: false)
+      previous = [@safety, @remaining_delta]
+      if unsafe
+        @safety = :unsafe
+        @remaining_delta = 10_000
+      end
       saved = [@schemes, @recursors, @records, @containers].map(&:dup)
       with_levels(levels) do
         parents, params = prepare_families(families, parameters, levels)
@@ -29,8 +34,14 @@ module MiniLean
           end
         end
       end
+      # 補助再帰子を含め、このブロックで生成した宣言だけを隔離する。
+      if unsafe
+        added = @schemes.keys - saved.first.keys
+        added.each { |name| @restrictions[name] = :unsafe }
+      end
       committed = true
     ensure
+      @safety, @remaining_delta = previous
       @schemes, @recursors, @records, @containers = saved if saved && !committed
     end
 
@@ -117,7 +128,7 @@ module MiniLean
     def recursive_domain(domain, group)
       telescope(domain) do |part|
         type = whnf(part)
-        if type.first == "pi" && occurs?(type[1], group)
+        if @safety != :unsafe && type.first == "pi" && occurs?(type[1], group)
           raise Error, "negative occurrence"
         end
         type

@@ -1005,3 +1005,48 @@ flowchart TD
 | unsafe 不透明宣言 d : Type := Nat | 受理 | 型と本体の両方が safe で通る |
 
 最後の d も登録後は unsafe になる。safe な定義から d を使うことはできない。
+
+## 39. 帰納型の正値性と unsafe
+
+木 T を作るために関数を一つ渡すとしよう。関数の型で T が矢印の
+どちら側にあるかによって、再帰の意味が変わる。
+
+| フィールドの型 | 関数の役割 | 通常の帰納型 |
+|---|---|---|
+| `Nat → T` | 番号を渡すと子の木を返す | 受理 |
+| `T → Nat` | 木を受け取って数を返す | 拒否 |
+
+後者では関数の入力に T が現れる。これを負の位置という。関数を取り出して
+今作った木そのものを入力できるため、子へ進めば必ず小さくなるという
+再帰の前提を保てない。[Ruby の検査](../lib/inductive.rb) では
+`recursive_domain` が矢印の左辺を調べる。
+
+```mermaid
+flowchart TD
+  A["フィールド T → Nat"] --> B{"型と宇宙の検査を通るか"}
+  B -->|いいえ| E["拒否して元の環境に戻す"]
+  B -->|はい| C{"unsafe 宣言か"}
+  C -->|いいえ| D["入力に T が現れるため拒否"]
+  D --> E
+  C -->|はい| F["正値性の検査を省く"]
+  F --> G{"コンストラクタの戻り値は正しいか"}
+  G -->|いいえ| E
+  G -->|はい| H["型・コンストラクタ・再帰子をまとめて unsafe として登録"]
+```
+
+[公式カーネルに渡す例](../tools/Safety.lean) と同じ宣言を Ruby で試せる。
+
+```ruby
+require_relative "lib/prelude"
+k = MiniLean::Prelude.new
+t = k.const("T")
+field = k.pi(t, k.const("Nat"))
+family = { "T" => [k.sort(1), { "T.mk" => k.pi(field, t) }] }
+k.inductive(family, unsafe: true)
+k.definition("UseT", k.sort(1), t, safety: :unsafe) # 受理
+k.definition("SafeT", k.sort(1), t)                # ここで例外
+```
+
+最後の行で型 T を参照するだけでも例外になる。コンストラクタと再帰子にも
+同じ制限がかかる。[テスト](../test/safety_test.rb) は宣言に失敗した後で
+同じ名前を使い直せることと、検査器が safe に戻ることも確認する。

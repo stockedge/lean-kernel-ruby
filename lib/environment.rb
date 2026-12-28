@@ -118,6 +118,21 @@ module MiniLean
       const(name, *levels)
     end
 
+    # 生成された宣言の型を同じ安全性区分で照合する。宣言を追加する権限は渡さない。
+    def verify_signature(name, levels, type, unsafe: false)
+      previous = [@safety, @remaining_delta]
+      expected = unsafe ? :unsafe : nil
+      raise Error, "unexpected safety: #{name}" unless @restrictions[name] == expected
+      @safety = :unsafe if unsafe
+      @remaining_delta = 10_000 if unsafe
+      with_levels(levels) do
+        universe(type)
+        check(const(name, *levels), type)
+      end
+    ensure
+      @safety, @remaining_delta = previous
+    end
+
     # 比較用に宣言時の宇宙変数名を返す。呼び出し元から環境を変更させない。
     def level_params(name)
       return @schemes.fetch(name).first.dup if @schemes.key?(name)
