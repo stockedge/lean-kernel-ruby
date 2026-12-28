@@ -19,6 +19,8 @@ module DiagnosticProbe
       polyRefl: [statement, proof], polyMismatch: [statement, z], polyNotProp: [sort(:u), proof],
       valid: [n, z], unknown: [n, const("Absent")], duplicate: [n, nil],
       mismatch: [n, n], meta: [n, m], free: [n, f], both: [n, app(f, m)],
+      earlyHeaderSafety: [const("Absent"), z], earlyHeaderLevels: [const("Absent"), z],
+      sameHeaderSafety: [const("Absent"), z], earlyBodySafety: [n, const("Absent")],
       badHead: [n, app(z, z)], badType: [z, z], badLet: [n, bind(n, n, z)],
       badArg: [n, app(const("Nat.succ"), n)], badProj: [n, proj("Nat", 0, z)],
       loose: [n, var(0)], theorem: [n, z], arity: [n, const("Nat", 1)],
@@ -59,6 +61,15 @@ module DiagnosticProbe
     install_projection_types(k) if projection_cases.key?(label)
     if label.to_s.start_with?("poly")
       k.theorem("Probe", type, value, levels: [:u])
+    elsif %i[earlyHeaderSafety earlyHeaderLevels sameHeaderSafety earlyBodySafety].include?(label)
+      first = { name: "firstProbe", type: type, value: value, safety: :unsafe }
+      second = { name: "secondProbe", type: const("Nat"), value: nat(0), safety: :unsafe }
+      members = case label
+                when :earlyHeaderLevels then [first, second.merge(levels: [:u])]
+                when :sameHeaderSafety then [second, first.merge(safety: :partial)]
+                else [first, second.merge(safety: :partial)]
+                end
+      k.add_decl_core(:mutual, members: members)
     elsif label == :mismatch
       k.add_decl_core(:definition, name: "Probe", type: type, value: value, hint: :opaque)
     elsif label == :theorem

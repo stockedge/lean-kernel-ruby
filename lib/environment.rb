@@ -136,13 +136,17 @@ module MiniLean
       @remaining_delta = delta_limit
       with_levels(levels) do
         seen = {}
-        entries.each do |name, (type, _)|
+        # 公式版は各宣言の安全性・宇宙・型を調べてから次の宣言へ進む。
+        entries = entries.map do |entry|
+          name, fields = mutual_entry(entry, safety, levels)
+          type = fields.first
           raise Error, "duplicate mutual name" if seen.key?(name)
           seen[name] = true
           check_name(name)
           validate_parameters(levels)
           validate_closed(name, type)
           universe(type)
+          [name, fields]
         end
         entries.each do |name, (type, body, hint, all)|
           @schemes[name] = [levels.dup.freeze, type, body]
@@ -164,6 +168,15 @@ module MiniLean
     ensure
       @schemes, @restrictions, @priorities, @declaration_groups = saved if saved && !committed
       @safety, @remaining_delta = previous if previous
+    end
+
+    # add_decl_core は各宣言に注釈を持つ。教材の短縮形では全員が同じ注釈を使う。
+    private def mutual_entry(entry, safety, levels)
+      return entry unless entry.is_a?(Hash)
+
+      raise Error, "mixed safety" unless entry.fetch(:safety, :safe) == safety
+      raise Error, "mixed universe parameters" unless entry.fetch(:levels, []) == levels
+      [entry.fetch(:name), [entry.fetch(:type), entry.fetch(:value), entry.fetch(:hint, 0), entry[:all]]]
     end
 
     def polymorphic(name, params, type, body = nil, opaque: false, hint: 0, all: nil)

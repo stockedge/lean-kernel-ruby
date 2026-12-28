@@ -57,12 +57,7 @@ module MiniLean
       raise Error, "empty mutual definition" if members.empty?
       safety = members.first.fetch(:safety, :safe)
       levels = members.first.fetch(:levels, [])
-      definitions = members.map do |member|
-        raise Error, "mixed safety" unless member.fetch(:safety, :safe) == safety
-        raise Error, "mixed universe parameters" unless member.fetch(:levels, []) == levels
-        [member.fetch(:name), [member.fetch(:type), member.fetch(:value), member.fetch(:hint, 0), member[:all]]]
-      end
-      mutual(definitions, safety: safety, levels: levels)
+      mutual(members, safety: safety, levels: levels)
     end
   end
 end

@@ -214,6 +214,14 @@ Nat.rec が現れない。Nat だけを選ぶと、生成した Nat.rec の計�
 公式版と照合する機会を逃すため、三種類をまとめて選ぶ。
 結果は `tmp/Init.Core/selected.json` に保存する。
 
+Lean 4.37.1 の Init 全体から同じ条件で選ぶと、帰納型614件と
+構築子・再帰子1,456件になる。保存済みの公式出力を使って
+`ModuleReplay#run` にこの2,070件を渡し、宣言情報の比較も有効にして
+検査した。依存先を含む結果は検査4,547件、生成物の照合1,456件、
+公理3件、商型の組み込み宣言3件で、失敗と保留は0件だった。
+再現するには `ruby tools/module_replay.rb Init --inductives --steps=2000000`
+を使う。選択した宣言から参照しない定理などは検査対象に含まれない。
+
 ### 計算規則の照合
 
 `ruby tools/module_replay.rb Init.Prelude --negative` は129個の再帰子から

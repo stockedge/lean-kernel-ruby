@@ -73,6 +73,13 @@ private def diagnose (label : String) (decl : Declaration) : CoreM Unit := do
         group.all fun d => (env.find? d.name).isSome && (original.find? d.name).isNone
     | _ => false
   IO.println s!"DETAIL mutual {matchesGroup}"
+  let missing := { member `firstProbe z with type := mkConst `Absent }
+  let late := member `secondProbe z
+  diagnose "earlyHeaderSafety" (.mutualDefnDecl [missing, { late with safety := .partial }])
+  diagnose "earlyHeaderLevels" (.mutualDefnDecl [missing, { late with levelParams := [`u] }])
+  diagnose "sameHeaderSafety" (.mutualDefnDecl [late, { missing with safety := .partial }])
+  diagnose "earlyBodySafety" (.mutualDefnDecl [
+    member `firstProbe (mkConst `Absent), { late with safety := .partial }])
   diagnose "meta" (decl n m)
   diagnose "free" (decl n f)
   diagnose "both" (decl n (mkApp f m))

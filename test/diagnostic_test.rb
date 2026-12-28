@@ -15,6 +15,13 @@ class DiagnosticTest < Minitest::Test
     @n = const("Nat")
   end
 
+  def test_mutual_headers_are_checked_in_order_before_any_body
+    { earlyHeaderSafety: :unknownConstant, earlyHeaderLevels: :unknownConstant,
+      sameHeaderSafety: :other, earlyBodySafety: :other }.each do |label, expected|
+      assert_equal expected, DiagnosticProbe.diagnose(label, *DiagnosticProbe.cases.fetch(label)), label.to_s
+    end
+  end
+
   def test_failed_mutual_body_keeps_the_temporary_environment_for_diagnostics
     members = %w[first second].map do |name|
       { name: name, type: @n, value: name == "first" ? const("second") : @n, safety: :unsafe }
