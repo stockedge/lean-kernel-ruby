@@ -207,3 +207,10 @@ ruby tools/level_probe.rb は [Levels.lean](../tools/Levels.lean) の178項目�
   Lean の Kernel.Environment.addDeclCore と Ruby の inductive の受理・拒否を比較する。
 
 二つ目には、フィールドの宇宙の上限に加えて、Box の宇宙引数を具体化した後の型検査も含まれる。
+
+## 末尾が未知の文字リストの UTF-8 符号化
+
+ruby tools/utf8_probe.rb は [Lean 側](../tools/Utf8.lean) と Ruby 側に
+同じ局所変数 xs : List Char を導入する。13種類の符号位置を Char.ofNat に渡し、
+その文字を xs の前に追加する。文字列の外側のコンストラクタ、先頭のバイト列、
+残りの列と xs の符号化との定義的等価性を比較する。ruby tools/upstream.rb にも含まれる。

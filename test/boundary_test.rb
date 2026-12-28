@@ -38,7 +38,8 @@ class BoundaryTest < Minitest::Test
     end
     term = app(const("String.ofList"), chars)
     assert @k.check(term, const("String"))
-    assert_equal string("Aあ🍵"), @k.whnf(term)
+    assert_equal const("String.ofByteArray"), spine(@k.whnf(term)).first
+    assert @k.equal_terms?(string("Aあ🍵"), term)
   end
 
   def test_arithmetic_boundaries

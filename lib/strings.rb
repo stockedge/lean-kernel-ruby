@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "list_operations"
+
 module MiniLean
   module Strings
     private
@@ -27,7 +29,14 @@ module MiniLean
       install_byte_arrays
       bytes = const("ByteArray")
       chars = app(const("List", 0), const("Char"))
-      encode = declare("List.utf8Encode", pi(chars, bytes))
+      install_list_operations
+      byte = const("UInt8")
+      char = const("Char")
+      single = declare("String.utf8EncodeChar", pi(char, app(const("List", 0), byte)), encode_char)
+      stream = app(const("List.flatMap", 0, 0), char, byte, single, var(0))
+      array = app(const("Array.mk", 0), byte, stream)
+      body = lam(chars, app(const("ByteArray.mk"), array))
+      encode = declare("List.utf8Encode", pi(chars, bytes), body)
       valid = const("ByteArray.IsValidUTF8")
       intro = forall(bytes) do |b|
         forall(chars) do |xs|
@@ -46,7 +55,36 @@ module MiniLean
       declare("String.toUTF8", pi(str, bytes), projection)
       proof = forall(str) { |s| app(valid, proj("String", 0, s)) }
       declare("String.isValidUTF8", proof, lam(str, proj("String", 1, var(0))))
-      declare("String.ofList", pi(chars, str))
+      declare("String.ofList", pi(chars, str), lam(chars, string_record(var(0))))
+    end
+
+    # 1 文字を 1〜4 バイトに分ける。計算はすべて項として構築し、
+    # Char.toNat で値が分かるまで分岐を保留できるようにする。
+    def encode_char
+      lambda_of(const("Char")) do |c|
+        n = app(const("Char.toNat"), c)
+        result = byte_sequence(n, 4, 0xf0)
+        [[0xffff, 3, 0xe0], [0x7ff, 2, 0xc0], [0x7f, 1, 0]].each do |limit, size, prefix|
+          test = app(const("Nat.ble"), n, nat(limit))
+          motive = lam(const("Bool"), app(const("List", 0), const("UInt8")))
+          result = app(const("Bool.rec", 1), motive, result, byte_sequence(n, size, prefix), test)
+        end
+        result
+      end
+    end
+
+    def byte_sequence(n, size, prefix)
+      byte = const("UInt8")
+      tail = app(const("List.nil", 0), byte)
+      size.times do |i|
+        bits = i.zero? ? n : app(const("Nat.div"), n, nat(64**i))
+        # 継続バイトは下位 6 ビットを使い、先頭に 10 を置く。
+        first = i == size - 1
+        bits = app(const("Nat.mod"), bits, nat(64)) unless first
+        code = app(const("Nat.add"), bits, nat(first ? prefix : 0x80))
+        tail = app(const("List.cons", 0), byte, app(const("UInt8.ofNat"), code), tail)
+      end
+      tail
     end
 
     def literal_list(type, values, constructor)
@@ -58,14 +96,13 @@ module MiniLean
       tail
     end
 
-    def byte_array(text)
-      bytes = literal_list(const("UInt8"), text.bytes, "UInt8.ofNat")
-      app(const("ByteArray.mk"), app(const("Array.mk", 0), const("UInt8"), bytes))
-    end
-
     # 正当性の証拠は元の文字列と、再符号化した結果との等式から作る。
     def expand_string(text)
       chars = literal_list(const("Char"), text.codepoints, "Char.ofNat")
+      string_record(chars)
+    end
+
+    def string_record(chars)
       bytes = app(const("List.utf8Encode"), chars)
       refl = app(const("Eq.refl", 1), const("ByteArray"), bytes)
       proof = app(const("ByteArray.IsValidUTF8.intro"), bytes, chars, refl)

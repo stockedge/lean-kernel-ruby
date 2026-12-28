@@ -185,3 +185,6 @@ QuotientProbe.compare
 
 require_relative "level_probe"
 LevelProbe.compare
+
+require_relative "utf8_probe"
+Utf8Probe.compare

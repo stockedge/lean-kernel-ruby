@@ -26,19 +26,6 @@ module MiniLean
 
     private
 
-    def decode_string(chars, ctx)
-      text = +""
-      loop do
-        head, args = spine(whnf(chars, ctx))
-        return string(text) if head == const("List.nil", 0)
-        return unless head == const("List.cons", 0) && args.size == 3
-        code = whnf(app(const("Char.toNat"), args[1]), ctx)
-        return unless code.first == "nat"
-        text << code.last
-        chars = args.last
-      end
-    end
-
     # 公式 Prelude では演算の再帰定義も環境にある。数値なら展開前に計算する。
     def literal_call(head, args, ctx)
       return unless head.first == "const" && args.size == 2
@@ -54,11 +41,6 @@ module MiniLean
     end
 
     def primitive(name, args, ctx)
-      return decode_string(args.first, ctx) if name == "String.ofList" && args.one?
-      if name == "List.utf8Encode" && args.one?
-        literal = decode_string(args.first, ctx)
-        return literal && byte_array(literal.last)
-      end
       if name == "MiniLean.scalar" && args.one?
         code = whnf(args.first, ctx)
         return unless code.first == "nat"

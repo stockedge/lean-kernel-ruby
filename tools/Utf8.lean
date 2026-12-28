@@ -1,0 +1,31 @@
+import Lean.CoreM
+open Lean
+
+-- xs は中身の分からないリスト。先頭にだけ既知の文字を置く。
+#eval show CoreM Unit from do
+  let env ← getEnv
+  let char := mkConst ``Char
+  let list := mkConst ``List [.zero]
+  let id : FVarId := ⟨`xs⟩
+  let ctx := ({} : LocalContext).mkLocalDecl id `xs (mkApp list char)
+  let xs := mkFVar id
+  let cons := mkConst ``List.cons [.zero]
+  let encode := fun chars => mkApp (mkConst ``List.utf8Encode) chars
+  let data := fun bytes => mkProj ``Array 0 (mkProj ``ByteArray 0 bytes)
+  for n in [0, 127, 128, 2047, 2048, 55295, 55296, 57344, 65535, 65536, 127861, 1114111, 1114112] do
+    let c := mkApp (mkConst ``Char.ofNat) (mkRawNatLit n)
+    let chars := mkApp3 cons char c xs
+    let s := mkApp (mkConst ``String.ofList) chars
+    let record ← ofExceptKernelException (Kernel.whnf env ctx s)
+    let mut tail := data (mkProj ``String 0 s)
+    let mut codes := #[]
+    for _ in [:4] do
+      let head ← ofExceptKernelException (Kernel.whnf env ctx tail)
+      unless head.isAppOfArity ``List.cons 3 do break
+      let code := mkApp (mkConst ``UInt8.toNat) head.getAppArgs[1]!
+      let value ← ofExceptKernelException (Kernel.whnf env ctx code)
+      let some k := value.rawNatLit? | throwError "not a byte"
+      codes := codes.push k
+      tail := head.appArg!
+    let same ← ofExceptKernelException (Kernel.isDefEq env ctx tail (data (encode xs)))
+    IO.println s!"UTF8 {n} {record.isAppOfArity ``String.ofByteArray 2} {same} {toJson codes |>.compress}"
