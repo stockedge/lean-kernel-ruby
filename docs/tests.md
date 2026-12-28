@@ -198,6 +198,19 @@ ruby tools/module_replay.rb Init.Data.Array.Lemmas --steps=2000000
 progress.jsonl は中間経過で、終了時に全件の結果を replay.json に保存する。
 宣言ごとの nodes と ref の読み方は図解の第32節を参照。
 
+### 文字コードの証明で深い簡約を試す
+
+以下の一行で `Char.ordinal` と `Char.ofOrdinal` の証明を二つ選び、
+依存する宣言も検査できる。名前の先頭の `_private` も含めて指定する。
+
+```sh
+ruby tools/module_replay.rb Init.Data.Char.Ordinal --steps=2000000 --only=_private.Init.Data.Char.Ordinal.0.Char.ordinal._proof_3 --only=_private.Init.Data.Char.Ordinal.0.Char.ofOrdinal._proof_5
+```
+
+この二つは [第73節](advanced.md) の変更前に Ruby のスタックを使い切った。
+成功時の内訳は検査2,563件、生成物202件、公理3件、商型の組み込み宣言3件。
+モジュール全体の件数とは異なる。
+
 ### 文字列とその依存先
 
 `ruby tools/module_replay.rb Init.Data.String.Basic --steps=2000000` は

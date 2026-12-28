@@ -11,9 +11,11 @@ module MiniLean
 
     # 弱頭正規形。λ の内側には入らず、関数の形が見えたら止まる。
     def whnf(term, ctx = [])
-      return whnf_core(term, ctx) unless @comparisons && term.first == "app"
+      return whnf_core(term, ctx) unless term.first == "app"
 
-      @comparisons.reduced_head(term, ctx) { whnf_core(term, ctx) }
+      with_comparisons do |cache|
+        cache.reduced_head(term, ctx, @budget) { whnf_core(term, ctx) }
+      end
     end
 
     private def whnf_core(term, ctx)

@@ -9,6 +9,8 @@ module MiniLean
       @types = {}
       @known = {}
       @heads = {}
+      @head_depth = 0
+      @defer_head = Object.new
       @success = {}
       @failed_arguments = {}
     end
@@ -30,8 +32,24 @@ module MiniLean
       @types[key] || (@known[key] ||= yield)
     end
 
-    def reduced_head(term, context)
-      @heads[term_key(term, context)] ||= yield
+    # 深い再帰では未計算の子を先に解く。親を再実行するとき、子は表から読める。
+    HEAD_BATCH = 64
+    HeadTask = Data.define(:key, :compute, :depth)
+
+    def reduced_head(term, context, budget = nil)
+      key = term_key(term, context)
+      return @heads[key] if @heads.key?(key)
+      if @head_depth >= HEAD_BATCH
+        throw @defer_head, HeadTask.new(key, proc { yield }, budget&.depth)
+      end
+      return solve_heads(HeadTask.new(key, proc { yield }, budget&.depth), budget) if @head_depth.zero?
+
+      begin
+        @head_depth += 1
+        @heads[key] = yield
+      ensure
+        @head_depth -= 1
+      end
     end
 
     # 別々に構築した共有グラフでも、同じ形なら根の番号が一致する。
@@ -58,6 +76,31 @@ module MiniLean
     end
 
     private
+
+    def solve_heads(root, budget)
+      pending = [root]
+      active = { root.key => true }
+      @head_depth = 1
+      until pending.empty?
+        task = pending.last
+        budget&.restore(task.depth)
+        child = catch(@defer_head) do
+          @heads[task.key] = task.compute.call
+          active.delete(task.key)
+          pending.pop
+          nil
+        end
+        next unless child
+
+        raise DepthExceeded, "cyclic head reduction" if active.key?(child.key)
+        active[child.key] = true
+        pending << child
+      end
+      @heads.fetch(root.key)
+    ensure
+      @head_depth = 0
+      budget&.restore(root.depth)
+    end
 
     def term_key(term, context)
       id = @index.id(term)

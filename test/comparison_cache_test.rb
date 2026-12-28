@@ -6,6 +6,33 @@ require_relative "../lib/prelude"
 class ComparisonCacheTest < Minitest::Test
   include MiniLean::Terms
 
+  def test_deep_successor_chain_preserves_limits_and_returns_a_literal
+    checker = MiniLean::Checker.new(lean_nat: true)
+    n = const("Nat")
+    checker.polymorphic("Nat", [], sort(1))
+    checker.polymorphic("Nat.succ", [], pi(n, n))
+    term = 2048.times.reduce(nat(0)) { |arg, _| app(const("Nat.succ"), arg) }
+    assert_raises(MiniLean::DepthExceeded) do
+      checker.with_limits(max_rec_depth: 10) { checker.whnf(term) }
+    end
+    assert_raises(MiniLean::HeartbeatExceeded) do
+      checker.with_limits(max_heartbeats: 300) { checker.whnf(term) }
+    end
+    checker.with_limits(max_heartbeats: 20_000) do |budget|
+      assert_equal nat(2048), checker.whnf(term)
+      assert_equal 0, budget.depth
+    end
+    assert_equal nat(2048), checker.whnf(term)
+  end
+
+  def test_cyclic_head_does_not_grow_the_work_list_or_poison_the_cache
+    cache = MiniLean::ComparisonCache.new
+    term = app(const("recur"), nat(0))
+    recur = -> { cache.reduced_head(term, []) { recur.call } }
+    assert_raises(MiniLean::DepthExceeded) { recur.call }
+    assert_equal nat(1), cache.reduced_head(term, []) { nat(1) }
+  end
+
   def test_reverse_lookup_and_distinct_pairs
     cache = MiniLean::ComparisonCache.new
     assert cache.equivalent?(nat(0), const("Nat.zero"), []) { true }
