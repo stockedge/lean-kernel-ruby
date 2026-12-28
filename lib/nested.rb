@@ -75,7 +75,6 @@ module MiniLean
         signature = specialize_signature(ctor, head, actuals)
         branch = analyze_branch(group, nested, params, ctor, close(params, signature), levels)
         branch.constructor = app(const(ctor, *head[2]), *actuals)
-        branch.skip = template.arity
         nested.cases << branch
       end
     end

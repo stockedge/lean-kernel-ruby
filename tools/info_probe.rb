@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "open3"
+require "json"
+require "tempfile"
 require_relative "../lib/prelude"
 
 module InfoProbe
@@ -8,7 +10,13 @@ module InfoProbe
   module_function
 
   def compare
-    output, status = Open3.capture2e("lean", File.join(__dir__, "ConstantInfo.lean"))
+    output, status = Tempfile.create(["info", ".lean"]) do |script|
+      source = File.read(File.join(__dir__, "ConstantInfo.lean"), encoding: "UTF-8")
+      export = File.read(File.join(__dir__, "Export.lean"), encoding: "UTF-8")
+      script.write(source.sub("open Lean") { export })
+      script.flush
+      Open3.capture2e("lean", script.path)
+    end
     abort output unless status.success?
     k = MiniLean::Prelude.new
     n = const("Nat")
@@ -27,6 +35,20 @@ module InfoProbe
     expected = output.lines.grep(/^META /).map(&:strip)
     abort "Lean: #{expected - metadata}, Ruby: #{metadata - expected}" unless expected == metadata
     puts metadata
+    rules = %w[Nat List Eq Fan LeftBox RightBox].flat_map do |name|
+      info = k.constant_info("#{name}.rec")
+      mapping = info.levels.to_h { |u| [u, 1] }
+      info.details.fetch(:rules).map do |rule|
+        rhs = MiniLean::Levels.replace(rule.fetch(:rhs), mapping)
+        [info.name, rule.fetch(:constructor), rule.fetch(:fields), rhs]
+      end
+    end
+    official_rules = output.lines.grep(/^RULE /).map { |line| JSON.parse(line.delete_prefix("RULE ")) }
+    abort "rule count mismatch" unless rules.size == official_rules.size
+    rules.zip(official_rules).each do |ruby, lean|
+      abort "rule mismatch: #{ruby.take(2)}" unless ruby == lean
+    end
+    puts "RULE #{rules.size} computation rules"
   end
 
   def install_families(k)

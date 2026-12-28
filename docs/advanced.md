@@ -1278,3 +1278,39 @@ LeftBox は自然数を一つ持ち、RightBox は空である。互いを参照
 List の末尾のように同じ型を直接持つ場合と、Fan のように
 `Nat → Fan` で子を返す場合はともに recursive が true になる。
 後者では関数の型に再帰が現れるので、さらに reflexive が true になる。
+
+## 46. 再帰子の計算規則を実行する
+
+リストの長さを数えるとき、空なら 0、先頭と残りがあれば残りの長さに
+1 を足す。この二つの分岐をどのように呼ぶかは、List の宣言から生成できる。
+[rule_body](../lib/recursor.rb) はコンストラクタごとに右辺を λ 式として作る。
+
+```ruby
+require_relative "lib/prelude"
+k = MiniLean::Prelude.new
+rules = k.constant_info("List.rec").details.fetch(:rules)
+rules.map { |r| [r[:constructor], r[:fields]] }
+# => [["List.nil", 0], ["List.cons", 2]]
+pp rules.last.fetch(:rhs)
+```
+
+型引数を α、結果の型を決める関数を C、空の場合を z、先頭がある場合を
+s と書く。cons 用の右辺は、束縛変数に読みやすい名前を付けると
+`fun α C z s x xs => s x xs (List.rec α C z s xs)` になる。
+
+```mermaid
+flowchart TD
+  A["List.rec でリストの長さを計算"] --> B{"対象のコンストラクタ"}
+  B -->|nil| Z["z を返す"]
+  B -->|cons| F["フィールド x と xs を取り出す"]
+  F --> R["同じ再帰子を xs に適用する項を作る"]
+  R --> S["s に x、xs、再帰の項を渡す"]
+  S --> L["長さの場合は再帰結果に 1 を足す"]
+```
+
+再帰の項を作った時点では、まだ残りのリストを計算する必要はない。
+分岐がその引数を使ったときに簡約が進む。
+[実行例](../test/diagnostic_test.rb) は要素が一つのリストに対し、規則の
+右辺を直接適用した結果と、再帰子から得た結果がどちらも 1 になることを調べる。
+[公式版との比較](../tools/info_probe.rb) では宇宙引数をすべて 1 にそろえ、
+8 規則のコンストラクタ名、フィールド数、右辺の式の木を照合する。

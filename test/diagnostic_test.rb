@@ -27,6 +27,24 @@ class DiagnosticTest < Minitest::Test
     assert_raises(MiniLean::Error) { @k.infer(local) }
   end
 
+  def test_list_rule_and_recursor_agree
+    info = @k.constant_info("List.rec")
+    rules = info.details.fetch(:rules)
+    assert_equal %w[List.nil List.cons], rules.map { |rule| rule[:constructor] }
+    assert_equal [0, 2], rules.map { |rule| rule[:fields] }
+    list = app(const("List", 0), @n)
+    empty = app(const("List.nil", 0), @n)
+    one = app(const("List.cons", 0), @n, nat(9), empty)
+    step = lam(@n, lam(list, lam(@n, app(const("Nat.succ"), var(0)))))
+    prefix = [@n, lam(list, @n), nat(0), step]
+    call = app(const("List.rec", 1, 0), *prefix, one)
+    rhs = MiniLean::Levels.replace(rules.last[:rhs], info.levels.zip([1, 0]).to_h)
+    expanded = app(rhs, *prefix, nat(9), empty)
+    assert @k.check(expanded, @n)
+    assert_equal nat(1), @k.whnf(expanded)
+    assert_equal @k.whnf(expanded), @k.whnf(call)
+  end
+
   def test_mutual_nonrecursive_eta_and_unit
     InfoProbe.install_families(@k)
     @k.assuming(const("LeftBox")) do |x|

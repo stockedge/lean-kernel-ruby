@@ -8,7 +8,7 @@ module MiniLean
     end
 
     Container = Struct.new(:arity, :constructors, :siblings)
-    Branch = Struct.new(:name, :fields, :indices, :calls, :constructor, :skip)
+    Branch = Struct.new(:name, :fields, :indices, :calls, :constructor)
     Call = Struct.new(:position, :arguments, :target, :indices)
 
     # families は { 名前 => [型, { コンストラクタ名 => 型 }] }。
@@ -78,7 +78,8 @@ module MiniLean
       group.each do |family|
         common = { params: parameters, indices: family.indices.size, all: names }
         rec = recursor_name(family)
-        details[rec] = common.merge(motives: group.size, minors: minors, k: @recursors.fetch(rec).last)
+        _, _, _, _, k, rules = @recursors.fetch(rec)
+        details[rec] = common.merge(motives: group.size, minors: minors, k: k, rules: rules.values)
         next if family.specialization
 
         details[family.name] = common.merge(constructors: family.cases.map(&:name),

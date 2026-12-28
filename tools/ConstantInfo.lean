@@ -41,3 +41,9 @@ private def kind : ConstantInfo → String
     let recName := name ++ `rec
     let .recInfo r ← getConstInfo recName | throwError "expected recursor"
     IO.println s!"META {recName} {r.numParams} {r.numIndices} {r.numMotives} {r.numMinors} {r.k} {r.all}"
+    for rule in r.rules do
+      let levels := r.levelParams.map fun _ => Level.one
+      let rhs := rule.rhs.instantiateLevelParams r.levelParams levels
+      let row := Json.arr #[toJson recName.toString, toJson rule.ctor.toString,
+        toJson rule.nfields, encodeTerm rhs]
+      IO.println ("RULE " ++ row.compress)

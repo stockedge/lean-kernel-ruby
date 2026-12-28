@@ -50,7 +50,11 @@ module MiniLean
         branch = family.cases.first
         k_rule = group.one? && family.cases.one? && branch.fields.empty? && Levels.equal?(family.level, 0)
         cases = branches.fetch(family.name, {})
-        @recursors[name] = [params.size, prefix.size, inputs.size, cases, k_rule]
+        rules = cases.to_h do |ctor, (position, alternative)|
+          rhs = rule_body(prefix, position, alternative, rec_levels)
+          [ctor, { constructor: ctor, fields: alternative.fields.size, rhs: rhs }]
+        end
+        @recursors[name] = [params.size, prefix.size, inputs.size, cases, k_rule, rules]
         # 単一コンストラクタなら射影できる。η 展開にはさらに条件がある。
         next if family.specialization || !family.cases.one?
 
@@ -77,8 +81,22 @@ module MiniLean
       close(branch.fields + hypotheses, app(family.motive, *branch.indices, value))
     end
 
+    # 各分岐を選ぶ計算規則を宣言時に λ 式として作る。
+    def rule_body(prefix, position, branch, levels)
+      shared = prefix.map(&:first)
+      fields = branch.fields.map(&:first)
+      hypotheses = branch.calls.map do |call|
+        child = app(fields.fetch(call.position), *call.arguments.map(&:first))
+        rec = const(recursor_name(call.target), *levels)
+        body = app(rec, *shared, *call.indices, child)
+        close(call.arguments, body, "lam")
+      end
+      result = app(shared.fetch(position), *fields, *hypotheses)
+      close(prefix + branch.fields, result, "lam")
+    end
+
     def reduce_recursor(head, args, ctx)
-      count, prefix, arity, branches, k_rule = @recursors.fetch(head[1])
+      count, prefix, arity, branches, k_rule, rules = @recursors.fetch(head[1])
       return unless args.size == arity
       # K：引数のない唯一のコンストラクタで、添字も一致する場合。
       if k_rule
@@ -103,29 +121,24 @@ module MiniLean
         end
       end
       return unless ctor.first == "const" && branches.key?(ctor[1])
-      position, branch = branches.fetch(ctor[1])
-      count = branch.skip || count
-      fields = all_fields.drop(count)
-      hypotheses = branch.calls.map do |call|
-        # 実際のコンストラクタ型から添字を読み直す。先行フィールドを順に代入。
-        type = lookup(ctor)
-        all_fields.take(count + call.position).each { |arg| type = substitute(type[2], arg) }
-        inputs, result = telescope(type[1]) { |part| whnf(part, ctx) }
-        indices = spine(result).last.last(call.indices.size)
-        child = app(fields.fetch(call.position), *inputs.map(&:first))
-        rec = const(recursor_name(call.target), *head[2])
-        body = app(rec, *args.take(prefix), *indices, child)
-        close_open(inputs, body)
-      end
-      app(args.fetch(position), *fields, *hypotheses)
+      rule = rules.fetch(ctor[1])
+      return if all_fields.size < rule.fetch(:fields)
+      fields = all_fields.last(rule.fetch(:fields))
+      arguments = args.take(prefix) + fields
+      body = rule.fetch(:rhs)
+      arguments.size.times { body = body.fetch(2) }
+      levels = @schemes.fetch(head[1]).first.zip(head[2]).to_h
+      instantiate_rule(Levels.replace(body, levels), arguments)
     end
 
-    # 周囲の自由変数を λ の本数だけずらしてから局所変数を閉じる。
-    def close_open(inputs, body)
-      inputs.reverse_each do |x, type|
-        body = lam(type, abstract_local(shift(body, 1), x))
+    # 規則の先頭の λ をまとめて消す。内側の λ が束縛する変数は残す。
+    def instantiate_rule(body, arguments)
+      shifted = {}
+      map_vars(body) do |i, depth|
+        next var(i) if i < depth
+        position = arguments.size - 1 - (i - depth)
+        shifted[[position, depth]] ||= shift(arguments.fetch(position), depth)
       end
-      body
     end
 
     def projection_type(name, index, value, ctx)

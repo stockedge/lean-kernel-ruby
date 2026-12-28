@@ -187,12 +187,14 @@ QUOT の15件では Lean の空の環境を作り、Kernel.Environment.addDeclCo
 
 ~~~sh
 ruby tools/module_replay.rb Init.Data.Array.Lemmas --variants
-ruby tools/module_replay.rb Init.Data.Array.Lemmas
+ruby tools/module_replay.rb Init.Data.Array.Lemmas --steps=2000000
 ~~~
 
 最初のコマンドは別の証明が見つかった6定理とその依存先を検査する。
 出力先は tmp/Init.Data.Array.Lemmas/variants.json で、431宣言の内訳は検査374件、
 生成した型の照合55件、公理2件。二つ目のコマンドでは全21,634宣言を対象にする。
+コミット c76a753 での全件検査は、検査20,928件、生成した型の照合690件、
+商型の組み込み宣言4件、公理12件で、失敗と依存先の失敗による保留はともに0件だった。
 progress.jsonl は中間経過で、終了時に全件の結果を replay.json に保存する。
 宣言ごとの nodes と ref の読み方は図解の第32節を参照。
 
