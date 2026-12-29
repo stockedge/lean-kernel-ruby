@@ -287,6 +287,7 @@ progress.jsonl は中間経過で、終了時に全件の結果を replay.json �
 `ruby tools/module_replay.rb Init --steps=2000000` は Lean 4.37.1 の
 重複を統合した69,422宣言を対象にする。コミット `2ffda21` で空の環境から
 全件を一度に処理し、終了コード 0 と replay.json の集計を確認した。
+コミット `0d628e7` での再実行でも、以下の件数と再帰子・規則・出所の集計が一致した。
 
 | 結果 | 件数 |
 | --- | ---: |
@@ -415,3 +416,7 @@ bool で始まる 5 例を空の環境と通常の環境で実行する。
 各段数で深さ上限 1、2、256 を指定して公式版と照合する。
 `ruby test/resource_test.rb -n /deep_domain_equality/` では、最も内側の戻り値だけが
 異なる場合も調べる。こちらは Ruby 単独で実行できる。
+
+注釈を挟む場合は同じ公式比較の TAGEQ 行を参照。引数型と本体の2か所を別々に試し、
+段数7通りと上限3通りを組み合わせる。Ruby 側だけを実行するには
+`ruby test/resource_test.rb -n /metadata_between_binders/` を使う。

@@ -509,6 +509,29 @@ module LimitProbe
     end
   end
 
+  def tagged_equality_depths
+    k = MiniLean::Prelude.new
+    n = const("Nat")
+    k.definition("ProbeNat", sort(1), n)
+    [6, 7, 8, 14, 15, 16, 1024].flat_map do |count|
+      %w[domain body].flat_map do |label|
+        lhs, rhs = [n, const("ProbeNat")].map do |base|
+          count.times.reduce(base) do |term, _|
+            tagged = ["mdata", { flag: true }, term]
+            label == "domain" ? pi(tagged, n) : pi(n, tagged)
+          end
+        end
+        [1, 2, 256].map do |depth|
+          status = outcome do
+            k.add_decl_core(:definition, name: "taggedEq", type: pi(lhs, n),
+                            value: lam(rhs, nat(0)), hint: :opaque, max_rec_depth: depth)
+          end
+          "TAGEQ #{label} #{count} #{depth} #{status}"
+        end
+      end
+    end
+  end
+
   def domain_equality_depths
     k = MiniLean::Prelude.new
     n = const("Nat")
@@ -617,6 +640,10 @@ module LimitProbe
     parts = ["import Lean.CoreM", "open Lean", generator, File.read("tools/Limits.lean", encoding: "UTF-8")]
     File.write("tmp/RunLimits.lean", parts.join("\n"), encoding: "UTF-8")
     lines = run("tmp/RunLimits.lean").lines
+    tags = lines.grep(/^TAGEQ /).map(&:strip)
+    actual = tagged_equality_depths
+    abort "tagged Lean #{tags - actual} Ruby #{actual - tags}" unless tags == actual
+    puts tags
     domains = lines.grep(/^DOMEQ /).map(&:strip)
     actual = domain_equality_depths
     abort "domain Lean #{domains - actual} Ruby #{actual - domains}" unless domains == actual

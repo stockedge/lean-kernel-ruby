@@ -7,6 +7,14 @@ require_relative "../tools/limit_probe"
 class ResourceTest < Minitest::Test
   include MiniLean::Terms
 
+  def test_metadata_between_binders
+    rows = LimitProbe.tagged_equality_depths
+    %w[body domain].each do |side|
+      assert_includes rows, "TAGEQ #{side} 1024 2 depth"
+      assert_includes rows, "TAGEQ #{side} 1024 256 ok"
+    end
+  end
+
   def test_deep_domain_equality
     rows = LimitProbe.domain_equality_depths
     assert_includes rows, "DOMEQ 1024 2 depth"

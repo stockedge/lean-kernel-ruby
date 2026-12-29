@@ -189,39 +189,46 @@ module MiniLean
       end
     end
 
+    # 後で実行する仕事から積む。引数型が不一致なら本体も成功記録も実行しない。
     def compare_binders(left, right, ctx)
       initial_depth = @budget&.depth
-      pending = []
-      tag = left.first
-      loop do
-        while [left, right] in [[^tag, d, x, *], [^tag, e, y, *]]
-          unless @comparisons.alpha_equal?(d, e)
-            if d.first == e.first && %w[pi lam].include?(d.first)
-              # 引数型も束縛なら、外側の本体を保留して同じループで比較する。
-              depth = @budget&.depth
-              @budget&.enter
-              unless @comparisons.known_equal?(d, e, ctx)
-                pending << [tag, d, e, x, y, ctx, depth]
-                tag, left, right = d.first, d, e
-                next
-              end
-              @budget.restore(depth) if depth
-            else
-              return false unless equal_terms?(d, e, ctx)
-            end
+      pending = [[:binder, left, right, ctx]]
+      until pending.empty?
+        action, a, b, context, saved_depth = pending.pop
+        case action
+        when :binder
+          pending << [:body, a, b, context]
+          pending << [:compare, a[1], b[1], context] unless @comparisons.alpha_equal?(a[1], b[1])
+        when :body
+          # 同じ種類の束縛が連続する部分は、公式版でも一つのループで開く。
+          inner = @comparisons.extend_context(context, b[1])
+          consecutive = a[2].first == a.first && b[2].first == a.first
+          pending << [consecutive ? :binder : :compare, a[2], b[2], inner]
+        when :compare
+          unless a.first == b.first && %w[pi lam mdata].include?(a.first)
+            return false unless equal_terms?(a, b, context)
+            next
           end
-          ctx = @comparisons.extend_context(ctx, e)
-          left, right = x, y
-        end
-        return false unless equal_terms?(left, right, ctx)
-        return true if pending.empty?
 
-        # 本体まで一致した段だけを記録し、右辺の型で外側の文脈を延ばす。
-        tag, d, e, left, right, ctx, depth = pending.pop
-        @comparisons.remember_equal(d, e, ctx)
-        @budget.restore(depth) if depth
-        ctx = @comparisons.extend_context(ctx, e)
+          # equal_terms? の呼び出し一回分。注釈も深さを一段使う。
+          depth = @budget&.depth
+          @budget&.enter
+          if @comparisons.known_equal?(a, b, context)
+            @budget.restore(depth) if depth
+            next
+          end
+          pending << [:finish, a, b, context, depth]
+          if a.first == "mdata"
+            pending << [:compare, a[2], b[2], context]
+          else
+            pending << [:binder, a, b, context]
+          end
+        when :finish
+          @comparisons.remember_equal(a, b, context)
+          @budget.restore(saved_depth) if saved_depth
+        end
       end
+      true
     ensure
       @budget.restore(initial_depth) if initial_depth
     end

@@ -392,6 +392,21 @@ axiom probeBox : ProbeBox
       let decl := Declaration.axiomDecl ⟨⟨`deepPi, [], ty⟩, false⟩
       for depth in [1, 2, 256] do
         IO.println s!"PI {label} {count} {depth} {outcome (env.addDeclCore 0 depth decl none)}"
+  for count in [6, 7, 8, 14, 15, 16, 1024] do
+    for label in ["domain", "body"] do
+      let wrap := fun t => if label == "domain" then mkForall .anonymous .default (tag t) n
+                           else mkForall .anonymous .default n (tag t)
+      let mut lhs := n
+      let mut rhs := mkConst ``ProbeNat
+      for _ in [:count] do
+        lhs := wrap lhs
+        rhs := wrap rhs
+      let decl := Declaration.defnDecl {
+        name := `taggedEq, levelParams := [], type := mkForall `x .default lhs n,
+        value := mkLambda `x .default rhs (mkRawNatLit 0),
+        hints := .opaque, safety := .safe }
+      for depth in [1, 2, 256] do
+        IO.println s!"TAGEQ {label} {count} {depth} {outcome (env.addDeclCore 0 depth decl none)}"
   for count in [14, 15, 16, 30, 31, 32, 1024] do
     let mut lhs := n
     let mut rhs := mkConst ``ProbeNat
