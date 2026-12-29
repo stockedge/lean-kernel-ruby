@@ -24,12 +24,12 @@ class ImportConflicts
     winner
   end
 
-  private
-
   def type_of(entry)
     @types[entry] ||= Signature.new(entry.fetch("name"), entry.fetch("type"),
                                     entry.fetch("levels"), nodes: entry["nodes"]).type
   end
+
+  private
 
   def subsumes?(candidate, previous)
     return false unless candidate["levels"] == previous["levels"]

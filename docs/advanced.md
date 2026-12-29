@@ -1169,6 +1169,38 @@ Ruby の `ModuleExport#proof_source` は内部用と公開用で別々に候補�
 内部用の証明が残る。この違いは `ruby test/module_replay_test.rb -n /public_and_internal/`
 で試せる。
 
+### 公開する型の引数名はどこから来るか
+
+次の二つの宣言を別々のモジュールに置く。共通の述語は
+`axiom Holds : Prop → Prop` とする。
+
+```lean
+-- Visible
+public theorem shared (P : Prop) (h : Holds P) : Holds P := h
+
+-- LocalProof
+public theorem shared {Q : Prop} (q : Holds Q) : Holds Q := q
+```
+
+どちらも同じ命題を表す。束縛変数の番号に直せば、引数名の違いは消える。
+ところが利用者に型を返すときは、丸括弧と波括弧の違いが必要になる。
+前者は命題を明示的に渡し、後者は命題の推論を Lean に任せられる。
+
+```mermaid
+flowchart TD
+  V["Visible を公開して読み込む"] --> P["公開用の型は (P : Prop)"]
+  V --> I["内部用の候補を比較"]
+  L["LocalProof を内部だけで読み込む"] --> I
+  I -->|通常の import| A["公理として {Q : Prop} を返す"]
+  I -->|import all| T["証明付きの定理として {Q : Prop} を返す"]
+  P --> E["どちらの場合も公開用は公理"]
+```
+
+`record_module_origin` は選んだ型が検査済みの型と束縛名・暗黙指定を
+除いて一致することを確かめ、複製を保持する。比較試験では Lean の
+`Expr.equal` で表示名と暗黙指定まで照合する。こうして、統合できるかの
+判定と、統合後にどの型を返すかの検証を別々に行える。
+
 ## 38. 自分の名前を使えるのはいつか
 
 同じ `partial` でも、カーネルに渡す宣言の形式によって検査順が変わる。

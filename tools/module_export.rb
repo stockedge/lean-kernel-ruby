@@ -53,10 +53,10 @@ class ModuleExport < Array
     { module_names: module_names, origins: origins, extra_origins: extra_origins, import_header: @import_header }
   end
 
-  # 出所の番号は最初の宣言のもの。証明本体の選択だけは利用側の順序を使う。
+  # 出所は最初の宣言。型と証明は各環境で見える候補から選ぶ。
   def proof_source(name, exporting: false)
     sources = exporting ? @public_proof_sources : @proof_sources
-    sources&.fetch(name, nil)
+    sources&.fetch(name, nil)&.last
   end
 
   private
@@ -95,16 +95,18 @@ class ModuleExport < Array
     public_names = {}
     internal_names = {}
     indices = read_import_header(lines, roots)
-    theorem_names = {}
-    each { |_, entry| theorem_names[entry["name"]] = true if entry["kind"] == "theorem" }
+    candidates = {}
+    each { |_, entry| candidates[entry["name"]] = true if %w[theorem axiom].include?(entry["kind"]) }
     @proof_sources = {}
     @public_proof_sources = {}
     remember_proof = lambda do |sources, name, source, kind|
-      next unless indices && kind == "full" && theorem_names[name]
+      next unless indices && candidates[name]
 
+      # 定理の本体があれば優先し、同じ種別なら後のモジュールの型を残す。
+      rank = [kind == "full" ? 1 : 0, indices.fetch(source)]
       previous = sources[name]
-      if !previous || indices.fetch(source) > indices.fetch(previous)
-        sources[name] = source
+      if !previous || (rank <=> previous.first).positive?
+        sources[name] = [rank, source]
       end
     end
     lines.grep(/^SURFACE /).each do |line|

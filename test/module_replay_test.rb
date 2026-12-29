@@ -373,8 +373,9 @@ class ModuleReplayTest < Minitest::Test
     tagged = ["mdata", [], proof]
     t = row("t", "theorem", type, proof).merge("visibility" => "full", "internal" => "full",
       "origin" => 0, "importedOrigin" => 0)
-    a = t.merge("body" => tagged, "differentProof" => true)
-    b = t.merge("differentPublicProof" => true)
+    public_type = pi(sort(0), type[2], name: "P", info: :implicit)
+    a = t.merge("type" => public_type, "body" => tagged, "differentProof" => true, "differentType" => true)
+    b = t.merge("differentPublicProof" => true, "differentPublicType" => true)
     rows = ModuleExport.new([["A", a], ["B", b]], header)
     replay = ModuleReplay.from_export(rows)
     assert_equal ["checked"], replay.run.fetch("t")
@@ -382,11 +383,20 @@ class ModuleReplayTest < Minitest::Test
     inside = replay.imported_environment.async_environment(module_mode: true)
     outside = inside.set_exporting(true)
     assert_equal proof, inside.find_constant("t").value
+    assert_equal type, inside.find_constant("t").type
+    assert_equal public_type, outside.find_constant("t").type
+    outside.find_constant("t").type.clear
+    assert_equal public_type, outside.find_constant("t").type
+    assert_raises(MiniLean::Error) { replay.checker.record_module_origin("t", 0, public_type: sort(1)) }
+    assert_equal public_type, replay.checker.find_exported_constant("t").type
     assert_equal tagged, outside.find_constant("t").value
     outside.find_constant("t").value.clear
     assert_equal tagged, outside.find_constant("t").value
     assert_equal proof, outside.to_kernel_env.find_constant("t").value
 
+    a["differentPublicType"] = true
+    assert_raises(RuntimeError) { ModuleReplay.merge_modules(rows) }
+    a.delete("differentPublicType")
     a["body"] = sort(0)
     assert_equal "failed", ModuleReplay.from_export(rows).run.fetch("t").first
     a["differentPublicProof"] = true

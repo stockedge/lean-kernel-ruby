@@ -167,6 +167,13 @@ set_option maxHeartbeats 0 in
         entry.setObjVal! "differentProof" (toJson true)
       let entry := if publicMatch then entry else
         entry.setObjVal! "differentPublicProof" (toJson true)
+      -- 同じ命題でも、どのモジュールの束縛名と暗黙指定が残るかを区別する。
+      let matchesType := fun (view : Environment) =>
+        (view.find? c.name).all fun p => Expr.equal p.type c.type
+      let entry := if matchesType (imported.setExporting false) then entry else
+        entry.setObjVal! "differentType" (toJson true)
+      let entry := if matchesType exported then entry else
+        entry.setObjVal! "differentPublicType" (toJson true)
       file.putStrLn (Json.arr #[toJson (exportName name), entry]).compress
     count := count + entries.size
   file.flush

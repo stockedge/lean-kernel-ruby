@@ -24,17 +24,23 @@ class ModuleReplay
       raise "duplicate declaration in one module: #{name}" unless by_source.size == candidates.size
 
       winner = conflicts.resolve(name, by_source.values)
-      selected = source ? by_source.fetch(source) : winner
-      published = public_source ? by_source.fetch(public_source) : selected
+      internal = source ? by_source.fetch(source) : winner
+      published = public_source ? by_source.fetch(public_source) : internal
+      # 利用側に公理しか見えなくても、再検査では元の証明を検査する。
+      selected = internal["kind"] == "axiom" && winner["kind"] == "theorem" ? winner : internal
+      raise "wrong imported type: #{name}" if internal["differentType"]
+      raise "wrong public type: #{name}" if published["differentPublicType"]
       raise "wrong imported proof: #{name}" if selected["differentProof"]
       raise "wrong public proof: #{name}" if published["differentPublicProof"]
       # 公理には検査する証明がない。定理と重なれば定理の証明を必ず検査する。
       alternatives = by_source.values.select { |entry| entry["kind"] == "theorem" && entry != selected }.uniq
-      next selected if alternatives.empty?
+      next selected if alternatives.empty? && selected.equal?(published) && selected.equal?(internal)
 
       deps = [selected, *alternatives].flat_map { |entry| entry.fetch("deps") }.uniq
       merged = selected.merge("deps" => deps, "alternatives" => alternatives)
-      merged["exportedAlternative"] = alternatives.index(published) unless published == selected
+      merged["exportedAlternative"] = alternatives.index(published) if published["kind"] == "theorem" && published != selected
+      merged["publicType"] = conflicts.type_of(published) unless published.equal?(selected)
+      merged["internalType"] = conflicts.type_of(internal) unless internal.equal?(selected)
       merged
     end
   end
@@ -79,6 +85,7 @@ class ModuleReplay
         raise "private declaration exposed: #{name}" if info
       when "full"
         expected = checker.find_constant(name)
+        expected.type = entry.fetch("publicType", expected.type) if field == "visibility"
         if field == "visibility" && entry.key?("exportedAlternative")
           candidate = entry.fetch("alternatives").fetch(entry.fetch("exportedAlternative"))
           expected.value = signature(candidate).proof
@@ -86,9 +93,10 @@ class ModuleReplay
         raise "changed #{field} declaration: #{name}" unless info == expected
       when "axiom", "unsafe_axiom"
         original = checker.find_constant(name)
+        expected_type = entry.fetch(field == "visibility" ? "publicType" : "internalType", original.type)
         safety = visibility == "unsafe_axiom" ? :unsafe : :safe
         unless info.kind == :axiom && info.safety == safety && info.value.nil? &&
-               info.type == original.type && info.levels == original.levels
+               info.type == expected_type && info.levels == original.levels
           raise "wrong #{field} axiom: #{name}"
         end
       end
@@ -175,7 +183,9 @@ class ModuleReplay
     @origins.each do |name, index|
       next unless @checker.contains_constant?(name)
       visibility = @entries.fetch(name).fetch("visibility", "full")
-      @checker.record_module_origin(name, index, visibility: visibility.to_sym)
+      entry = @entries.fetch(name)
+      @checker.record_module_origin(name, index, visibility: visibility.to_sym,
+                                    public_type: entry["publicType"], internal_type: entry["internalType"])
       expected = @entries.fetch(name)["origin"]
       raise "module mismatch: #{name}" if expected && @checker.module_index_for(name) != expected
     end

@@ -22,7 +22,7 @@ module MiniLean
     end
 
     # 検査を通過した宣言だけに読み込み元を結び付ける。
-    def record_module_origin(name, index, visibility: :full)
+    def record_module_origin(name, index, visibility: :full, public_type: nil, internal_type: nil)
       validate_module_index(index)
       unless contains_constant?(name)
         reject(:unknownConstant, "unknown: #{name}", name: name)
@@ -33,6 +33,16 @@ module MiniLean
       end
       if @import_visibility.key?(name) && @import_visibility[name] != visibility
         raise Error, "conflicting visibility for #{name}"
+      end
+      # 表示名や暗黙指定の違いだけを許す。型そのものを置き換える権限は与えない。
+      if public_type || internal_type
+        original = constant_info(name).type
+        comparison = ComparisonCache.new
+        [public_type, internal_type].compact.each do |type|
+          raise Error, "conflicting signature for #{name}" unless comparison.alpha_equal?(original, type)
+        end
+        @public_types[name] = copy_expression(public_type || original, {}.compare_by_identity)
+        @internal_types[name] = copy_expression(internal_type, {}.compare_by_identity) if internal_type
       end
       @origins[name] = index
       @import_visibility[name] = visibility
@@ -54,6 +64,8 @@ module MiniLean
          @projections, @containers, @restrictions, @declaration_groups].each { |table| table.delete(name) }
         case mode
         when "hidden"
+          @public_types.delete(name)
+          @internal_types.delete(name)
           @schemes.delete(name)
           @declaration_kinds.delete(name)
           @origins.delete(name)
@@ -61,7 +73,7 @@ module MiniLean
         when "axiom", "unsafe_axiom"
           if @schemes.key?(name)
             levels, type, = @schemes.fetch(name)
-            @schemes[name] = [levels, type, nil]
+            @schemes[name] = [levels, @internal_types.fetch(name, type), nil]
           end
           @declaration_kinds[name] = :axiom
           @restrictions[name] = :unsafe if mode == "unsafe_axiom"
@@ -86,19 +98,23 @@ module MiniLean
     end
 
     def find_exported_constant(name)
-      case @import_visibility[name]
-      when :hidden then nil
-      when :axiom, :unsafe_axiom
-        safety = @import_visibility[name] == :unsafe_axiom ? :unsafe : :safe
-        read_constant_info(name, include_opaque: false, as_axiom: safety)
-      else
-        info = find_constant(name)
-        # 公開用の照会だけ証明を差し替える。カーネルが展開する本体は変更しない。
-        if info&.kind == :theorem && @exported_proofs.key?(name)
-          info.value = copy_expression(@exported_proofs.fetch(name), {}.compare_by_identity)
-        end
-        info
+      visibility = @import_visibility[name]
+      return if visibility == :hidden
+
+      info = if %i[axiom unsafe_axiom].include?(visibility)
+               safety = visibility == :unsafe_axiom ? :unsafe : :safe
+               read_constant_info(name, include_opaque: false, as_axiom: safety)
+             else
+               find_constant(name)
+             end
+      return unless info
+
+      # 公開用の複製だけに表示名・暗黙指定と証明を反映する。
+      info.type = copy_expression(@public_types.fetch(name), {}.compare_by_identity) if @public_types.key?(name)
+      if info.kind == :theorem && @exported_proofs.key?(name)
+        info.value = copy_expression(@exported_proofs.fetch(name), {}.compare_by_identity)
       end
+      info
     end
 
     # コード生成用の補助名は出所だけを記録し、型検査で参照できる定数にはしない。
@@ -132,7 +148,7 @@ module MiniLean
     private def initialize_copy(source)
       super
       %i[@types @values @schemes @restrictions @priorities @hidden_values @origins @extra_origins
-         @import_visibility @exported_proofs
+         @import_visibility @exported_proofs @public_types @internal_types
          @declaration_kinds @declaration_groups @family_details @recursors @records @projections @containers].each do |table|
         instance_variable_set(table, source.instance_variable_get(table).dup)
       end

@@ -276,6 +276,11 @@ QUOT の15件では Lean の空の環境を作り、Kernel.Environment.addDeclCo
 型・本体・宇宙パラメータ・宣言種別などが一致することを確認する。
 [判定の図解](advanced.md#同じ名前の宣言を読み込める条件)も参照。
 
+同じコマンドの `IMPORTBINDER` は二つのモジュールの
+[引数名と暗黙指定](advanced.md#公開する型の引数名はどこから来るか)を比較する。
+通常の読み込みでは `false axiom axiom`、内部の証明も読み込むと
+`true theorem axiom` となる。末尾の二列は内部用、公開用の順に宣言種別を表す。
+
 `ruby test/module_replay_test.rb -n /last_visible_theorem/` は、抽出順と利用側の
 モジュール順を逆にする。採用しなかった証明の型が誤っている場合と、
 採用した証明が Lean の選択と違う場合の両方で失敗を確認する。

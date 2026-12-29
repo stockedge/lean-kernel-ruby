@@ -43,6 +43,8 @@ module MiniLean
       @origins = {}
       @import_visibility = {}
       @exported_proofs = {}
+      @public_types = {}
+      @internal_types = {}
       @extra_origins = {}
       raise Error, "invalid Nat limit" unless nat_max_bytes.is_a?(Integer) && nat_max_bytes >= 0
       @nat_max_bytes = nat_max_bytes
