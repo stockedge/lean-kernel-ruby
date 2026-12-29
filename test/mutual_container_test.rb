@@ -14,8 +14,8 @@ class MutualContainerTest < Minitest::Test
     nil_type = forall(sort(1)) { |a| app(e, a) }
     push_e = forall(sort(1)) { |a| pi(a, pi(app(o, a), app(e, a))) }
     push_o = forall(sort(1)) { |a| pi(a, pi(app(e, a), app(o, a))) }
-    group = { "EvenBag" => [kind, { "nil" => nil_type, "pushE" => push_e }],
-              "OddBag" => [kind, { "pushO" => push_o }] }
+    group = { "EvenBag" => [kind, { "EvenBag.nil" => nil_type, "EvenBag.push" => push_e }],
+              "OddBag" => [kind, { "OddBag.push" => push_o }] }
     @k.inductive(group, parameters: 1)
     @tree = const("Grove")
     @even = app(e, @tree)
@@ -37,10 +37,10 @@ class MutualContainerTest < Minitest::Test
     assert @k.check(even, pi(@even, n))
     assert @k.check(odd, pi(@odd, n))
     assert_raises(MiniLean::Error) { @k.infer(const("Grove.rec_3", 1)) }
-    xs = app(const("nil"), @tree)
+    xs = app(const("EvenBag.nil"), @tree)
     assert_raises(MiniLean::Error) { @k.infer(app(odd, xs)) }
     4.times do |i|
-      rec, push = i.even? ? [even, "pushO"] : [odd, "pushE"]
+      rec, push = i.even? ? [even, "OddBag.push"] : [odd, "EvenBag.push"]
       assert @k.check(app(rec, xs), n)
       assert_equal nat(i), @k.whnf(app(rec, xs))
       xs = app(const(push), @tree, const("tip"), xs)

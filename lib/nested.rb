@@ -48,13 +48,12 @@ module MiniLean
         head, args = spine(term)
         begin
           serial += 1
-          name = "_nested.#{head[1]}_#{serial}"
+          name = Names.nested_auxiliary(head[1], serial)
         end while contains_constant?(name)
         type = close(params, specialize_signature(head[1], head, args))
         constructors = {}
         signatures = @containers.fetch(head[1]).constructors.map do |ctor|
-          suffix = ctor.delete_prefix(Inductive.append_name(head[1], ""))
-          temporary = Inductive.append_name(name, suffix)
+          temporary = Names.replace_prefix(ctor, head[1], name)
           constructors[temporary] = ctor
           [temporary, close(params, specialize_signature(ctor, head, args))]
         end

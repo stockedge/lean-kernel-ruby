@@ -23,6 +23,31 @@ module MiniLean
       end
     end
 
+    # 数値成分に文字を連結すると元の数値が失われるため、次の成分に番号を置く。
+    def nested_auxiliary(name, serial)
+      return "_nested_#{serial}" if name == "[anonymous]"
+      return "_nested.#{name}._#{serial}" if last_component(name).is_a?(Integer)
+
+      parts = name.scan(/«[^»]*»|[^.]+/)
+      last = parts.pop
+      suffix = last.start_with?("«") ? "#{last[0...-1]}_#{serial}»" : "#{last}_#{serial}"
+      ["_nested", *parts, suffix].join(".")
+    end
+
+    # Name.replacePrefix と同じく、階層の先頭が一致しない名前は変更しない。
+    # 引用された成分の内部にあるドットは、階層の区切りに数えない。
+    def replace_prefix(name, prefix, replacement)
+      path = components(name)
+      parent = components(prefix)
+      return name unless path.take(parent.size) == parent
+
+      suffix = name.scan(/«[^»]*»|[^.]+/).drop(parent.size)
+      return replacement if suffix.empty?
+      return suffix.join(".") if replacement == "[anonymous]"
+
+      [replacement, *suffix].join(".")
+    end
+
     # 予約名の判定には根に最も近い成分だけを使う。引用内のドットは区切らない。
     def first_component(name)
       return components(name).first if name.start_with?("«")

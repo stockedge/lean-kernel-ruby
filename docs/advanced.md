@@ -7614,3 +7614,36 @@ flowchart TD
 毎回新しいスレッドで宣言を検査し、二分探索で最小の上限を求めます。
 Ruby 側では実測した回数と、それより 1 小さい値でそれぞれ検査します。
 この 5 例が一致しても、すべての宣言の消費量が一致するとは限りません。
+
+### 補助型の構成子名をどう決めるか
+
+`BagTest α` の構成子を `BagTest.mk` とします。これを `BagTest NameTree` として
+入れ子にすると、検査中だけ使う補助型にも構成子が必要です。
+[expand_nested](../lib/nested.rb) は構成子名の先頭にある型名を補助型名に置き換えます。
+
+```mermaid
+flowchart TD
+  A["構成子の名前"] --> B{"先頭の階層が BagTest か"}
+  B -->|"BagTest.More.mk"| C["_nested.BagTest_1.More.mk"]
+  C --> D["相互帰納型として検査"]
+  D --> E["計算規則の名前を BagTest.More.mk に戻す"]
+  B -->|"makeBag"| F["makeBag のまま"]
+  F --> G["元の構成子と衝突するので拒否"]
+```
+
+型を最初に登録する段階では `makeBag` という名前も使えます。
+失敗するのは、その型を別の帰納型の中で使い、補助構成子を追加する段階です。
+この違いは [NestedNames.lean](../tools/NestedNames.lean) で実際に二つの宣言を
+順に登録して確かめられます。
+
+| 型名 | 元の構成子名 | 補助構成子名または検査結果 |
+|---|---|---|
+| `BagTest` | `BagTest.mk` | `_nested.BagTest_1.mk` |
+| `BagTest` | `BagTestX.mk` | 先頭の成分が異なるので重複 |
+| `BagTest` | `«BagTest.mk»` | 全体が一つの成分なので重複 |
+| `BagTest.3` | `BagTest.3.mk` | `_nested.BagTest.3._1.mk` |
+
+最後の行では、数値の成分 `3` を保ち、その後に文字列の成分 `_1` を追加します。
+`ruby tools/nested_names_probe.rb` は通常の例に加え、型引数に
+`NameTree → Nat` を渡す例も検査します。後者では関数の引数側に再帰先が現れるため、
+正値性のエラーに表示された補助構成子の名前まで比較できます。

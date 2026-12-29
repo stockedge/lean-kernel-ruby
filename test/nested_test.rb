@@ -2,6 +2,7 @@
 
 require "minitest/autorun"
 require_relative "../lib/prelude"
+require_relative "../tools/nested_names_probe"
 
 class NestedTest < Minitest::Test
   include MiniLean::Terms
@@ -9,6 +10,22 @@ class NestedTest < Minitest::Test
   def setup
     @k = MiniLean::Prelude.new
     @n = const("Nat")
+  end
+
+  def test_nested_constructor_must_have_the_container_prefix
+    %w[makeBag BagTestX.mk «BagTest.mk»].each do |ctor|
+      error = assert_raises(MiniLean::Error) { NestedNamesProbe.register("BagTest", ctor) }
+      assert_equal :alreadyDeclared, error.kind
+      assert_equal ctor, error.details.fetch(:name)
+    end
+  end
+
+  def test_nested_name_numbers_and_quoted_components
+    assert_equal "_nested.BagTest.3._1", MiniLean::Names.nested_auxiliary("BagTest.3", 1)
+    assert_equal "_nested.«Bag.Test_2»", MiniLean::Names.nested_auxiliary("«Bag.Test»", 2)
+    assert_equal "_nested_1", MiniLean::Names.nested_auxiliary("[anonymous]", 1)
+    assert_equal "New.More.mk", MiniLean::Names.replace_prefix("Bag.More.mk", "Bag", "New")
+    assert_equal "Bag.«3».mk", MiniLean::Names.replace_prefix("Bag.«3».mk", "Bag.3", "New")
   end
 
   def test_nested_budget_boundary_and_temporary_names
@@ -70,14 +87,14 @@ class NestedTest < Minitest::Test
     list = const("Chain")
     empty = forall(sort(1)) { |a| app(list, a) }
     cons = forall(sort(1)) { |a| pi(a, pi(app(list, a), app(list, a))) }
-    @k.inductive({ "Chain" => [pi(sort(1), sort(1)), { "nil" => empty, "cons" => cons }] },
+    @k.inductive({ "Chain" => [pi(sort(1), sort(1)), { "Chain.nil" => empty, "Chain.cons" => cons }] },
                  parameters: 1)
     tree = const("Tree")
     trees = app(list, tree)
     @k.nested_inductive("Tree", sort(1), { "leaf" => tree, "node" => pi(trees, tree) },
                         container: trees)
-    children = app(const("nil"), tree)
-    2.times { children = app(const("cons"), tree, const("leaf"), children) }
+    children = app(const("Chain.nil"), tree)
+    2.times { children = app(const("Chain.cons"), tree, const("leaf"), children) }
     node = app(const("node"), children)
     sum = lam(tree, lam(trees, lam(@n, lam(@n, app(const("Nat.add"), var(1), var(0))))))
     leaves = app(const("Tree.rec", 1), lam(tree, @n), lam(trees, @n),

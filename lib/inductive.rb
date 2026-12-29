@@ -382,7 +382,8 @@ module MiniLean
       end
       # 宣言の検査には注釈を含む元の型を使う。先行引数は局所変数なので注釈を外す。
       declared_domains.each_with_index do |domain, position|
-        argument = "arg ##{params.size + position + 1} of '#{name}'"
+        display = name.include?("«") ? Names.components(name).join(".") : name
+        argument = "arg ##{params.size + position + 1} of '#{display}'"
         u = field_level(params + fields.take(position), domain)
         unless Levels.zero?(owner.level) || Levels.leq?(u, owner.level)
           raise Error, "universe level of type_of(arg ##{params.size + position + 1}) of '#{name}' " \

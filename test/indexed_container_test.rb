@@ -18,18 +18,18 @@ class IndexedContainerTest < Minitest::Test
         pi(a, pi(tail, app(row, a, app(const("Nat.succ"), i))))
       end
     end
-    ctors = { "nil" => empty, "cons" => cons }
+    ctors = { "Row.nil" => empty, "Row.cons" => cons }
     @k.inductive({ "Row" => [pi(sort(1), pi(@n, sort(1))), ctors] }, parameters: 1)
     @rows = app(row, @tree)
     node = forall(@n) { |i| pi(app(@rows, i), @tree) }
     @k.nested_inductive("Forest", sort(1), { "leaf" => @tree, "node" => node })
-    @empty = app(const("nil"), @tree)
+    @empty = app(const("Row.nil"), @tree)
   end
 
   def test_index_mismatch
     assert @k.check(app(const("node"), nat(0), @empty), @tree)
     assert_raises(MiniLean::Error) { @k.infer(app(const("node"), nat(1), @empty)) }
-    assert_raises(MiniLean::Error) { @k.infer(app(const("cons"), @tree, nat(1), const("leaf"), @empty)) }
+    assert_raises(MiniLean::Error) { @k.infer(app(const("Row.cons"), @tree, nat(1), const("leaf"), @empty)) }
   end
 
   def test_auxiliary_recursion
@@ -45,7 +45,7 @@ class IndexedContainerTest < Minitest::Test
       call = app(rec, nat(i), row)
       assert @k.check(call, @n)
       assert_equal nat(i), @k.whnf(call)
-      row = app(const("cons"), @tree, nat(i), const("leaf"), row)
+      row = app(const("Row.cons"), @tree, nat(i), const("leaf"), row)
     end
     assert_raises(MiniLean::Error) { @k.infer(app(rec, nat(0), row)) }
   end
