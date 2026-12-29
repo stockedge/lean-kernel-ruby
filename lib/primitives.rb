@@ -13,21 +13,73 @@ module MiniLean
       "beq" => :==.to_proc, "ble" => :<=.to_proc
     }.freeze
 
+    RECURSIVE_OPERATIONS = %w[Nat.sub Nat.mul Nat.pow Nat.beq Nat.ble].freeze
+
     def install_primitives
       n = const("Nat")
       inductive({ "Bool" => [sort(1), { "Bool.false" => const("Bool"), "Bool.true" => const("Bool") }] })
+      install_nat_recursion(n)
+      install_nat_comparisons(n)
+      @recursive_operations = RECURSIVE_OPERATIONS
       OPERATIONS.each_key do |op|
-        result = %w[beq ble].include?(op) ? const("Bool") : n
-        declare("Nat.#{op}", pi(n, pi(n, result)))
+        next if RECURSIVE_OPERATIONS.include?("Nat.#{op}")
+        declare("Nat.#{op}", pi(n, pi(n, n)))
       end
     end
 
     private
 
+    # 教材用の定義。閉じた数値の演算は primitive で計算し、変数が残るときは
+    # 通常の定義展開と Nat.rec の計算規則を使う。
+    def install_nat_recursion(n)
+      pred = lambda_of(n) { |x| iterate_nat(n, x, nat(0)) { |i, _| i } }
+      polymorphic("Nat.pred", [], pi(n, n), pred, hint: 2)
+
+      binary = pi(n, pi(n, n))
+      mul = lambda_of(n) do |a|
+        lambda_of(n) { |b| iterate_nat(n, b, nat(0)) { |_, acc| app(const("Nat.add"), acc, a) } }
+      end
+      polymorphic("Nat.mul", [], binary, mul, hint: 2)
+      pow = lambda_of(n) do |a|
+        lambda_of(n) { |b| iterate_nat(n, b, nat(1)) { |_, acc| app(const("Nat.mul"), acc, a) } }
+      end
+      polymorphic("Nat.pow", [], binary, pow, hint: 3)
+      sub = lambda_of(n) do |a|
+        lambda_of(n) { |b| iterate_nat(n, b, a) { |_, acc| app(const("Nat.pred"), acc) } }
+      end
+      polymorphic("Nat.sub", [], binary, sub, hint: 3)
+    end
+
+    def iterate_nat(n, count, initial, result: n)
+      step = lambda_of(n) { |i| lambda_of(result) { |acc| yield i, acc } }
+      app(const("Nat.rec", 1), lam(n, result), initial, step, count)
+    end
+
+    # 左引数で再帰し、右引数を待つ関数を返す。両方が succ なら
+    # 一つ前の関数を右引数の前者に適用する。
+    def install_nat_comparisons(n)
+      bool = const("Bool")
+      yes, no = const("Bool.true"), const("Bool.false")
+      predicate = pi(n, bool)
+      is_zero = lambda_of(n) { |b| iterate_nat(n, b, yes, result: bool) { no } }
+      always = lam(n, yes)
+      { "Nat.beq" => is_zero, "Nat.ble" => always }.each do |name, base|
+        body = lambda_of(n) do |a|
+          iterate_nat(n, a, base, result: predicate) do |_, previous|
+            lambda_of(n) do |b|
+              iterate_nat(n, b, no, result: bool) { |j, _| app(previous, j) }
+            end
+          end
+        end
+        polymorphic(name, [], pi(n, predicate), body, hint: 1)
+      end
+    end
+
     # 公式 Prelude では演算の再帰定義も環境にある。数値なら展開前に計算する。
     def literal_call(head, args, ctx)
       return unless head.first == "const" && args.size.between?(1, 2)
       name = head[1]
+      return unless @lean_nat || @recursive_operations&.include?(name)
       return unless name.start_with?("Nat.") && @schemes.key?(name)
       primitive(name, args, ctx)
     end

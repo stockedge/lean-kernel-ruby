@@ -4757,3 +4757,61 @@ flowchart LR
 第141章と同じ比較で、今度は値の型にソースの `0` を使い、要求する型に
 生のリテラルを使う。Lean 4.37.1 と Ruby の最小予算は、同じ宇宙引数で
 40、順序を交換した場合に 46、不一致の場合に 28 だった。
+
+## 143. なぜ n × 0 は計算できて 0 × n は止まるのか
+
+Ruby で `n` が整数なら、どちらの積も 0 になる。証明の検査中には
+`n : Nat` という型だけが分かり、値はまだ分からない場面がある。
+このとき計算を進められるかは、再帰の定義がどちらの引数を見るかで決まる。
+
+```mermaid
+flowchart TD
+  A["Nat.mul a b"] --> B{"右引数 b の形"}
+  B -->|"0"| C["0 を返す"]
+  B -->|"succ k"| D["Nat.add (Nat.mul a k) a"]
+  B -->|"変数のまま"| E["分岐を選べない"]
+  F["n × 0"] --> C
+  G["0 × n"] --> E
+```
+
+次の二つの証明を Lean で比べよう。最初は両辺を計算するだけで済む。
+二つ目は `n` が 0 の場合と後続数の場合を分け、帰納法の仮定を使う。
+
+```lean
+example (n : Nat) : Nat.mul n 0 = 0 := rfl
+
+example (n : Nat) : Nat.mul 0 n = 0 := by
+  induction n with
+  | zero => rfl
+  | succ k ih => exact ih
+```
+
+[教材用の定義](../lib/primitives.rb) では `iterate_nat` が再帰子
+`Nat.rec` の適用を組み立てる。Ruby の `count.times.reduce(initial)`
+と同様に初期値と更新処理を渡す。ここで組み立てるのは式なので、
+回数が未確定でもその式を型検査できる。
+
+| 式 | 回数 | 初期値 | 直前の結果 acc から次の結果を作る式 |
+| --- | --- | --- | --- |
+| Nat.mul a b | b | 0 | Nat.add acc a |
+| Nat.pow a b | b | 1 | Nat.mul acc a |
+| Nat.sub a b | b | a | Nat.pred acc |
+
+比較では左引数で再帰し、各段で右引数を待つ関数を作る。
+`Nat.ble 0 b` はどんな `b` でも真なので、初期値は常に真を返す関数だ。
+`Nat.beq 0 b` の初期値は `b` が 0 かを調べる関数になる。
+両方が後続数なら、それぞれから一つずつ取り除いて比較する。
+
+```mermaid
+flowchart LR
+  A["ble (succ i) (succ j)"] --> B["i の段で作った関数に j を渡す"]
+  B --> C["ble i j"]
+  C -->|"i が 0"| D["true"]
+  C -->|"i が変数"| E["停止"]
+```
+
+[回帰試験](../test/nat_recursion_test.rb) は左右を別の変数にして、
+引数の順序も確認する。公式モジュールの再検査では、公式の
+`Nat.brecOn` を使った定義を読み込む。教材用の `Nat.rec` 版とは
+途中の式や定義の展開回数が異なるため、[公式比較](../tools/CompareNat.lean)
+で照合するのは各例の定義的等価性の判定結果だ。

@@ -111,7 +111,7 @@ module MiniLean
           if (x = predecessor(left)) && (y = predecessor(right))
             return NextPair.new(x, y)
           end
-          if @lean_nat && (@eager_reduce || !(@comparisons.has_local?(left) || @comparisons.has_local?(right)))
+          if @eager_reduce || !(@comparisons.has_local?(left) || @comparisons.has_local?(right))
             return equal_terms?(x, right, ctx) if (x = literal_call(f, xs, ctx))
             return equal_terms?(left, y, ctx) if (y = literal_call(g, ys, ctx))
           end

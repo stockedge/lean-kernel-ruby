@@ -98,7 +98,7 @@ lets.each do |line|
 end
 
 comparisons = out.lines.grep(/^COMPARE /)
-abort "missing Nat comparisons" unless comparisons.size == 8
+abort "missing Nat comparisons" unless comparisons.size == 25
 comparisons.each do |line|
   label, left, right, expected = JSON.parse(line.delete_prefix("COMPARE "))
   checker.check(left, checker.infer(right))

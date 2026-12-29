@@ -17,6 +17,29 @@ private def compareNat (label : String) (a b : Expr) : CoreM Unit := do
   compareNat "large" (add n (mkRawNatLit 100000)) (succ (add n (mkRawNatLit 99999)))
   compareNat "distinct" (add n (mkRawNatLit 101)) (add n (mkRawNatLit 102))
   compareNat "neutral" (add n (mkRawNatLit 1)) (add (mkRawNatLit 1) n)
+  let mul := mkApp2 (mkConst ``Nat.mul)
+  let pow := mkApp2 (mkConst ``Nat.pow)
+  let sub := mkApp2 (mkConst ``Nat.sub)
+  let z := mkRawNatLit 0
+  compareNat "mul-zero" (mul n z) z
+  compareNat "zero-mul" (mul z n) z
+  compareNat "mul-succ" (mul n (succ n)) (add (mul n n) n)
+  compareNat "pow-zero" (pow n z) (mkRawNatLit 1)
+  compareNat "pow-succ" (pow n (succ n)) (mul (pow n n) n)
+  compareNat "sub-zero" (sub n z) n
+  compareNat "sub-succ" (sub n (succ n)) (mkApp (mkConst ``Nat.pred) (sub n n))
+  compareNat "pred-succ" (mkApp (mkConst ``Nat.pred) (succ n)) n
+  compareNat "sub-self" (sub n n) z
+  let beq := mkApp2 (mkConst ``Nat.beq)
+  let ble := mkApp2 (mkConst ``Nat.ble)
+  compareNat "beq-succ" (beq (succ n) (succ n)) (beq n n)
+  compareNat "beq-self" (beq n n) (mkConst ``Bool.true)
+  compareNat "beq-zero-succ" (beq z (succ n)) (mkConst ``Bool.false)
+  compareNat "beq-succ-zero" (beq (succ n) z) (mkConst ``Bool.false)
+  compareNat "ble-zero" (ble z n) (mkConst ``Bool.true)
+  compareNat "ble-succ-zero" (ble (succ n) z) (mkConst ``Bool.false)
+  compareNat "ble-succ" (ble (succ n) (succ n)) (ble n n)
+  compareNat "ble-self" (ble n n) (mkConst ``Bool.true)
 
 -- 同じ変数番号でも、証明の文脈と自然数の文脈で結論が変わる。
 #eval show CoreM Unit from do

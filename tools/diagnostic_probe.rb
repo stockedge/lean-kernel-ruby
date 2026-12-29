@@ -341,7 +341,7 @@ module DiagnosticProbe
     end
   end
 
-  # 簡略版 Prelude の Nat.mul は公理なので、公式の再帰定義を読み込む。
+  # 展開回数を比較するため、教材用の Nat.rec 版に代えて公式の Nat.brecOn 版を読み込む。
   def eager_cases
     rows, = ModuleReplay.export("Init.Core")
     replay = ModuleReplay.new(ModuleReplay.merge_modules(rows))
