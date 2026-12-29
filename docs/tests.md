@@ -370,3 +370,9 @@ ruby tools/utf8_probe.rb は [Lean 側](../tools/Utf8.lean) と Ruby 側に
 
 `ruby tools/quotient_probe.rb` の QLIMIT は、商型と直後の公理の登録結果を
 Lean と Ruby で照合する。中断要求の有無を変えた二例の読み方は [発展編の第147節](advanced.md#147-商型を登録した直後にもう一つ公理を追加できるか) を参照。
+
+### 自然数演算の定義がない場合
+
+`ruby tools/bare_nat_probe.rb` で、空の環境の 15 演算について宇宙引数なしと
+余分な引数ありの 30 例を比較する。さらに公理だけの環境で加算の簡約 2 例と
+定義的等価性 1 例を調べる。発展編第149節で判定の流れを図解した。

@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
 require "minitest/autorun"
-require_relative "../lib/checker"
+require_relative "../lib/prelude"
+require_relative "../tools/bare_nat_probe"
 
 class SpineReductionTest < Minitest::Test
   include MiniLean::Terms
@@ -51,14 +52,29 @@ class SpineReductionTest < Minitest::Test
     end
   end
 
+  def test_builtin_arithmetic_does_not_require_a_declaration
+    rows = BareNatProbe.bare_rows
+    assert_includes rows, "HEAD Nat.mul 0 12"
+    assert_equal 15, rows.count { |row| row.end_with?(" 1 stuck") }
+    bare = MiniLean::Checker.new(lean_nat: true)
+    error = assert_raises(MiniLean::Error) { bare.infer(app(const("Nat.mul"), nat(6), nat(2))) }
+    assert_equal :unknownConstant, error.kind
+  end
+
+  def test_opaque_addition_cannot_use_the_textbook_recursion_rule
+    assert_equal ["AXIOM x stuck", "AXIOM 6 8", "AXIOM equal false"], BareNatProbe.axiom_rows
+  end
+
   def test_large_offset_on_an_open_term
+    # この再帰規則は教材用 Prelude が提供する。
+    kernel = MiniLean::Prelude.new
     amount = 2**32 + 32
-    @kernel.assuming(@nat) do |x|
+    kernel.assuming(@nat) do |x|
       sum = app(const("Nat.add"), x, nat(amount))
       expected = app(const("Nat.succ"), app(const("Nat.add"), x, nat(amount - 1)))
-      @kernel.with_limits(max_heartbeats: 100) do
-        assert_equal expected, @kernel.whnf(sum)
-        assert @kernel.check(sum, @nat)
+      kernel.with_limits(max_heartbeats: 100) do
+        assert_equal expected, kernel.whnf(sum)
+        assert kernel.check(sum, @nat)
       end
     end
   end

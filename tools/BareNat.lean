@@ -1,0 +1,35 @@
+import Lean.CoreM
+open Lean
+
+-- 型検査をせずに whnf に直接渡したときの組み込み演算の認識条件を調べる。
+#eval show IO Unit from do
+  let env ← mkEmptyEnvironment
+  let ops := [``Nat.succ, ``Nat.add, ``Nat.sub, ``Nat.mul, ``Nat.pow, ``Nat.div,
+              ``Nat.mod, ``Nat.gcd, ``Nat.land, ``Nat.lor, ``Nat.xor, ``Nat.shiftLeft,
+              ``Nat.shiftRight, ``Nat.beq, ``Nat.ble]
+  for op in ops do
+    for levels in [[], [Level.zero]] do
+      let first := mkApp (mkConst op levels) (mkRawNatLit 6)
+      let term := if op == ``Nat.succ then first else mkApp first (mkRawNatLit 2)
+      let result := match Kernel.whnf env {} term with
+        | .ok value => if value == term then "stuck" else toString value
+        | .error _ => "error"
+      IO.println s!"HEAD {op} {levels.length} {result}"
+  let n := mkConst ``Nat
+  let add := mkConst ``Nat.add
+  let ax := fun name type => Declaration.axiomDecl { name, type, levelParams := [], isUnsafe := false }
+  let .ok base := env.addDeclCore 0 10000 (ax ``Nat (mkSort .one)) none | throw <| IO.userError "Nat"
+  let arrow := fun t => mkForall .anonymous .default n t
+  let .ok ctx := base.addDeclCore 0 10000 (ax ``Nat.add (arrow (arrow n))) none
+    | throw <| IO.userError "Nat.add"
+  let .ok ctx := ctx.addDeclCore 0 10000 (ax `x n) none | throw <| IO.userError "x"
+  for lhs in [mkConst `x, mkRawNatLit 6] do
+    let term := mkApp2 add lhs (mkRawNatLit 2)
+    let .ok value := Kernel.whnf ctx {} term | throw <| IO.userError "whnf"
+    IO.println s!"AXIOM {lhs} {if value == term then "stuck" else toString value}"
+  let .ok ctx := ctx.addDeclCore 0 10000 (ax ``Nat.succ (arrow n)) none | throw <| IO.userError "succ"
+  let x := mkConst `x
+  let inc := mkApp (mkConst ``Nat.succ)
+  let sum := mkApp2 add x (mkRawNatLit 2)
+  let .ok eq := Kernel.isDefEq ctx {} sum (inc (inc x)) | throw <| IO.userError "isDefEq"
+  IO.println s!"AXIOM equal {eq}"

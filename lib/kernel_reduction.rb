@@ -11,11 +11,15 @@ module MiniLean
         term = core_step(term, ctx)
         head, args = spine(term)
         return term unless head.first == "const"
-        value = @lean_nat ? literal_call(head, args, ctx) : primitive(head[1], args, ctx)
+        value = if @lean_nat
+                  literal_call(head, args, ctx)
+                elsif head[2].empty?
+                  primitive(head[1], args, ctx)
+                end
         return value if value
         unless priority(head)
           # 最小の教材用環境では加算の再帰定義がない。
-          return reduce_add(*args, ctx) if head == const("Nat.add") && args.size == 2
+          return reduce_add(*args, ctx) if !@lean_nat && head == const("Nat.add") && args.size == 2
           return term
         end
         if args.empty? || (@restrictions.key?(head[1]) && !@remaining_delta)

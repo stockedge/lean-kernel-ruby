@@ -1,0 +1,54 @@
+# frozen_string_literal: true
+
+require "open3"
+require_relative "../lib/checker"
+
+module BareNatProbe
+  extend MiniLean::Terms
+  module_function
+
+  def reduced(kernel, term)
+    value = kernel.kernel_whnf(term)
+    return "stuck" if value == term
+    case value
+    in ["nat", n] then n.to_s
+    in ["const", name, []] then name
+    else raise "unexpected reduction: #{value.inspect}"
+    end
+  end
+
+  def bare_rows
+    kernel = MiniLean::Checker.new(lean_nat: true)
+    names = %w[succ add sub mul pow div mod gcd land lor xor shiftLeft shiftRight beq ble]
+    names.flat_map do |name|
+      args = name == "succ" ? [nat(6)] : [nat(6), nat(2)]
+      [[], [0]].map do |levels|
+        term = app(const("Nat.#{name}", *levels), *args)
+        "HEAD Nat.#{name} #{levels.length} #{reduced(kernel, term)}"
+      end
+    end
+  end
+
+  def axiom_rows
+    kernel = MiniLean::Checker.new(lean_nat: true)
+    n = kernel.declare("Nat", sort(1))
+    add = kernel.declare("Nat.add", pi(n, pi(n, n)))
+    x = kernel.declare("x", n)
+    sum = app(add, x, nat(2))
+    rows = ["AXIOM x #{reduced(kernel, sum)}", "AXIOM 6 #{reduced(kernel, app(add, nat(6), nat(2)))}"]
+    succ = kernel.declare("Nat.succ", pi(n, n))
+    rows << "AXIOM equal #{kernel.kernel_is_def_eq?(sum, app(succ, app(succ, x)))}"
+  end
+
+  def compare
+    out, status = Open3.capture2e("lean", "tools/BareNat.lean")
+    abort out unless status.success?
+    expected = out.lines.grep(/^(HEAD|AXIOM) /).map(&:strip)
+    actual = bare_rows + axiom_rows
+    abort "expected 33 Lean results" unless expected.size == 33
+    expected.zip(actual).each { |lean, ruby| abort "#{lean} vs #{ruby}" unless lean == ruby }
+    puts "Nat heads: #{actual.size} cases"
+  end
+end
+
+BareNatProbe.compare if $PROGRAM_NAME == __FILE__

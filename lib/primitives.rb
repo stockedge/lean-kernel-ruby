@@ -77,10 +77,10 @@ module MiniLean
 
     # 公式 Prelude では演算の再帰定義も環境にある。数値なら展開前に計算する。
     def literal_call(head, args, ctx)
-      return unless head.first == "const" && args.size.between?(1, 2)
+      return unless head.first == "const" && head[2].empty? && args.size.between?(1, 2)
       name = head[1]
       return unless @lean_nat || @recursive_operations&.include?(name)
-      return unless name.start_with?("Nat.") && @schemes.key?(name)
+      # 公式版の reduce_nat は宣言の有無を調べず、宇宙引数を含む定数そのものを照合する。
       primitive(name, args, ctx)
     end
 

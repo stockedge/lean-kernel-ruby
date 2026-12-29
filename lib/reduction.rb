@@ -148,7 +148,8 @@ module MiniLean
       end
       return true if @comparisons.same_syntax?(a, b)
       return true if nat_zero?(a) && nat_zero?(b)
-      offset = cancel_offsets(a, b)
+      # 公理 Nat.add に再帰規則はない。公式モードでは実際の定義だけを展開する。
+      offset = cancel_offsets(a, b) unless @lean_nat
       return offset unless offset.nil?
 
       if a.first == "app" && b.first == "app"
