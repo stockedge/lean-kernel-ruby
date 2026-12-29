@@ -78,7 +78,7 @@ module MiniLean
       @budget.frame { super }
     end
 
-    def whnf(...)
+    private def whnf_core(...)
       return super unless @budget
       @budget.frame { super }
     end

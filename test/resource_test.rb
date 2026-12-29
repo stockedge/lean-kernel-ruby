@@ -42,9 +42,23 @@ class ResourceTest < Minitest::Test
     end
   end
 
+  def test_whnf_skips_metadata_and_does_not_charge_for_cached_heads
+    tagged = 100.times.reduce(@n) { |body, _| ["mdata", {}, body] }
+    @k.with_limits(max_rec_depth: 1, max_heartbeats: 1) do |budget|
+      @k.send(:with_comparisons) do
+        assert_equal @n, @k.whnf(tagged)
+        assert_equal @n, @k.whnf(@n)
+        assert_equal 1, budget.steps
+        assert_equal 0, budget.depth
+      end
+    end
+  end
+
   def test_shared_budget
     @k.with_limits(max_heartbeats: 2) do |budget|
       @k.whnf(nat(0))
+      assert_equal 0, budget.steps
+      @k.whnf(@n)
       @k.infer(nat(1))
       assert_equal 2, budget.steps
       assert_raises(MiniLean::HeartbeatExceeded) { @k.equal_terms?(nat(1), nat(2)) }
@@ -65,7 +79,8 @@ class ResourceTest < Minitest::Test
   end
 
   def test_cached_arguments_and_binders_match_lean_heartbeat_boundaries
-    expected = { lambda: 7, apply: 8, let: 10, shared: 12, nested: 18, letShared: 16,
+    expected = { bareFn: 12, taggedFn: 13, doubleTaggedFn: 14,
+                 lambda: 7, apply: 8, let: 10, shared: 12, nested: 18, letShared: 16,
                  body: 16, shadow: 13, dependent: 9, borrowed: 17,
                  innerFirst: 15, outerFirst: 15, sameTag: 14, twoDomains: 17, taggedType: 15,
                  opaqueId: 8, proofId: 10, taggedProof: 12,

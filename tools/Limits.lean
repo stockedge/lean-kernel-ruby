@@ -27,7 +27,11 @@ axiom ProbeProp : Prop
   let tagged := tag (tag succ)
   let p := mkConst ``ProbeProp
   let identity := fun a => (mkForall `x .default a a, mkLambda `x .default a x)
+  let useFn := fun domain =>
+    (mkForall `f .default domain n, mkLambda `f .default domain (mkApp x z))
+  let callFn := fun label domain => (label, (useFn domain).1, (useFn domain).2)
   let cases := [
+    callFn "bareFn" fn, callFn "taggedFn" (tag fn), callFn "doubleTaggedFn" (tag (tag fn)),
     ("lambda", fn, id), ("apply", n, mkApp id z), ("let", n, letx succ x),
     ("shared", n, twice succ), ("nested", n, twice (twice succ)),
     ("letShared", n, letx succ (twice succ)),

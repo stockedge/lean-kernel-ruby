@@ -11,6 +11,14 @@ module MiniLean
 
     # 弱頭正規形。λ の内側には入らず、関数の形が見えたら止まる。
     def whnf(term, ctx = [])
+      # 注釈の除去と、すでに弱頭正規形の式の判別は whnf_core の外で行う。
+      while term in ["mdata", _, body]
+        term = body
+      end
+      return term if %w[sort pi nat str].include?(term.first)
+      return term if term.first == "var" && !ctx[term[1]].is_a?(Context::LocalDefinition)
+      return term if term.first == "fvar" && !@locals[term]&.at(1)
+
       return whnf_core(term, ctx) unless term.first == "app" || term.first == "proj" ||
                                          (term.first == "const" && @comparisons)
 
@@ -21,7 +29,6 @@ module MiniLean
 
     private def whnf_core(term, ctx)
       case term
-      in ["mdata", _, body] then under_metadata(body) { |inner| whnf(inner, ctx) }
       in ["var", i] if ctx[i].is_a?(Context::LocalDefinition)
         whnf(shift(ctx[i].value, i + 1), ctx)
       in ["fvar", _]
