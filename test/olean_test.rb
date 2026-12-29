@@ -32,7 +32,26 @@ class OleanTest < Minitest::Test
     assert_nil checker.module_name_for("x")
   end
 
+  def test_import_attributes_and_module_header_are_preserved
+    imports = ["Base", ["Internal", false, true, false], ["Tools", true, false, true]]
+    edges = MiniLean::Olean.import_edges(imports)
+    assert_equal ["Base", true, false, false], edges.first
+    env = MiniLean::Checker.new(module_names: ["Facade"], module_imports: { "Facade" => edges })
+    edges.last[3] = false
+    saved = env.dup.module_imports.fetch("Facade")
+    assert_equal ["Internal", false, true, false], saved[1]
+    assert_equal ["Tools", true, false, true], saved.last
+    assert_raises(FrozenError) { saved.first[0] << "Changed" }
+    assert_raises(FrozenError) { saved.last[3] = false }
+  end
+
   def test_reject_invalid_imports_before_running_lean
+    assert_raises(ArgumentError) { MiniLean::Olean.import_modules([["A", true, false]]) }
+    assert_raises(ArgumentError) { MiniLean::Olean.import_modules([["A", true, 1, false]]) }
+    assert_raises(ArgumentError) do
+      MiniLean::Olean.write(MiniLean::Checker.new, "Loop.olean", module_name: "Loop",
+                            imports: [["Loop", false, true, false]], exports: {})
+    end
     assert_raises(ArgumentError) { MiniLean::Olean.import_modules(["../Other"]) }
     assert_raises(ArgumentError) do
       MiniLean::Olean.write(MiniLean::Checker.new, "Loop.olean", module_name: "Loop", imports: ["Loop"])

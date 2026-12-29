@@ -43,6 +43,45 @@ module SplitModuleProbe
     end
   end
 
+  # 非公開の import all と公開の meta import を同じファイルに保存する。
+  def check_import_edges(dir)
+    compile(dir, "Side", "module\nprelude\npublic axiom SideType : Type\n")
+    compile(dir, "Reference", <<~LEAN)
+      module
+      prelude
+      import all Parts
+      public meta import Side
+      #check secretX
+    LEAN
+    roots = [["Parts", false, true, false], ["Side", true, false, true]]
+    reference = MiniLean::Olean.read(File.join(dir, "Reference.olean"), view: :exported)
+    raise "unexpected Lean imports" unless reference.module_imports.fetch("Reference") == roots
+    base = MiniLean::Olean.import_modules(roots, view: :exported, search_paths: [dir])
+    raise "lost private import" unless base.contains_constant?("secretX")
+    raise "private import leaked" if base.find_exported_constant("ExternalA")
+    raise "missing reexport" unless base.find_exported_constant("SideType")
+    base.declare("localCopy", const("ExternalA"), const("secretX"))
+    path = File.join(dir, "Facade.olean")
+    MiniLean::Olean.write(base, path, module_name: "Facade", imports: roots, exports: {})
+    exposed = MiniLean::Olean.read(path, view: :exported)
+    raise "import flags changed" unless exposed.module_imports.fetch("Facade") == roots
+    raise "wrong public names" unless exposed.constant_names == reference.constant_names
+    raise "missing public import" unless exposed.constant_names == ["SideType"]
+    internal = MiniLean::Olean.read(path)
+    raise "missing body" unless internal.kernel_whnf(const("localCopy")) == const("secretX")
+    raise "private dependency exposed" if internal.find_exported_constant("ExternalA")
+    compile(dir, "Consumer", "module\nprelude\nimport Facade\n#check SideType\n")
+    compile(dir, "NoSecret", "module\nprelude\nimport Facade\n#check secretX\n", expect_error: true)
+    compile(dir, "AllConsumer", "module\nprelude\nimport all Facade\n#check secretX\n#check localCopy\n")
+    begin
+      MiniLean::Olean.write(base, path, module_name: "Facade", imports: roots, exports: { "localCopy" => :full })
+      raise "private import accepted as public"
+    rescue MiniLean::Error => error
+      raise unless error.message.include?("kernel rejected")
+    end
+    puts "IMPORTFLAGS private all, public meta, transitive visibility checked"
+  end
+
   def compare
     Dir.mktmpdir("split-") do |dir|
       compile(dir, "Official", <<~LEAN)
@@ -77,6 +116,7 @@ module SplitModuleProbe
       end
       raise "changed previous module" unless files.map { |file| File.binread(file) } == before
       puts "SPLIT checked import, import all and rejected hidden dependency"
+      check_import_edges(dir)
     end
   end
 end

@@ -2,7 +2,7 @@
 
 module MiniLean
   module Environment
-    attr_reader :module_names
+    attr_reader :module_names, :module_imports
 
     # Kernel.Environment.constants に対応する名前の一覧。コード生成用の補助名は
     # 含めない。固定した宇宙引数ごとに登録された定数も、名前は一度だけ返す。

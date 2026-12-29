@@ -107,8 +107,16 @@ private def loadImports (imports : Array Import) (level := OLeanLevel.private) :
   initSearchPath (← findSysroot) (System.SearchPath.parse paths)
   importModules imports {} (level := level)
 
-private def loadRoots (roots : List String) (level := OLeanLevel.private) : IO Environment :=
-  loadImports (roots.toArray.map fun n => {module := n.toName : Import}) level
+private def readRoots (path : String) : IO (Array Import) := do
+  let rows ← IO.ofExcept (Json.parse (← IO.FS.readFile path) >>= Json.getArr?)
+  rows.mapM fun row => do
+    let .arr #[.str name, .bool publish, .bool all, .bool metaFlag] := row
+      | throw <| IO.userError "invalid import"
+    return { module := name.toName, isExported := publish, importAll := all, isMeta := metaFlag }
+
+-- import all で得た非公開名は次のモジュールに公開できない。
+private def publicRoots (roots : Array Import) : Array Import :=
+  (roots.filter (·.isExported)).map fun i => { i with importAll := false }
 
 private def checkRows (base : Environment) (source : String) : IO Environment := do
   let mut env := base
@@ -120,8 +128,11 @@ private def checkRows (base : Environment) (source : String) : IO Environment :=
   return env
 
 -- 保存時にも公式カーネルを通す。構成子と再帰子は帰納型から再生成する。
-def save (source target moduleName : String) (roots : List String) : IO Unit := do
-  let base ← loadRoots roots
+def save (source target moduleName : String) : IO Unit := do
+  let roots ← readRoots (source ++ ".roots")
+  let surface := source ++ ".public"
+  let split ← System.FilePath.pathExists surface
+  let base ← loadImports roots (if split then .exported else .private)
   if base.header.moduleNames.contains moduleName.toName then
     throw <| IO.userError "cyclic module import"
   let expected ← IO.ofExcept (Json.parse (← IO.FS.readFile (source ++ ".imports")) >>=
@@ -130,14 +141,13 @@ def save (source target moduleName : String) (roots : List String) : IO Unit := 
     unless base.header.moduleNames.contains name.toName do
       throw <| IO.userError s!"missing module in import closure: {name}"
   let env ← checkRows (base.setMainModule moduleName.toName) source
-  let surface := source ++ ".public"
-  unless ← System.FilePath.pathExists surface do
+  unless split do
     return ← writeModule env target false
   -- 公開する本体が非公開の宣言に依存していれば、ここで検査に失敗する。
-  let visible ← loadRoots roots .exported
+  let visible ← loadImports (publicRoots roots) .exported
   let exposed ← checkRows (visible.setMainModule moduleName.toName) surface
-  let pub := { (← mkModuleData exposed) with isModule := true }
-  let priv := { (← mkModuleData env) with isModule := true }
+  let pub := { (← mkModuleData exposed) with isModule := true, imports := roots }
+  let priv := { (← mkModuleData env) with isModule := true, imports := roots }
   saveModuleDataParts moduleName.toName #[
     (target, pub), (OLeanLevel.server.adjustFileName target, pub),
     (OLeanLevel.private.adjustFileName target, priv)]
@@ -153,10 +163,13 @@ private def visibility (pub : ModuleData) : NameMap String := Id.run do
 
 -- 内部用の宣言を再検査する場合も、各モジュールの公開表を個別に参照する。
 private unsafe def dump (target : String) (names : Array Name) (parts : Array ModuleData)
+    (publicEnv : Option Environment)
     (surface : Option ModuleData := none) : IO Unit := do
   unless names.size == parts.size do throw <| IO.userError "module table size mismatch"
   IO.FS.withFile target .write fun out => do
-    out.putStrLn (toJson (names.map exportName)).compress
+    let edges := parts.map fun part => part.imports.map fun i =>
+      Json.arr #[toJson (exportName i.module), toJson i.isExported, toJson i.importAll, toJson i.isMeta]
+    out.putStrLn (toJson (names.map exportName, edges)).compress
     for part in parts, name in names, idx in [:names.size] do
       let mut access : NameMap String := {}
       if part.isModule then
@@ -168,7 +181,10 @@ private unsafe def dump (target : String) (names : Array Name) (parts : Array Mo
       for c in part.constants do
         let mut row := exportEntry c
         if part.isModule then
-          let mode := (access.find? c.name).getD "hidden"
+          let mut mode := (access.find? c.name).getD "hidden"
+          if let some visible := publicEnv then
+            unless surface.isSome && idx + 1 == parts.size do
+              if (visible.find? c.name).isNone then mode := "hidden"
           row := row.setObjVal! "visibility" (toJson mode)
         out.putStrLn (Json.arr #[toJson idx, row]).compress
 
@@ -178,9 +194,12 @@ private def viewOf : String → IO OLeanLevel
   | "exported" => pure .exported
   | _ => throw <| IO.userError "invalid module view"
 
-unsafe def load (target view : String) (roots : List String) : IO Unit := do
-  let env ← loadRoots roots (← viewOf view)
-  dump target env.header.moduleNames env.header.moduleData
+unsafe def load (target view : String) : IO Unit := do
+  let roots ← readRoots (target ++ ".roots")
+  let level ← viewOf view
+  let env ← loadImports roots level
+  let pub := if level == .private then none else some (env.setExporting true)
+  dump target env.header.moduleNames env.header.moduleData pub
 
 unsafe def read (source target moduleName view : String) : IO Unit := do
   let level ← viewOf view
@@ -193,16 +212,22 @@ unsafe def read (source target moduleName view : String) : IO Unit := do
   let some (data, _) := parts.back? | throw <| IO.userError "missing module data"
   if data.isModule && level != .exported && parts.size == 1 then
     throw <| IO.userError "missing server module data"
-  let deps ← loadImports data.imports level
+  let roots := if data.isModule && level != .private then publicRoots data.imports else data.imports
+  let deps ← loadImports roots level
   let names := deps.header.moduleNames
   if names.contains moduleName.toName then throw <| IO.userError "cyclic module import"
-  dump target (names.push moduleName.toName) (deps.header.moduleData.push data) (parts[0]?.map Prod.fst)
+  let pub ← if data.isModule && level == .private then do
+      let visible ← loadImports (publicRoots data.imports) .exported
+      pure (some (visible.setExporting true))
+    else
+      pure (if level == .private then none else some (deps.setExporting true))
+  dump target (names.push moduleName.toName) (deps.header.moduleData.push data) pub (parts[0]?.map Prod.fst)
 
 end RubyModule
 
 unsafe def main (args : List String) : IO Unit := do
   match args with
-  | "save" :: source :: target :: mod :: roots => RubyModule.save source target mod roots
+  | ["save", source, target, mod] => RubyModule.save source target mod
   | ["read", source, target, mod, view] => RubyModule.read source target mod view
-  | "import" :: target :: view :: roots => RubyModule.load target view roots
+  | ["import", target, view] => RubyModule.load target view
   | _ => throw <| IO.userError "invalid module arguments"

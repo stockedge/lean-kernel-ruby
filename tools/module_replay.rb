@@ -156,7 +156,7 @@ class ModuleReplay
   end
 
   def initialize(entries, steps: DEFAULT_STEPS, module_names: [], origins: {}, extra_origins: {}, import_header: nil,
-                 nat_max_bytes: MiniLean::NatSize.configured_bytes, preserve_levels: false)
+                 nat_max_bytes: MiniLean::NatSize.configured_bytes, preserve_levels: false, module_imports: {})
     raise ArgumentError, "expected a positive step limit" unless steps.is_a?(Integer) && steps.positive?
     @steps = steps
     @preserve_levels = preserve_levels
@@ -165,7 +165,8 @@ class ModuleReplay
     raise "duplicate declaration" unless @entries.size == entries.size
     @origins = origins
     @import_header = import_header
-    @checker = MiniLean::Checker.new(lean_nat: true, module_names: module_names, nat_max_bytes: nat_max_bytes)
+    @checker = MiniLean::Checker.new(lean_nat: true, module_names: module_names, module_imports: module_imports,
+                                     nat_max_bytes: nat_max_bytes)
     extra_origins.each { |name, index| @checker.record_extra_origin(name, index) }
     @results = {}
     @active = {}

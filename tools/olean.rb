@@ -11,24 +11,38 @@ module MiniLean
     module_function
 
     def validate_name(name)
-      raise ArgumentError, "invalid module name" unless /\A[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*\z/.match?(name)
+      valid = name.is_a?(String) && /\A[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*\z/.match?(name)
+      raise ArgumentError, "invalid module name" unless valid
+    end
+
+    # ImportGraph と同じ順番。従来の文字列指定は公開する通常の import。
+    def import_edges(roots)
+      roots.map do |root|
+        edge = root.is_a?(String) ? [root, true, false, false] : root
+        unless edge.is_a?(Array) && edge.size == 4 && edge.drop(1).all? { |flag| [true, false].include?(flag) }
+          raise ArgumentError, "expected [module, public, all, meta]"
+        end
+        validate_name(edge.first)
+        edge
+      end
     end
 
     def write(checker, path, module_name:, imports: [], search_paths: [], exports: nil)
       validate_name(module_name)
       raise ArgumentError, "expected an exports hash" unless exports.nil? || exports.is_a?(Hash)
-      imports.each { |name| validate_name(name) }
-      raise ArgumentError, "self import" if imports.include?(module_name)
+      edges = import_edges(imports)
+      raise ArgumentError, "self import" if edges.any? { |edge| edge.first == module_name }
       target = File.expand_path(path)
       Dir.mktmpdir("olean-", File.dirname(target)) do |dir|
         source = File.join(dir, "declarations.jsonl")
+        File.binwrite("#{source}.roots", JSON.generate(edges))
         expected = imports.empty? ? [] : checker.module_names
         File.binwrite("#{source}.imports", JSON.generate(expected))
         declarations = Declarations.new(checker, local_only: !imports.empty?)
         declarations.write_rows(source)
         declarations.write_rows("#{source}.public", exports) if exports
         image = File.join(dir, "checked.olean")
-        bridge(dir, "save", source, image, module_name, *imports, paths: [File.dirname(target), *search_paths])
+        bridge(dir, "save", source, image, module_name, paths: [File.dirname(target), *search_paths])
         install_parts(image, target, split: !exports.nil?)
       end
       target
@@ -77,9 +91,10 @@ module MiniLean
     end
 
     def import_modules(roots, search_paths: [], view: :private)
-      roots.each { |name| validate_name(name) }
+      edges = import_edges(roots)
       replay_modules do |dir, target|
-        bridge(dir, "import", target, view.to_s, *roots, paths: search_paths)
+        File.binwrite("#{target}.roots", JSON.generate(edges))
+        bridge(dir, "import", target, view.to_s, paths: search_paths)
       end
     end
 
@@ -99,14 +114,16 @@ module MiniLean
     def read_declarations(target)
       origins = {}
       header = File.open(target, "rb", &:readline)
-      names = JSON.parse(header)
+      names, edges = JSON.parse(header, freeze: true)
+      raise Error, "incomplete import table" unless names.size == edges.size
       rows = ModuleNodes.read_rows(target, offset: header.bytesize)
       rows.map! do |index, entry|
         origins[entry.fetch("name")] ||= index
         [names.fetch(index), entry]
       end
       entries = ModuleReplay.merge_modules(rows)
-      ModuleReplay.new(entries, module_names: names, origins: origins, preserve_levels: true)
+      ModuleReplay.new(entries, module_names: names, module_imports: names.zip(edges).to_h,
+                       origins: origins, preserve_levels: true)
     end
 
     def bridge(dir, *args, paths:)

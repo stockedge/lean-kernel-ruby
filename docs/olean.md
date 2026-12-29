@@ -95,6 +95,50 @@ Top の保存時に Side だけを指定すると、Derived をたどれない�
 `read("Example/Part.olean", module_name: "Example.Part", search_paths: ["."])`
 のように、階層を持つ場合は完全なモジュール名と検索の起点を渡す。
 
+## 依存先ごとに公開範囲を決める
+
+分割モジュールの `imports:` と `import_modules` には、モジュール名のほかに
+`[名前, public, all, meta]` という配列も渡せる。最後の三つは真偽値で指定する。
+
+| Lean の指定 | Ruby の指定 | 読み込み側での意味 |
+|---|---|---|
+| `import Parts` | `["Parts", false, false, false]` | 公開された宣言を内部で使う |
+| `import all Parts` | `["Parts", false, true, false]` | 内部用の宣言も使う |
+| `public import Side` | `["Side", true, false, false]` | 公開された宣言を再公開する |
+| `public meta import Side` | `["Side", true, false, true]` | 再公開し、実行用の中間表現も要求する |
+
+従来の文字列指定 `"Side"` は `public import Side` と同じ扱いになる。
+モジュールシステムの規則を使うには `import_modules` で `view: :exported`
+または `:server` を選ぶ。既定の `:private` では Lean の通常ファイルと同様、
+内部の再検査用に推移的な依存先をすべて読み込む。
+
+~~~mermaid
+flowchart LR
+  P["Parts の非公開名 secretX"] -->|import all| F["Facade 内で使える"]
+  S["Side の公開名 SideType"] -->|public meta import| F
+  F -->|import Facade| C["SideType が見える"]
+  F -->|import all Facade| D["SideType と secretX が見える"]
+~~~
+
+図の実験は [check_import_edges](../tools/split_module_probe.rb) にある。
+次の抜粋では Parts と Side を作成済みとする。
+
+~~~ruby
+roots = [["Parts", false, true, false], ["Side", true, false, true]]
+base = MiniLean::Olean.import_modules(roots, view: :exported, search_paths: [dir])
+base.declare("localCopy", const("ExternalA"), const("secretX"))
+path = File.join(dir, "Facade.olean")
+MiniLean::Olean.write(base, path, module_name: "Facade", imports: roots, exports: {})
+api = MiniLean::Olean.read(path, view: :exported)
+p api.module_imports.fetch("Facade")  # roots と同じ順序・属性
+p api.constant_names                  # ["SideType"]
+~~~
+
+`module_imports` は各ファイルに記録された直接の依存関係を保持する。
+公開側で読み込まない Parts も Facade の記録には残る。
+公開する本体の検査には再公開できる名前だけを使うので、
+この例の localCopy を `:full` に変更すると保存は失敗する。
+
 ## 本体を隠して型だけを公開する
 
 `copyX : ExternalA` の本体が非公開の `secretX` である例を試す。
@@ -196,9 +240,8 @@ Ruby から保存した22宣言の読み戻し、Lean 側での二つの定理�
 
 - 読み込みは信頼できる、同じバージョンとプラットフォームのファイルに限る。
   ネイティブ形式をランタイムで開いた後に Ruby の再検査が始まる。
-- 外部 import も含めて信頼できる検索先だけを使う。`imports:` は名前の配列で、
-  依存先ごとに `public`、`meta`、`import all` を指定する機能はない。
-  `import_modules` は `read` と同様に `view:` を指定できる。
+- 外部 import も含めて信頼できる検索先だけを使う。`meta` に伴う
+  中間表現の読み込みは Lean のローダーが担う。Ruby はそのコードを実行しない。
 - 分割保存ではサーバー用の宣言は公開用と同じ。エディタ用の追加情報は生成しない。
   ファイルの置換は一つずつ行うため、保存中の同時読み込みは避ける。
   分割済みのファイルを単一ファイルに変更する場合は別の出力先を使う。
