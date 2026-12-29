@@ -20,6 +20,8 @@ private def letCase (label : String) (term : Expr) : CoreM Unit := do
   letCase "loose" (mkLet `x n z (mkBVar 1))
   letCase "loose-value" (mkLet `x n x z)
   letCase "alias" (mkLet `A u n (mkLet `B u x ident))
+  letCase "gap" (mkLet `A u n (mkLet `unused n z (mkLet `B u (mkBVar 1) ident)))
+  letCase "dead-chain" (mkLet `A u n (mkLet `B u x (mkLet `C u x z)))
   letCase "local" (mkLambda `T .default u (mkLet `A u x ident))
   letCase "apply" (mkLet `A u n (mkApp ident z))
   letCase "type-error" (mkLet `x z z z)

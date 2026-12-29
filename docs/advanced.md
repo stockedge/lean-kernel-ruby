@@ -2178,7 +2178,7 @@ flowchart TD
 
 [infer_let](../lib/context.rb) は名前を局所定義に保存する。たとえば
 `let T := Nat; fun x : T => x` の推論結果には T が現れるため、
-`close_let` が結果の型を再び同じ名前の let で包む。結果の型が T を
+`close_definitions` が結果の型を再び同じ名前の let で包む。結果の型が T を
 参照しなければ、この束縛を取り除く。
 
 ## 73. 深い自然数の計算を Ruby のスタックから移す
@@ -3093,3 +3093,44 @@ flowchart TD
 `infer_only: true` を渡し、ラムダ式の引数型を再利用する。
 [公式比較試験](../tools/DefEq.lean) は 2,048 個の束縛の下にある p に
 `True` を代入し、期待した関数との等しさを二つの API で調べる。
+
+## 100. let を消しても同じ変数を指すには
+
+次の式で、型を求める場合と関数の形が見えるまで計算する場合を比べよう。
+
+```lean
+let A : Type := Nat
+let unused : Nat := 0
+let B : Type := A
+fun x : B => x
+```
+
+型を求めると、最後の関数の型は `B → B` になる。B の定義には A が
+必要なので、両方を残す。途中の unused はどちらからも参照されない。
+ただし、型検査では unused の値も宣言された型に合うか確かめる。
+
+```mermaid
+flowchart RL
+  T["結果の型 B → B"] --> B["B の値 A"]
+  B --> A["A の値 Nat"]
+  U["unused の値 0"]
+  style U stroke-dasharray: 5 5
+```
+
+[close_definitions](../lib/context.rb) は結果の型から矢印をたどり、
+必要な定義に印を付ける。各定義は先に出た名前だけを使えるので、後ろから
+一度ずつ調べればよい。Ruby の配列 `kept` には、先頭から残す定義の数を記録する。
+
+| 読み終えた位置 | 先頭から残す個数 |
+| --- | ---: |
+| 開始時 | 0 |
+| A | 1 |
+| unused | 1 |
+| B | 2 |
+
+B の値から A を見ると、削除前は unused を一つ飛び越えるので `var(1)`。
+削除後は直前の A を指す `var(0)` になる。これが `reindex_lets` の仕事だ。
+
+一方、弱頭正規形を求める [expand_lets](../lib/reduction.rb) は、
+先頭から順に値を具体化する。B の値には既に計算した A の値を代入できる。
+最後に本体へまとめて代入すると `fun x : Nat => x` が得られる。

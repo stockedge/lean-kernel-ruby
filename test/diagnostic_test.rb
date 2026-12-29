@@ -15,6 +15,16 @@ class DiagnosticTest < Minitest::Test
     @n = const("Nat")
   end
 
+  def test_let_dependencies_across_unused_definitions
+    body = lam(var(0), var(0))
+    term = bind(sort(1), @n, bind(@n, nat(0), bind(sort(1), var(1), body)))
+    assert_equal bind(sort(1), @n, bind(sort(1), var(0), pi(var(0), var(1)))), @k.infer(term)
+    assert_equal lam(@n, var(0)), @k.whnf(term)
+    assert_equal var(0), @k.whnf(bind(@n, var(0), bind(@n, var(0), var(0))))
+    deep = 20_000.times.reduce(nat(0)) { |tail, _| bind(@n, nat(1), tail) }
+    assert_equal nat(0), @k.kernel_whnf(deep)
+  end
+
   def test_deep_beta_avoids_capture
     body = 20_000.times.reduce(var(20_000)) { |term, _| lam(sort(0), term) }
     reduced = @k.whnf(app(lam(sort(0), body), var(1)))

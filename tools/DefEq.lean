@@ -64,3 +64,7 @@ private def compare (env : Environment) (label : String) (a b : Expr) : IO Unit 
     expected := mkLambda `x .default prop expected
   let applied := mkApp (mkLambda `p .default prop body) (mkConst ``True)
   compare extended "beta.deep" applied expected
+  let mut lets := mkRawNatLit 0
+  for _ in [:2048] do
+    lets := mkLet `x (mkConst ``Nat) (mkRawNatLit 1) lets
+  compare extended "let.deep" lets (mkRawNatLit 0)

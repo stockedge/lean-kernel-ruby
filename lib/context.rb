@@ -89,22 +89,23 @@ module MiniLean
     end
 
     # 各定義の型と値は、その名前を追加する前の文脈で検査する。
-    def infer_let(term, context)
+    def infer_let(term, context, infer_only: false)
       definitions = []
       while term.is_a?(Array) && term.first == "let"
         valid = term.size == 4 || (term[4].is_a?(String) && (term.size == 5 || term.drop(5) == [true]))
         raise Error, "invalid let" unless valid
         _, type, value, term, name = term
-        universe(type, context)
-        check(value, type, context, mismatch_kind: :letTypeMismatch, let_name: name)
+        unless infer_only
+          universe(type, context)
+          check(value, type, context, mismatch_kind: :letTypeMismatch, let_name: name)
+        end
         # 公式の infer_let は式の nondep を局所宣言に引き継がない。
         entry = LocalDefinition.new(type, value, name)
         definitions << entry
         context = [entry, *context]
       end
-      result = cheap_beta(infer(term, context))
-      definitions.reverse_each { |entry| result = close_let(entry, result) }
-      result
+      result = cheap_beta(infer_only ? known_type(term, context) : infer(term, context))
+      close_definitions(definitions, result)
     end
 
     # 先頭の λ が引数を選ぶか、すべて捨てる場合だけ簡約する。
@@ -131,14 +132,48 @@ module MiniLean
       app(lowered, *args.drop(count))
     end
 
-    # 型に参照が残るときだけ let を保持する。不要なら外側の番号を一段戻す。
-    def close_let(entry, result)
-      used = false
-      lowered = map_vars(result) do |i, depth|
-        used = true if i == depth
-        var(i > depth ? i - 1 : i)
+    # 型が参照する定義から、さらにその型と値が参照する定義へさかのぼる。
+    def close_definitions(definitions, result)
+      used = Array.new(definitions.size, false)
+      mark_dependencies(result, definitions.size, used)
+      definitions.each_index.reverse_each do |index|
+        next unless used[index]
+        entry = definitions[index]
+        mark_dependencies(entry.type, index, used)
+        mark_dependencies(entry.value, index, used)
       end
-      used ? bind(entry.type, entry.value, result, name: entry.name) : lowered
+
+      # kept[i] は先頭 i 個のうち残す個数。定義自身はその型や値から見えない。
+      kept = [0]
+      used.each { |live| kept << kept.last + (live ? 1 : 0) }
+      result = reindex_lets(result, definitions.size, kept)
+      definitions.each_index.reverse_each do |index|
+        next unless used[index]
+        entry = definitions[index]
+        type = reindex_lets(entry.type, index, kept)
+        value = reindex_lets(entry.value, index, kept)
+        result = bind(type, value, result, name: entry.name)
+      end
+      result
+    end
+
+    def mark_dependencies(term, count, used)
+      map_vars(term) do |i, depth|
+        distance = i - depth
+        used[count - 1 - distance] = true if distance.between?(0, count - 1)
+        var(i)
+      end
+    end
+
+    def reindex_lets(term, count, kept)
+      return term if kept[count] == count
+      map_vars(term) do |i, depth|
+        next var(i) if i < depth
+        index = count - 1 - (i - depth)
+        next var(i - count + kept[count]) if index.negative?
+
+        var(depth + kept[count] - 1 - kept[index])
+      end
     end
 
     def closed_declaration!

@@ -75,6 +75,8 @@ module DefEqProbe
     body = 2048.times.reduce(var(2048)) { |term, _| lam(sort(0), term) }
     expected = 2048.times.reduce(const("True")) { |term, _| lam(sort(0), term) }
     ruby << row(k, "beta.deep", app(lam(sort(0), body), const("True")), expected)
+    lets = 2048.times.reduce(nat(0)) { |term, _| bind(const("Nat"), nat(1), term) }
+    ruby << row(k, "let.deep", lets, nat(0))
     abort "Lean only: #{official - ruby}, Ruby only: #{ruby - official}" unless official == ruby
     puts official
   end

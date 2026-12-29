@@ -106,7 +106,7 @@ abort "unexpected declarations" unless rows.map(&:first) == names + %w[ex ex] + 
 
 checker = MiniLean::Prelude.new
 lets = out.lines.grep(/^LET /)
-abort "missing let cases" unless lets.size == 14
+abort "missing let cases" unless lets.size == 16
 lets.each do |line|
   label, term, expected = JSON.parse(line.delete_prefix("LET "))
   if label == "metadata"

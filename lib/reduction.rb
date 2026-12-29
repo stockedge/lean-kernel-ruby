@@ -31,8 +31,8 @@ module MiniLean
       in ["proj", name, i, value]
         field = reduce_projection(name, i, value, ctx)
         field ? whnf(field, ctx) : term
-      in ["let", _, value, body, *]
-        whnf(substitute(body, value), ctx) # ζ
+      in ["let", _, _, _, *]
+        whnf(expand_lets(term), ctx) # ζ
       in ["app", fn, arg]
         return reduce_spine(term, ctx) if @lean_nat
         reduce_call(whnf(fn, ctx), arg, ctx)
@@ -262,6 +262,17 @@ module MiniLean
       kind.last
     end
 
+    # 各値に、それより前の定義を代入してから追加する。最後に本体を一度だけ開く。
+    def expand_lets(term)
+      values = []
+      while term.first == "let"
+        @budget&.tick unless values.empty?
+        values << substitute_many(term[2], values)
+        term = term[3]
+      end
+      substitute_many(term, values)
+    end
+
     def known_type_core(term, ctx)
       case term
       in ["const", String, Array]
@@ -287,9 +298,8 @@ module MiniLean
         substitute_many(type, pending)
       in ["pi" | "lam", _, _, *]
         infer_binders(term, ctx, infer_only: true)
-      in ["let", type, value, body, *]
-        entry = Context::LocalDefinition.new(type, value, term[4])
-        close_let(entry, cheap_beta(known_type(body, [entry, *ctx])))
+      in ["let", _, _, _, *]
+        infer_let(term, ctx, infer_only: true)
       in ["mdata", _, body]
         known_type(body, ctx)
       else
