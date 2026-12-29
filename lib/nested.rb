@@ -12,7 +12,7 @@ module MiniLean
     private
 
     # 同じ容器を共有するときは、最初に見つけた構成子の Π から束縛を引き継ぐ。
-    ContainerUse = Data.define(:instance, :source)
+    ContainerUse = Data.define(:instance, :source, :type, :constructors)
 
     # 相互帰納型の全フィールドを同じ順序で走査し、補助型の重複を除く。
     def discover_containers(families, params, container)
@@ -30,9 +30,7 @@ module MiniLean
       # Array T のコンストラクタには List T が現れる。新しく見つけた
       # 容器も順番に調べ、同じ特殊化は add_container_group で一度だけ加える。
       containers.each do |use|
-        head, actuals = spine(use.instance)
-        @containers.fetch(head[1]).constructors.each do |ctor|
-          signature = specialize_signature(ctor, head, actuals)
+        use.constructors.each_value do |signature|
           find_containers(signature, names, containers, use.source)
         end
       end
@@ -50,21 +48,20 @@ module MiniLean
       serial = 0
       containers.each_with_index do |use, i|
         term = use.instance
-        head, args = spine(term)
+        head, = spine(term)
         begin
           serial += 1
           name = Names.nested_auxiliary(head[1], serial)
         end while contains_constant?(name)
-        specialize = lambda do |constant|
-          body = specialize_signature(constant, head, args)
+        rebind = lambda do |body|
           map_nested_body(use.source, params.size) { abstract_params(body, params) }
         end
-        type = specialize.call(head[1])
+        type = rebind.call(use.type)
         constructors = {}
-        signatures = @containers.fetch(head[1]).constructors.map do |ctor|
+        signatures = use.constructors.map do |ctor, signature|
           temporary = Names.replace_prefix(ctor, head[1], name)
           constructors[temporary] = ctor
-          [temporary, specialize.call(ctor)]
+          [temporary, rebind.call(signature)]
         end
         expanded << [name, [type, signatures]]
         rec = Inductive.append_name(families.first.first, "rec_#{i + 1}")
@@ -119,7 +116,13 @@ module MiniLean
       template.siblings.each do |name|
         instance = app(const(name, *head[2]), *args)
         next if found.any? { |other| same_container?(instance, other.instance) }
-        found << ContainerUse.new(instance, source)
+        # 発見した時点で相互宣言の各型を特殊化する。後続のフィールドを
+        # 調べる前に、共通パラメータを正しく取り出せるかが決まる。
+        type = specialize_signature(name, head, args)
+        constructors = @containers.fetch(name).constructors.to_h do |ctor|
+          [ctor, specialize_signature(ctor, head, args)]
+        end
+        found << ContainerUse.new(instance, source, type, constructors)
       end
     end
 
@@ -185,10 +188,16 @@ module MiniLean
       end
     end
 
-    def specialize_signature(ctor, head, actuals)
-      signature = lookup(const(ctor, *head[2]))
-      actuals.each { |arg| signature = substitute(signature[2], arg) }
-      signature
+    def specialize_signature(name, head, actuals)
+      signature = lookup(const(name, *head[2]))
+      # instantiate_pi_params は簡約前の Π を数え、最後に一括で代入する。
+      actuals.size.times do
+        unless signature.first == "pi"
+          raise Error, "invalid nested inductive datatype, ill-formed declaration"
+        end
+        signature = signature[2]
+      end
+      substitute_many(signature, actuals)
     end
 
     # 展開と復元のどちらでも、先頭の共通パラメータの型や暗黙指定は書き換えない。

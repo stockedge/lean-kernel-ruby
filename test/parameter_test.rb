@@ -6,6 +6,15 @@ require_relative "../tools/parameter_probe"
 class ParameterTest < Minitest::Test
   include MiniLean::Terms
 
+  def test_nested_specialization_needs_visible_parameters_in_every_sibling
+    error = "invalid nested inductive datatype, ill-formed declaration"
+    expected = %w[plain let beta tail].product(%w[First Second]).map do |shape, name|
+      result = %w[plain tail].include?(shape) ? "ok" : error
+      "PARAM nestedHeader #{shape} #{name} #{result}"
+    end
+    assert_equal expected, ParameterProbe.nested_header_cases
+  end
+
   def test_scoped_family_preserves_the_minor_name
     assert_equal "«x._@.y».rec", MiniLean::Inductive.append_name("«x._@.y»", "rec")
     assert_equal "PARAM scoped Tree._@.Demo._hyg.42 Tree.«_@».Demo._hyg.42.rec mk",

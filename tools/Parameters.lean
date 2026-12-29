@@ -2,6 +2,26 @@ import Lean.CoreM
 
 open Lean
 
+-- 相互宣言自体は受理される。補助型を作るときは全員の Π が構文上必要。
+#eval show CoreM Unit from do
+  let t := mkSort .one
+  let family := mkForall `A .default t t
+  let hidden := mkLet `X (mkSort (.succ .one)) t family
+  let beta := mkApp (mkLambda `X .default (mkSort (.succ .one)) family) t
+  let tail := mkForall `A .default t (mkLet `X (mkSort (.succ .one)) t t)
+  for (label, second) in [("plain", family), ("let", hidden), ("beta", beta), ("tail", tail)] do
+    let decl := Declaration.inductDecl [] 1 [⟨`First, family, []⟩, ⟨`Second, second, []⟩] false
+    let .ok env := (← getEnv).toKernelEnv.addDeclCore 0 10000 decl none | throwError "base {label}"
+    let tree := mkConst `Tree
+    for name in [`First, `Second] do
+      let node := mkForall `xs .default (mkApp (mkConst name) tree) tree
+      let nested := Declaration.inductDecl [] 0 [⟨`Tree, t, [⟨`Tree.node, node⟩]⟩] false
+      let result := match env.addDeclCore 0 10000 nested none with
+        | .ok _ => "ok"
+        | .error (.other msg) => msg
+        | .error _ => "unexpected"
+      IO.println s!"PARAM nestedHeader {label} {name} {result}"
+
 -- エラボレータの補正を避け、宣言を直接カーネルに渡す。
 private def bindParam (domain body : Expr) : Expr :=
   mkForall `x .default domain body

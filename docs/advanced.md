@@ -3558,6 +3558,50 @@ flowchart TD
 [公式比較試験](../tools/Parameters.lean) では宣言を直接カーネルに渡す。
 途中でエラボレータが式を書き換えると、この順序による違いを観察しにくいためだ。
 
+### 相互宣言を入れ子に使うときは全員の型を見る
+
+`First` と `Second` を共通パラメータが一つの相互帰納型として登録します。
+次の例の `family` と `hidden` は、簡約すればどちらも `Type → Type` です。
+二番目の型は登録時に簡約されるので、この相互宣言は受理されます。
+
+```ruby
+require_relative "lib/checker"
+include MiniLean::Terms
+k = MiniLean::Checker.new
+t = sort(1)
+family = pi(t, t)
+hidden = bind(sort(2), t, family)
+k.inductive({ "First" => [family, {}], "Second" => [hidden, {}] }, parameters: 1)
+
+tree = const("Tree")
+node = pi(app(const("First"), tree), tree)
+begin
+  k.inductive({ "Tree" => [t, { "Tree.node" => node }] })
+rescue MiniLean::Error => error
+  puts error.message
+end
+```
+
+ここで `Tree.node : First Tree → Tree` を追加すると、
+`invalid nested inductive datatype, ill-formed declaration` が返ります。
+なぜ `Tree.node` に書かなかった `Second` が関係するのでしょうか。
+
+```mermaid
+flowchart TD
+  A["First Tree を発見"] --> B["相互宣言をまとめて Tree 用に特殊化"]
+  B --> C["First の型は Π から始まる"]
+  C --> D["共通パラメータに Tree を代入"]
+  D --> E{"Second の型も Π から始まるか"}
+  E -->|"let の中に Π がある"| F["補助型を作れず Tree を拒否"]
+  E -->|"Π の中に let がある"| G["代入後に補助型を検査"]
+```
+
+[specialize_signature](../lib/nested.rb) は共通パラメータの数だけ
+先頭の Π をたどり、その後で引数を一括代入します。この段階では簡約を行いません。
+上の例で `hidden = pi(t, bind(sort(2), t, t))` に替えると、先頭に Π が見えるため
+`Tree` も登録できます。[公式比較試験](../tools/Parameters.lean) の
+`nestedHeader` では、関数適用の中に Π がある場合も調べます。
+
 ## 104. 再帰を許す条件と帰納法の仮定
 
 構成子 `FieldTree.mk : Nat → F → FieldTree` の第2引数 F を変えてみよう。

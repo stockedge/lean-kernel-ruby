@@ -345,6 +345,29 @@ module ParameterProbe
     end
   end
 
+  def nested_header_cases
+    t = sort(1)
+    family = pi(t, t)
+    forms = { plain: family, let: bind(sort(2), t, family),
+              beta: app(lam(sort(2), family), t), tail: pi(t, bind(sort(2), t, t)) }
+    forms.flat_map do |label, second|
+      k = MiniLean::Checker.new
+      k.inductive({ "First" => [family, {}], "Second" => [second, {}] }, parameters: 1)
+      tree = const("Tree")
+      %w[First Second].map do |name|
+        node = pi(app(const(name), tree), tree)
+        result = begin
+          k.add_decl_core(:inductive, families: { "Tree" => [t, { "Tree.node" => node }] })
+          "ok"
+        rescue MiniLean::Error => e
+          raise unless e.kind == :other
+          e.message
+        end
+        "PARAM nestedHeader #{label} #{name} #{result}"
+      end
+    end
+  end
+
   def nested_universe_error
     parent = MiniLean::Prelude.new
     box, tree = const("ProbeLargeBox"), const("SmallTree")
@@ -474,6 +497,7 @@ module ParameterProbe
     end
     [false, true].each { |d| expected << "PARAM mutual #{d} #{mutual?(d)}" }
     expected.concat(header_cases)
+    expected.concat(nested_header_cases)
     expected.concat(invalid_cases)
     expected.concat(priority_cases)
     expected.concat(early_cases)
