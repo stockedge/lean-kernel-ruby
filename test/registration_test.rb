@@ -12,6 +12,42 @@ class RegistrationTest < Minitest::Test
     assert_equal :unknownConstant, error.kind
   end
 
+  def test_generated_rule_must_preserve_the_type_of_the_recursor_call
+    k = MiniLean::Prelude.new
+    # 故障を模擬する。分岐の結果を無視し、どの motive に対しても 0 を返す。
+    def k.rule_body(prefix, _position, branch, _levels)
+      close(prefix + branch.fields, nat(0), "lam")
+    end
+    before = k.constant_names
+    error = assert_raises(MiniLean::Error) do
+      k.inductive({ "Flag" => [sort(1), { "Flag.on" => const("Flag") }] })
+    end
+    assert_equal "generated recursor computation rule for 'Flag.on' is not type-preserving", error.message
+    assert_equal before, k.constant_names
+    assert_unknown(k, "Flag.rec")
+    assert k.declare("Flag", sort(1))
+  end
+
+  def test_nested_rule_is_checked_even_when_beta_reduction_discards_the_error
+    k = MiniLean::Prelude.new
+    # β 簡約後は元の規則と同じ。簡約前には Nat の位置に Prop がある。
+    def k.rule_body(prefix, position, branch, levels)
+      rhs = super
+      return rhs unless branch.name == "List.nil"
+      app(lam(const("Nat"), rhs), sort(0))
+    end
+    tree = const("Tree")
+    node = pi(app(const("List", 0), tree), tree)
+    before = k.constant_names
+    error = assert_raises(MiniLean::Error) do
+      k.inductive({ "Tree" => [sort(1), { "Tree.node" => node }] })
+    end
+    assert_equal :appTypeMismatch, error.kind
+    assert_equal before, k.constant_names
+    assert_unknown(k, "Tree.rec_1")
+    assert k.declare("Tree", sort(1))
+  end
+
   def test_recursor_uses_field_names_and_keeps_macro_scopes_at_the_end
     k = MiniLean::Prelude.new
     tree = const("Tree")

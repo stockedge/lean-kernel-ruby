@@ -105,6 +105,24 @@ module MiniLean
       rewrite_atoms(type, 0, {}, replace: replace) { |atom, _| atom }
     end
 
+    # 補助型を元の型に戻した後、公開する型と計算規則の右辺を改めて型検査する。
+    def check_restored_declarations(group)
+      with_comparisons do
+        group.each do |family|
+          next if family.specialization
+          family.cases.each do |branch|
+            levels, type = @schemes.fetch(branch.name)
+            with_levels(levels) { infer(type) }
+          end
+        end
+        group.each do |family|
+          name = recursor_name(family)
+          infer(@schemes.fetch(name)[1])
+          @recursors.fetch(name).rules.each_value { |rule| infer(rule.fetch(:rhs)) }
+        end
+      end
+    end
+
     def specialize_signature(ctor, head, actuals)
       signature = lookup(const(ctor, *head[2]))
       actuals.each { |arg| signature = substitute(signature[2], arg) }

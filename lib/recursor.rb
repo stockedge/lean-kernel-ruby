@@ -70,6 +70,37 @@ module MiniLean
         @projections[family.name] = [*shape, family.indices.size]
         @records[family.name] = shape if family.indices.empty? && !recursive
       end
+      # 相互再帰先をすべて登録してから、実際の簡約器で規則を検査する。
+      with_levels(rec_levels) do
+        group.each do |family|
+          rec = app(const(recursor_name(family), *rec_levels), *prefix.map(&:first))
+          family.cases.each do |branch|
+            ctor = branch.constructor || app(const(branch.name, *levels), *arguments)
+            major = app(ctor, *branch.fields.map(&:first))
+            lhs = app(rec, *branch.indices, major)
+            check_rule_type(branch.name, prefix + branch.fields, lhs)
+          end
+        end
+        check_restored_declarations(group) if group.any?(&:specialization)
+      end
+    end
+
+    # 任意のパラメータ・動機・分岐・フィールドを仮定したまま、簡約前後の型を比べる。
+    def check_rule_type(name, bindings, lhs)
+      term = close(bindings, lhs, "lam")
+      context = []
+      bindings.size.times do
+        context.unshift(term[1])
+        term = term[2]
+      end
+      with_comparisons do
+        expected = known_type(term, context)
+        reduced = whnf(term, context)
+        actual = known_type(reduced, context)
+        unless equal_terms?(actual, expected, context)
+          raise Error, "generated recursor computation rule for '#{name}' is not type-preserving"
+        end
+      end
     end
 
     # 後続の明示引数の型から分かる変数を、右から左へ集める。
