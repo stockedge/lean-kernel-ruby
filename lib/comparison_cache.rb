@@ -60,11 +60,11 @@ module MiniLean
 
     # δ 簡約の手前まで進めた結果だけを保存する。
     def core_head(term, context, cheap_proj)
-      key = term_key(term, context)
-      return @core_heads[key] if @core_heads.key?(key)
+      key, skip = term_key(term, context)
+      return shift(@core_heads[key], skip) if @core_heads.key?(key)
       # 射影の対象を展開せずに止まった結果は、通常の簡約に流用できない。
       result = yield
-      @core_heads[key] = result unless cheap_proj
+      @core_heads[key] = shift(result, -skip) unless cheap_proj
       result
     end
 
@@ -72,13 +72,16 @@ module MiniLean
     HEAD_BATCH = 4
 
     def reduced_head(term, context)
-      key = term_key(term, context)
-      return @heads[key] if @heads.key?(key)
-      @heads[key] = with_head_frame(key) { yield }
+      key, skip = term_key(term, context)
+      return shift(@heads[key], skip) if @heads.key?(key)
+      result = with_head_frame(key) { yield }
+      @heads[key] = shift(result, -skip)
+      result
     end
 
     def core_frame(term, context, &compute)
-      with_head_frame([:core, *term_key(term, context)], &compute)
+      key, = term_key(term, context)
+      with_head_frame([:core, key], &compute)
     end
 
     private def with_head_frame(key)
@@ -134,22 +137,31 @@ module MiniLean
         return cache[key] unless block_given?
         return cache[key] ||= yield
       end
-      scope = @index.context_id(context, @index.id(term))
-      skip = 0
-      if scope && @parents.key?(scope)
-        nearest = nearest_local(term, context.size)
-        while skip < nearest && @parents.key?(scope)
-          scope = @parents[scope]
-          skip += 1
-        end
-      end
-      key = [@alpha_index.id(shift(term, -skip)), scope]
+      key, skip = term_key(term, context)
       return shift(cache[key], skip) if cache.key?(key)
       return unless block_given?
 
       type = yield
       cache[key] = shift(type, -skip)
       type
+    end
+
+    # 保存先のキーと、現在の文脈からそこまで戻る段数を返す。
+    def term_key(term, context)
+      id = @alpha_index.id(term)
+      return [id, 0] unless @alpha_index.loose_variable?(term, 0)
+
+      scope = @index.scope(context)
+      skip = 0
+      if @parents.key?(scope)
+        nearest = nearest_local(term, context.size)
+        while skip < nearest && @parents.key?(scope)
+          scope = @parents[scope]
+          skip += 1
+        end
+      end
+      id = @alpha_index.id(shift(term, -skip)) if skip.positive?
+      [[id, scope], skip]
     end
 
     def nearest_local(term, limit)
@@ -159,12 +171,6 @@ module MiniLean
         var(i)
       end
       limit
-    end
-
-    def term_key(term, context)
-      # 局所変数の参照先は区別し、束縛の表示名だけが違う簡約は共有する。
-      id = @alpha_index.id(term)
-      [id, @alpha_index.context_id(context, id)]
     end
 
     def pair(left, right, context)

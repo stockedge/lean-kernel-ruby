@@ -48,6 +48,14 @@ module LimitProbe
     end
     first_type = lam(sort(1), lam(sort(1), var(1)))
     calls = app(const("combine"), app(x, z), app(x, nat(1)))
+    scoped_calls = lambda do |domain, inner_first|
+      outer = app(x, z)
+      inner = use_local.call(app(var(1), nat(1)))
+      args = inner_first ? [inner, outer] : [outer, inner]
+      [pi(n, pi(domain, n)), lam(n, lam(domain, app(const("combine"), *args)))]
+    end
+    open_let = bind(n, x, fn)
+    open_beta = app(lam(n, fn), x)
     cases = {
       letFn: call_fn.call(let_fn), betaFn: call_fn.call(beta_fn),
       nestedLetFn: call_fn.call(bind(sort(1), let_fn, x)),
@@ -58,6 +66,10 @@ module LimitProbe
       letDomainName: call_both.call(let_fn, bind(sort(1), fn, x, name: "U")),
       letDomainFlag: call_both.call(let_fn, bind(sort(1), fn, x, nondep: true)),
       betaDomainName: call_both.call(beta_fn, app(lam(sort(1), x, name: "U"), fn)),
+      openLetOuter: scoped_calls.call(open_let, false),
+      openLetInner: scoped_calls.call(open_let, true),
+      openBetaOuter: scoped_calls.call(open_beta, false),
+      openBetaInner: scoped_calls.call(open_beta, true),
       twoArgBeta: call_fn.call(app(first_type, fn, n)),
       bareFn: call_fn.call(fn), taggedFn: call_fn.call(tag.call(fn)),
       doubleTaggedFn: call_fn.call(tag.call(tag.call(fn))),

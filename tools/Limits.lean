@@ -68,6 +68,14 @@ def concretePair : ProbeTypes := ⟨Nat, Nat⟩
       mkLambda `f .default a (mkLambda `g .default b body))
   let firstType := mkLambda `T .default (mkSort .one) (mkLambda `U .default (mkSort .one) (mkBVar 1))
   let calls := combinePair (mkApp x z) (mkApp x (mkRawNatLit 1))
+  let scopedCalls := fun label (domain : Expr) (innerFirst : Bool) =>
+    let outer := mkApp x z
+    let inner := useLocal (mkApp (mkBVar 1) (mkRawNatLit 1))
+    let body := if innerFirst then combinePair inner outer else combinePair outer inner
+    (label, mkForall `i .default n (mkForall `f .default domain n),
+      mkLambda `i .default n (mkLambda `f .default domain body))
+  let openLet := letx x fn
+  let openBeta := mkApp (mkLambda `i .default n fn) x
   let bool := mkConst ``Bool
   let chooseType := fun a b c =>
     mkApp4 (mkConst ``Bool.rec [.succ .one]) (mkLambda `b .default bool (mkSort .one)) a b c
@@ -93,6 +101,10 @@ def concretePair : ProbeTypes := ⟨Nat, Nat⟩
     callBoth "letDomainName" letFn (mkLet `U (mkSort .one) fn x),
     callBoth "letDomainFlag" letFn (mkLet `T (mkSort .one) fn x true),
     callBoth "betaDomainName" betaFn (mkApp (mkLambda `U .default (mkSort .one) x) fn),
+    scopedCalls "openLetOuter" openLet false,
+    scopedCalls "openLetInner" openLet true,
+    scopedCalls "openBetaOuter" openBeta false,
+    scopedCalls "openBetaInner" openBeta true,
     callFn "twoArgBeta" (mkApp2 firstType fn n),
     callFn "bareFn" fn, callFn "taggedFn" (tag fn), callFn "doubleTaggedFn" (tag (tag fn)),
     ("lambda", fn, id), ("apply", n, mkApp id z), ("let", n, letx succ x),

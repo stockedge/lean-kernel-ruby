@@ -4440,3 +4440,45 @@ flowchart TD
 | letDomainName | let の束縛名 | 31 | 29 | 29 |
 | letDomainFlag | let の nondep 指定 | 35 | 35 | 35 |
 | betaDomainName | 型を返す λ 式の束縛名 | 34 | 31 | 31 |
+
+## 136. 関数を内側から呼ぶときも型の簡約を共有する
+
+次の式では、外側と内側で同じ関数 `f` を呼び出す。
+二つの呼び出しは引数が違うので、計算結果を使い回すことはできない。
+共有できるのは、`f` の型を `Nat → Nat` に簡約する作業だ。
+
+```lean
+example (combine : Nat → Nat → Nat) (i : Nat)
+    (f : let _a := i; Nat → Nat) : Nat :=
+  combine (f 0) ((fun _y : Nat => f 1) 0)
+```
+
+外側で `f` の型を見ると、`i` は `#1` だ。内側のラムダ式を開くと、
+同じ `i` が `#2` に移る。[term_key](../lib/comparison_cache.rb) は
+式が使っていない束縛を飛ばし、共通の保存先と飛ばした段数を返す。
+
+```mermaid
+flowchart TD
+  A["外側 f, i では let _a := #1"] -->|1段戻る| K["i の文脈で let _a := #0"]
+  B["内側 y, f, i では let _a := #2"] -->|2段戻る| K
+  K --> C["簡約結果 Nat → Nat を保存"]
+  C --> D["外側で f 0 を検査"]
+  C --> E["内側で f 1 を検査"]
+```
+
+簡約結果にも外側の変数が残る場合は、保存時と取得時に逆向きの変換が要る。
+たとえば `fun z => Nat.add i z` の本体が `Nat.add #1 #0` なら、
+二つ内側の文脈で取り出した本体は `Nat.add #3 #0` になる。
+`z` は式自身の λ に束縛されているので `#0` のままだ。
+[回帰テスト](../test/comparison_cache_test.rb) は通常の簡約と定義展開前の
+簡約でそれぞれ逆向きの読み書きを試す。
+
+| [比較試験](../tools/Limits.lean) | 先に検査する呼び出し | 修正前の Ruby | 修正後の Ruby | Lean 4.37.1 |
+| --- | --- | ---: | ---: | ---: |
+| openLetOuter | 外側 | 40 | 38 | 38 |
+| openLetInner | 内側 | 40 | 38 | 38 |
+| openBetaOuter | 外側 | 42 | 39 | 39 |
+| openBetaInner | 内側 | 42 | 39 | 39 |
+
+後半の二例では、関数型を `(fun _a : Nat => Nat → Nat) i` と書き、
+引数の代入が必要な場合も同じ仕組みで共有できることを確かめている。

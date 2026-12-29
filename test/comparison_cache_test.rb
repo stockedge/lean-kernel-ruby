@@ -48,6 +48,23 @@ class ComparisonCacheTest < Minitest::Test
     assert_nil cache.cached_type(var(0), sibling)
   end
 
+  def test_reduction_rebases_outer_references_without_capturing_lambda_arguments
+    cache = MiniLean::ComparisonCache.new
+    n = const("Nat")
+    outer = cache.extend_context([], n)
+    inner = cache.extend_context(cache.extend_context(outer, n), n)
+    fn = lam(n, app(const("Nat.add"), var(1), var(0)))
+    term = bind(n, var(0), fn)
+    nested = shift(term, 2)
+    expected = lam(n, app(const("Nat.add"), var(3), var(0)))
+
+    # 先に内側で保存する場合と、外側で保存する場合を別々の表で確かめる。
+    cache.reduced_head(nested, inner) { expected }
+    assert_equal fn, cache.reduced_head(term, outer) { flunk }
+    cache.core_head(term, outer, false) { fn }
+    assert_equal expected, cache.core_head(nested, inner, true) { flunk }
+  end
+
   def test_reduction_shares_renamed_binders_only_in_the_same_scope
     cache = MiniLean::ComparisonCache.new
     n = const("Nat")
