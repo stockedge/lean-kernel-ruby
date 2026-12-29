@@ -18,7 +18,7 @@ module BareNatProbe
   end
 
   def bare_rows
-    kernel = MiniLean::Checker.new(lean_nat: true)
+    kernel = MiniLean::Checker.new
     names = %w[succ add sub mul pow div mod gcd land lor xor shiftLeft shiftRight beq ble]
     names.flat_map do |name|
       args = name == "succ" ? [nat(6)] : [nat(6), nat(2)]
@@ -30,7 +30,7 @@ module BareNatProbe
   end
 
   def axiom_rows
-    kernel = MiniLean::Checker.new(lean_nat: true)
+    kernel = MiniLean::Checker.new
     n = kernel.declare("Nat", sort(1))
     add = kernel.declare("Nat.add", pi(n, pi(n, n)))
     x = kernel.declare("x", n)
@@ -40,8 +40,28 @@ module BareNatProbe
     rows << "AXIOM equal #{kernel.kernel_is_def_eq?(sum, app(succ, app(succ, x)))}"
   end
 
+  def claim_rows
+    kernel = MiniLean::Checker.new
+    n = kernel.declare("Nat", sort(1))
+    add = kernel.declare("Nat.add", pi(n, pi(n, n)))
+    succ = kernel.declare("Nat.succ", pi(n, n))
+    x = kernel.declare("x", n)
+    predicate = kernel.declare("P", pi(n, sort(0)))
+    cases = { openZero: [x, 0, x], openSucc: [x, 2, app(succ, app(succ, x))],
+              closed: [nat(6), 2, nat(8)], wrong: [nat(6), 2, nat(9)] }
+    cases.map do |label, (lhs, rhs, target)|
+      given = app(predicate, app(add, lhs, nat(rhs)))
+      local = kernel.add_decl_core(:axiom, name: "h", type: given)
+      local.add_decl_core(:theorem, name: "claim", type: app(predicate, target), value: const("h"))
+      "CLAIM #{label} ok"
+    rescue MiniLean::Error => e
+      raise unless e.kind == :declTypeMismatch
+      "CLAIM #{label} mismatch"
+    end
+  end
+
   def recursor_rows
-    kernel = MiniLean::Checker.new(lean_nat: true)
+    kernel = MiniLean::Checker.new
     n = const("Nat")
     kernel.inductive({ "Nat" => [sort(1), { "Nat.unit" => n }] })
     zero = kernel.declare("Nat.zero", n)
@@ -56,9 +76,9 @@ module BareNatProbe
   def compare
     out, status = Open3.capture2e("lean", "tools/BareNat.lean")
     abort out unless status.success?
-    expected = out.lines.grep(/^(HEAD|AXIOM|NATREC) /).map(&:strip)
-    actual = bare_rows + axiom_rows + recursor_rows
-    abort "expected 36 Lean results" unless expected.size == 36
+    expected = out.lines.grep(/^(HEAD|AXIOM|CLAIM|NATREC) /).map(&:strip)
+    actual = bare_rows + axiom_rows + claim_rows + recursor_rows
+    abort "expected 40 Lean results" unless expected.size == 40
     expected.zip(actual).each { |lean, ruby| abort "#{lean} vs #{ruby}" unless lean == ruby }
     puts "Nat heads: #{actual.size} cases"
   end

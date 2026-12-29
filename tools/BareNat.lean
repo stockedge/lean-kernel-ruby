@@ -34,6 +34,23 @@ open Lean
   let .ok eq := Kernel.isDefEq ctx {} sum (inc (inc x)) | throw <| IO.userError "isDefEq"
   IO.println s!"AXIOM equal {eq}"
 
+  -- 本体のない Nat.add の型だけから x + 0 = x を導いてはいけない。
+  let .ok ctx := ctx.addDeclCore 0 10000 (ax `P (arrow (mkSort .zero))) none
+    | throw <| IO.userError "P"
+  let pred := mkApp (mkConst `P)
+  for (label, lhs, rhs, target) in [
+      ("openZero", x, 0, x), ("openSucc", x, 2, inc (inc x)),
+      ("closed", mkRawNatLit 6, 2, mkRawNatLit 8), ("wrong", mkRawNatLit 6, 2, mkRawNatLit 9)] do
+    let given := pred (mkApp2 add lhs (mkRawNatLit rhs))
+    let .ok localEnv := ctx.addDeclCore 0 10000 (ax `h given) none | throw <| IO.userError "h"
+    let thm := Declaration.thmDecl {
+      name := `claim, levelParams := [], type := pred target, value := mkConst `h, all := [`claim] }
+    let result ← match localEnv.addDeclCore 0 10000 thm none with
+      | .ok _ => pure "ok"
+      | .error (.declTypeMismatch ..) => pure "mismatch"
+      | .error _ => throw <| IO.userError "unexpected claim error"
+    IO.println s!"CLAIM {label} {result}"
+
 -- Nat.zero は公理、唯一のコンストラクタは Nat.unit として登録する。
 #eval show IO Unit from do
   let env ← mkEmptyEnvironment

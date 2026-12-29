@@ -34,7 +34,8 @@ module MiniLean
     include Primitives
     include Reduction
 
-    def initialize(lean_nat: false, nat_max_bytes: NatSize.configured_bytes, module_names: [])
+    # 空の環境では Nat.add という名前だけを根拠に再帰規則を補わない。
+    def initialize(lean_nat: true, nat_max_bytes: NatSize.configured_bytes, module_names: [])
       @module_names = module_names.map { |name| name.dup.freeze }.freeze
       @origins = {}
       @extra_origins = {}

@@ -11,7 +11,8 @@ module MiniLean
     include NumericClasses
 
     def initialize(nat_max_bytes: NatSize.configured_bytes)
-      super(nat_max_bytes: nat_max_bytes)
+      # 教材では Nat.add の本体を省き、開いた式の計算を NatReduction で示す。
+      super(lean_nat: false, nat_max_bytes: nat_max_bytes)
       # 公式のインポート済み Prelude に相当する固定の宣言だけを標準上限で構築する。
       # Char.ofNat のゼロの証明もここで検査し、利用者の式には指定上限を適用する。
       @nat_max_bytes = NatSize::DEFAULT_BYTES

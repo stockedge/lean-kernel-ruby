@@ -5175,7 +5175,7 @@ flowchart TD
 | `whnf (Nat.add x 2)` | `Nat.add x 2` | x の値が分からず、加算の本体もない |
 | `Nat.add x 2` と `Nat.succ (Nat.succ x)` は定義的に等しいか | false | 公理の型から再帰規則は導けない |
 
-Ruby では `MiniLean::Checker.new(lean_nat: true)` がこの挙動を再現します。
+Ruby では `MiniLean::Checker.new` がこの挙動を再現します（既定値は `lean_nat: true`）。
 公式の定義を読み込むと、[通常の定義展開](../lib/kernel_reduction.rb) が使えます。
 教材用の `MiniLean::Prelude` では、加算の本体を省いた分を
 [`reduce_add`](../lib/nat_reduction.rb) で補っています。
@@ -6773,3 +6773,36 @@ flowchart TD
 が変換前に `literal` を記録するのは、リテラルの変換後にもう一度別の経路に
 入るのを防ぐためです。簡約が止まった一行目も型検査には通っています。
 標準の環境では `String.ofList` に本体があるので、空文字列でも 7 まで計算できます。
+
+## 186. 加算の型だけでどこまで証明できるか
+
+空の環境で `Nat.add : Nat → Nat → Nat` を公理として登録します。
+さらに `x : Nat` と `P : Nat → Prop` を登録し、次の二つの宣言を順に渡します。
+
+```lean
+axiom h : P (Nat.add x 0)
+theorem claim : P x := h
+```
+
+通常の Lean ファイルには既に加算の定義があります。この実験では
+[mkEmptyEnvironment から始める比較試験](../tools/BareNat.lean) を使うので、
+加算を定義する式は環境に入っていません。
+
+```mermaid
+flowchart TD
+  A["証明 h の型 P (Nat.add x 0) と宣言の型 P x を比較"] --> B["Nat.add x 0 と x を比較"]
+  B --> C{"両引数が数値になる？"}
+  C -->|"はい。例として 6 と 2"| D["組み込み加算で 8 を得る"]
+  C -->|"いいえ。x の値が不明"| E{"Nat.add の本体がある？"}
+  E -->|ある| F["本体を展開して比較を続ける"]
+  E -->|ない| G["Nat.add x 0 のまま残る"]
+  G --> H["x と一致せず、型不一致で拒否"]
+```
+
+Ruby の [claim_rows](../tools/bare_nat_probe.rb) で `given` が証明の型、
+`app(predicate, target)` が宣言の型です。定理の登録まで試すと、
+加算の簡約で一段進みすぎた場合に、どの証明が通ってしまうかが分かります。
+
+以前の既定値で教材用の計算に依存していた場合は、`MiniLean::Prelude.new` または
+`MiniLean::Checker.new(lean_nat: false)` でその動作を選べます。
+古い環境で受理された定理は、既定値を変更しても自動的には再検査されません。
