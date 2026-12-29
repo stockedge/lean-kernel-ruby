@@ -5,7 +5,19 @@ module MiniLean
   # Lean の importModulesCore が .exported で読み込む順序と公開範囲を求める。
   class ImportGraph
     Access = Data.define(:exported, :all)
-    Plan = Data.define(:names, :access)
+    Plan = Data.define(:names, :access, :ir_modules) do
+      # 通常は .olean の補助名を使う。IR を読み込んだ場合は .ir の一覧に置き換える。
+      # 同じ名前が複数のモジュールにあれば、先に読み込んだ番号を残す。
+      def extra_origins(tables)
+        origins = {}
+        names.each_with_index do |source, index|
+          ordinary, ir = tables.fetch(source)
+          entries = ir_modules[source] && ir ? ir : ordinary
+          entries.each { |name| origins[name] ||= index }
+        end
+        origins
+      end
+    end
 
     # meta import の依存先は、宣言が見えなくても実行用の中間表現が必要になる。
     State = Data.define(:exported, :all, :data, :ir) do
@@ -60,10 +72,12 @@ module MiniLean
       end
 
       access = {}
+      ir_modules = {}
       states.each do |name, state|
         access[name] = Access.new(state.exported, state.all) if state.data
+        ir_modules[name] = true if state.ir || state.all
       end
-      Plan.new(names, access)
+      Plan.new(names, access, ir_modules)
     end
   end
 end

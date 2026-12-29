@@ -273,6 +273,11 @@ QUOT の15件では Lean の空の環境を作り、Kernel.Environment.addDeclCo
 モジュール番号が通常の読み込みで 3、`meta import` で 4 になることを照合する。
 どちらも宣言を読めるモジュールは四つである。[読み込み順の図解](advanced.md#meta-import-でモジュール番号が一つずれる理由)を参照。
 
+`IMPORTEXTRA` は [補助名の出所](advanced.md#宣言が見えない名前の出所を探す) を検査する。
+Lean は各モジュールの .olean と .ir の候補を `IRNAMES` に出力する。
+Ruby が計算した名前と番号の組を、公式の検索結果 `IEXTRA` と全件照合する。
+古い保存データに `IRNAMES` がなければ従来の番号を使うため、独立した照合には再抽出が必要となる。
+
 `ruby tools/import_conflicts_probe.rb` は一時ディレクトリで共通の述語を用意し、
 同名の宣言を持つ12個のモジュールを Lean でコンパイルする。各モジュールを
 単独で読み込んで Ruby への入力を作り、二つずつ読み込んだ公式環境を正解とする。

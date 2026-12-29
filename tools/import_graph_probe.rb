@@ -33,6 +33,13 @@ module ImportGraphProbe
       raise "wrong IR dependency" unless names.include?("Init.Tactics") == meta
       raise "private declarations leaked" if rows.access.key?("Init.Tactics")
       puts "IMPORTMETA #{meta} #{target} #{names.index(target)} #{rows.access.size} declaration tables"
+      # この名前は Init.Tactics の .ir にだけ載り、通常の宣言表には届かない。
+      key = "Lean.Parser.Syntax.exact?"
+      header = rows.environment_options.fetch(:import_header)
+      raise "unexpected visible declaration" if header.origins.key?(key)
+      origin = ModuleReplay.from_export(rows).imported_environment.module_name_for(key)
+      raise "wrong IR-only origin" unless origin == (meta ? "Init.Tactics" : nil)
+      puts "IMPORTEXTRA #{meta} #{header.extras.size} #{origin || 'none'}"
     end
   end
 

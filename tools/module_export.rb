@@ -13,7 +13,7 @@ class ModuleExport < Array
 
   # 宣言のファイルだけが書き換わったとき、古いモジュール番号を混ぜない。
   def self.save_header(path, output)
-    lines = output.lines.grep(/^(MODULES|EXTRA|CODEGEN|EXPORTED|ROOTS|SURFACE|EDGES|EFFECTIVE|IMODULES|IEXTRA) /)
+    lines = output.lines.grep(/^(MODULES|EXTRA|CODEGEN|EXPORTED|ROOTS|SURFACE|EDGES|EFFECTIVE|IMODULES|IEXTRA|IRNAMES) /)
     File.binwrite("#{path}.header", Digest::SHA256.file(path).hexdigest + "\n" + lines.join)
   end
 
@@ -61,23 +61,34 @@ class ModuleExport < Array
 
   private
 
-  def read_import_header(lines, roots, names)
+  def read_import_header(lines, roots, plan)
     header = lines.find { |line| line.start_with?("IMODULES ") }
     return unless header
 
     expected = JSON.parse(header.delete_prefix("IMODULES "))
+    names = plan.names
     # 旧ヘッダーには meta import の記録がないため、その版の番号を引き継ぐ。
     names = expected if roots.any? && !roots.first.last.last.is_a?(Array)
     unless names == expected
       i = (0...[names.size, expected.size].max).find { |index| names[index] != expected[index] }
       raise "module order mismatch at #{i}: Ruby #{names[i].inspect}, Lean #{expected[i].inspect}"
     end
-    extras = {}
+    observed = {}
     expected = {}
     lines.grep(/^IEXTRA /).each do |line|
       name, index, result = JSON.parse(line.delete_prefix("IEXTRA "))
-      extras[name] = index
+      observed[name] = index
       expected[name] = result
+    end
+    tables = lines.grep(/^IRNAMES /).to_h do |line|
+      source, ordinary, ir = JSON.parse(line.delete_prefix("IRNAMES "))
+      [source, [ordinary, ir]]
+    end
+    # 旧形式には選択前の二つの表がない。新形式でだけ独立に計算できる。
+    extras = tables.empty? ? observed : plan.extra_origins(tables)
+    unless extras == observed
+      key = (extras.keys | observed.keys).find { |name| extras[name] != observed[name] }
+      raise "auxiliary origin mismatch for #{key}: Ruby #{extras[key].inspect}, Lean #{observed[key].inspect}"
     end
     @import_header = ImportHeader.new(names, {}, extras, expected, !roots.empty?)
     names.each_with_index.to_h
@@ -104,7 +115,7 @@ class ModuleExport < Array
     raise "import graph mismatch: #{(actual.to_a - expected.to_a).first} vs #{(expected.to_a - actual.to_a).first}" unless actual == expected
     public_names = {}
     internal_names = {}
-    indices = read_import_header(lines, roots, plan.names)
+    indices = read_import_header(lines, roots, plan)
     candidates = {}
     each { |_, entry| candidates[entry["name"]] = true if %w[theorem axiom].include?(entry["kind"]) }
     @proof_sources = {}

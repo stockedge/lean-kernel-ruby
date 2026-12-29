@@ -8319,6 +8319,37 @@ Ruby の配列では `pop` が末尾を取り出すので、依存先を逆順�
 `IMODULES` と照合します。古い保存データは `meta` の指定を含まないため、
 当時の配列をそのまま使います。
 
+### 宣言が見えない名前の出所を探す
+
+Lean 4.37.1 で `Init.SizeOf` を `meta import` すると、
+`Lean.Parser.Syntax.exact?` の出所は `Init.Tactics` と分かります。
+ところが、この名前を定数として使うための型は読み込まれていません。
+出所を調べる `module_name_for` と、宣言を探す `find_constant` は
+別々の問いに答えています。
+
+```mermaid
+flowchart TD
+  A["モジュール番号の小さい順に調べる"] --> B{"この経路で IR が必要か"}
+  B -->|いいえ| C[".olean の補助名"]
+  B -->|はい| D{"対応する .ir があるか"}
+  D -->|いいえ| C
+  D -->|はい| E[".ir の補助名"]
+  C --> F["初めて見た名前だけ番号を記録"]
+  E --> F
+  F --> G["補助名から出所を引ける"]
+```
+
+[ImportGraph::Plan#extra_origins](../lib/import_graph.rb) は Ruby のハッシュで
+最初の番号を保持します。`origins[name] ||= index` は番号が 0 でも正しく動きます。
+Ruby では 0 が真として扱われるからです。
+
+通常の `import all` は対象モジュールの IR を要求します。依存先まで同じ扱いに
+なるかは、各辺の `import all` 指定によります。一方、`meta import` の実行には
+非公開の依存先の IR も必要です。各モジュールで .ir の一覧を選んだら、
+.olean の一覧は足しません。両方の出所が登録されている場合、
+[`module_index_for`](../lib/environment.rb) はコード生成用の名前なら補助名の表を、
+それ以外の名前なら宣言の表を先に調べます。
+
 ### 空のモジュールを読み込むと商型の簡約が有効になる
 
 Lean 4.37.1 の `finalizeImport` は、通常は `Init.Prelude` が商型を初期化すると想定し、

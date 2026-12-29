@@ -57,6 +57,39 @@ class ImportGraphTest < Minitest::Test
     assert_equal %w[Types API Internal Base], @graph.plan(roots.reverse).names
   end
 
+  def test_all_loads_the_local_ir_but_meta_also_loads_dependency_ir
+    tables = {
+      "Types" => [["same"], nil], "API" => [["api"], ["meta_api", "same"]],
+      "Internal" => [[], ["hidden_code"]], "Base" => [["ordinary"], ["compiled", "same"]]
+    }
+    normal = @graph.plan([["Base", true, false]])
+    assert_equal({ "same" => 0, "api" => 1, "ordinary" => 2 }, normal.extra_origins(tables))
+    all = @graph.plan([["Base", true, true]])
+    assert_equal({ "same" => 0, "api" => 1, "compiled" => 3 }, all.extra_origins(tables))
+    meta = @graph.plan([["Base", true, false, true]])
+    assert_equal({ "same" => 0, "meta_api" => 1, "hidden_code" => 2, "compiled" => 3 },
+                 meta.extra_origins(tables))
+    refute meta.access.key?("Internal")
+  end
+
+  def test_lean_auxiliary_indices_are_comparison_results_only
+    header = <<~DATA
+      MODULES ["Base"]
+      ROOTS [["Base",[true,[false,true]]]]
+      EDGES ["Base",[]]
+      EFFECTIVE [["Base",[true,false]]]
+      IMODULES ["Base"]
+      IRNAMES ["Base",["public"],["compiled"]]
+      IEXTRA ["compiled",0,0]
+    DATA
+    rows = ModuleExport.new([], header)
+    assert_equal({ "compiled" => 0 }, rows.environment_options.fetch(:import_header).extras)
+    wrong = header.sub('IEXTRA ["compiled",0,0]', 'IEXTRA ["compiled",1,0]')
+    error = assert_raises(RuntimeError) { ModuleExport.new([], wrong) }
+    assert_match(/auxiliary origin mismatch for compiled/, error.message)
+    assert_raises(RuntimeError) { ModuleExport.new([], header.sub('["compiled"]', '[]')) }
+  end
+
   def test_deep_dependency_order_uses_an_explicit_stack
     edges = 4096.times.to_h { |i| [i, i.zero? ? [] : [[i - 1, true, false]]] }
     plan = MiniLean::ImportGraph.new(edges).plan([[4095, true, false]])

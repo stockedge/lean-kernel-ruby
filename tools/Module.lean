@@ -70,6 +70,16 @@ private unsafe def exportEntry (c : ConstantInfo) : Json := Id.run do
     ("deps", toJson (deps.map exportName)), ("unsafe", toJson c.isUnsafe),
     ("partial", toJson c.isPartial)]
 
+-- 通常の宣言表とは別に、実行用の .ir が持つ補助名の一覧を読み取る。
+-- .ir は .ir.sig とオブジェクトを共有するため、この順序でまとめて開く。
+private def irExtraNames (name : Name) : IO (Option (Array Name)) := do
+  let file ← findOLean name
+  let sig := file.withExtension "ir.sig"
+  unless ← sig.pathExists do return none
+  let parts ← readModuleDataParts #[sig, file.withExtension "ir"]
+  let some (data, _) := parts.back? | throw <| IO.userError s!"missing IR data for {name}"
+  return some data.extraConstNames
+
 set_option maxHeartbeats 0 in
 #eval show CoreM Unit from do
   let env ← getEnv
@@ -120,6 +130,11 @@ set_option maxHeartbeats 0 in
     if needed.contains name then
       for c in data.constants do wanted := wanted.insert c.name
       for n in data.extraConstNames do wanted := wanted.insert n
+      let ir ← irExtraNames name
+      for n in ir.getD #[] do wanted := wanted.insert n
+      let tables := Json.arr #[toJson (exportName name), toJson (data.extraConstNames.map exportName),
+        toJson (ir.map fun ns => ns.map exportName)]
+      IO.println ("IRNAMES " ++ tables.compress)
   -- 非公開の定義が利用側では出所だけを持つ補助名になる場合もある。
   for n in wanted do
     if let some idx := imported.toKernelEnv.importedExtraConsts.findExtraModIdxCached? n then
