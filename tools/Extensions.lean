@@ -31,3 +31,26 @@ private def report (label : String) (env : Environment) : IO Unit := do
   report "restored" first
   report "sibling" (secondCounter.setState first 20)
   report "baseAgain" base
+
+private def reportAsync (label : String) (env : Environment) : IO Unit := do
+  let values := [secondCounter.getState env, env.trackedGen, sharedCounter.getState env,
+    sharedCounter.getState env (asyncMode := .local),
+    mainView.getState env (asyncDecl := `Job), workerView.getState env (asyncDecl := `Job),
+    mainView.getState env (asyncMode := .sync), workerView.getState env (asyncMode := .sync)]
+  IO.println s!"ASYNC {label} {(toJson values).compress}"
+
+#eval show IO Unit from do
+  let base ← mkEmptyEnvironment
+  let job ← base.addConstAsync `Job .axiom
+  let worker := secondCounter.setState job.asyncEnv 99
+  let worker := sharedCounter.modifyState worker (· + 7)
+  let worker := workerView.modifyState worker (fun _ => 23) (asyncDecl := `Job)
+  let decl := Declaration.axiomDecl {
+    name := `Job, levelParams := [], type := mkSort .one, isUnsafe := false }
+  let .ok done := worker.addDeclCore 0 10000 decl none | throw <| IO.userError "Job"
+  job.commitCheckEnv done
+  reportAsync "joined" job.mainEnv
+  let main := mainView.modifyState job.mainEnv (fun _ => 42) (asyncDecl := `Job)
+  let main := sharedCounter.modifyState main (· * 2)
+  reportAsync "updated" main
+  reportAsync "worker" done

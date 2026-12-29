@@ -36,6 +36,51 @@ class ExtensionTest < Minitest::Test
     assert_raises(MiniLean::Error) { local.get_state(MiniLean::Checker.new) }
   end
 
+  def test_worker_keeps_local_writes_separate_and_commits_checked_updates
+    local = MiniLean::EnvExtension.new(10, mode: :local, track_gen: true)
+    shared = MiniLean::EnvExtension.new(5, mode: :sync)
+    by_name = MiniLean::EnvExtension.new(0, mode: :async_worker)
+    base = MiniLean::Checker.new(extensions: [local, shared, by_name])
+    job = base.add_decl_async(:axiom, name: "Job", type: base.sort(1)) do |worker|
+      worker = local.set_state(worker, 99)
+      worker = shared.modify_state(worker) { |n| n + 7 }
+      by_name.set_state(worker, 23, async_decl: "Job")
+    end
+    joined = job.value
+    refute base.contains_constant?("Job")
+    assert_equal base.sort(1), joined.kernel_check(base.const("Job"))
+    assert_equal 10, local.get_state(joined)
+    assert_equal 0, joined.tracked_gen
+    assert_equal 23, by_name.get_state(joined, async_decl: "Job")
+    assert_equal 0, by_name.get_state(joined, mode: :local)
+    main = shared.modify_state(joined) { |n| n * 2 }
+    assert_equal 10, shared.get_state(main, mode: :local)
+    assert_equal 24, shared.get_state(main)
+    assert_equal 24, shared.get_state(main.to_kernel_env)
+    assert_equal 5, shared.get_state(base)
+  end
+
+  def test_worker_failure_does_not_publish_state_or_declarations
+    main = MiniLean::EnvExtension.new(0)
+    state = MiniLean::EnvExtension.new(1, mode: :async_worker)
+    base = MiniLean::Checker.new(extensions: [main, state])
+    assert_raises(MiniLean::Error) { state.get_state(base) }
+    assert_raises(ArgumentError) { MiniLean::EnvExtension.new(0, mode: :async_worker, track_gen: true) }
+    [->(w) { main.set_state(w, 3) },
+     ->(w) { state.set_state(w, 3, async_decl: "Other") },
+     ->(_) { base }].each do |prepare|
+      task = base.add_decl_async(:axiom, name: "Job", type: base.sort(1), &prepare)
+      assert_raises(MiniLean::Error) { task.value }
+    end
+    failed = base.add_decl_async(:axiom, name: "Job", type: base.const("Missing")) do |worker|
+      state.set_state(worker, 9, async_decl: "Job")
+    end
+    error = assert_raises(MiniLean::Error) { failed.value }
+    assert_equal :unknownConstant, error.kind
+    refute base.contains_constant?("Job")
+    assert_equal 1, state.get_state(base, mode: :sync)
+  end
+
   def test_mutable_inputs_cannot_change_saved_state
     data = { labels: [String.new("x")] }
     ext = MiniLean::EnvExtension.new(data, track_gen: true)

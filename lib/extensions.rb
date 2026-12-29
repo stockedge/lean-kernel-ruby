@@ -4,10 +4,14 @@ module MiniLean
   # 登録したオブジェクト自身が拡張の識別子。同じ初期値を持つ拡張も区別する。
   class EnvExtension
     attr_reader :mode
+    ASYNC = %i[async_main async_worker].freeze
+    MODES = (%i[main_only local sync] + ASYNC).freeze
 
     def initialize(initial, mode: :main_only, track_gen: false)
-      raise ArgumentError, "unknown extension mode" unless %i[main_only local sync].include?(mode)
-      raise ArgumentError, "sync extensions cannot track generations" if mode == :sync && track_gen
+      raise ArgumentError, "unknown extension mode" unless MODES.include?(mode)
+      if track_gen && !%i[main_only local].include?(mode)
+        raise ArgumentError, "only local and main_only extensions can track generations"
+      end
 
       @mode = mode
       @track_gen = track_gen
@@ -18,23 +22,32 @@ module MiniLean
     Entry = Data.define(:state, :generation)
 
     def initial_entry = Entry.new(@initial, @track_gen ? 0 : nil)
-    def get_state(env) = env.extension_entry(self).state
+    def get_state(env, mode: @mode, async_decl: nil)
+      env.extension_entry(self, mode: mode, async_decl: async_decl).state
+    end
 
     def get_gen(env)
       env.extension_entry(self).generation || raise(Error, "extension does not track generations")
     end
 
-    def set_state(env, value)
-      modify_state(env) { value }
+    def set_state(env, value, **options)
+      modify_state(env, **options) { value }
     end
 
-    def modify_state(env, bump_gen: true)
+    def modify_state(env, bump_gen: true, mode: @mode, async_decl: nil)
+      env.validate_extension_write(mode, async_decl)
       old = env.extension_entry(self)
       state = snapshot(yield old.state)
       generation = old.generation
       generation += 1 if generation && bump_gen
+      entry = Entry.new(state, generation)
+      # 同期更新は両方の表に同じ関数を適用する。直前の値が異なることがある。
+      if mode == :sync || ASYNC.include?(mode)
+        checked = env.extension_entry(self, mode: :sync)
+        updated = checked.equal?(old) ? entry : checked.with(state: snapshot(yield checked.state))
+      end
       env.extend_environment do |branch|
-        branch.send(:write_extension, self, Entry.new(state, generation))
+        branch.send(:write_extension, self, entry, updated)
       end
     end
 
@@ -53,8 +66,49 @@ module MiniLean
   end
 
   module Extensions
-    def extension_entry(extension)
-      @extensions.fetch(extension) { raise Error, "extension not registered in this environment" }
+    def extension_entry(extension, mode: :local, async_decl: nil)
+      validate_extension_access(mode, async_decl)
+      table = case mode
+              when :sync then @checked_extensions
+              when :async_worker then @worker_states.fetch(async_decl, @extensions)
+              else @extensions
+              end
+      table.fetch(extension) { raise Error, "extension not registered in this environment" }
+    end
+
+    def validate_extension_write(mode, name)
+      validate_extension_access(mode, name)
+      return unless @async_prefix
+      raise Error, "main_only extension on worker" if mode == :main_only
+      if EnvExtension::ASYNC.include?(mode)
+        valid = mode == :async_worker && name == @async_prefix
+        valid ||= mode == :async_main && name.start_with?("#{@async_prefix}.")
+        raise Error, "extension write outside async declaration" unless valid
+      end
+    end
+
+    # 宣言の検査は独立した枝で行う。Thread#value は成功時に新しい環境を返し、
+    # 検査失敗時には例外を呼び出し元に伝える。
+    def add_decl_async(kind, name:, **data, &prepare)
+      raise Error, "expected a declaration name" unless name.is_a?(String) && !name.empty?
+      if @async_prefix && !name.start_with?("#{@async_prefix}.")
+        raise Error, "declaration outside async prefix"
+      end
+      name = name.dup.freeze
+      input = declaration_snapshot(data)
+      parent = Branch.new(@extensions, @async_prefix, @worker_token)
+      worker = dup
+      worker.send(:enter_worker, name)
+      Thread.new do
+        Thread.current.report_on_exception = false
+        prepared = prepare ? prepare.call(worker) : worker
+        unless prepared.is_a?(Checker) && prepared.send(:worker_token).equal?(worker.send(:worker_token))
+          raise Error, "expected environment from this worker"
+        end
+        done = prepared.add_decl_core(kind, name: name, **input)
+        done.send(:finish_worker, parent, name)
+        done
+      end
     end
 
     # 各世代はゼロから始まり、追跡対象の書き込みごとに一つだけ増える。
@@ -69,20 +123,43 @@ module MiniLean
 
     private
 
+    Branch = Data.define(:extensions, :prefix, :token)
+    attr_reader :worker_token
+
+    def validate_extension_access(mode, name)
+      raise Error, "unknown extension mode" unless EnvExtension::MODES.include?(mode)
+      if EnvExtension::ASYNC.include?(mode) && (!name.is_a?(String) || name.empty?)
+        raise Error, "missing async declaration"
+      end
+    end
+
+    def enter_worker(name)
+      @async_prefix = name
+      @worker_token = Object.new
+    end
+
+    def finish_worker(parent, name)
+      @worker_states = @worker_states.merge(name => @extensions).freeze
+      @extensions = parent.extensions
+      @async_prefix = parent.prefix
+      @worker_token = parent.token
+    end
+
     def register_extensions(extensions)
       @extensions = extensions.to_h { |extension| [extension, extension.initial_entry] }.freeze
       @checked_extensions = @extensions
+      @worker_states = {}.freeze
     end
 
-    def write_extension(extension, entry)
+    def write_extension(extension, entry, checked)
       @extensions = @extensions.merge(extension => entry).freeze
-      if extension.mode == :sync
-        @checked_extensions = @checked_extensions.merge(extension => entry).freeze
-      end
+      @checked_extensions = @checked_extensions.merge(extension => checked).freeze if checked
     end
 
     def restore_checked_extensions
       @extensions = @checked_extensions
+      @worker_states = {}.freeze
+      @async_prefix = @worker_token = nil
     end
   end
 end

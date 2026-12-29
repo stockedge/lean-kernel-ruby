@@ -17,7 +17,7 @@ module ExtensionProbe
       path = [dir, ENV["LEAN_PATH"]].compact.join(File::PATH_SEPARATOR)
       out, status = Open3.capture2e({ "LEAN_PATH" => path }, "lean", "tools/Extensions.lean")
       abort out unless status.success?
-      out.lines.grep(/^EXT /).map(&:strip)
+      out.lines.grep(/^(EXT|ASYNC) /).map(&:strip)
     end
   end
 
@@ -46,9 +46,33 @@ module ExtensionProbe
     end
   end
 
+  def async_rows
+    local = MiniLean::EnvExtension.new(10, mode: :local, track_gen: true)
+    shared = MiniLean::EnvExtension.new(5, mode: :sync)
+    main_view = MiniLean::EnvExtension.new(0, mode: :async_main)
+    worker_view = MiniLean::EnvExtension.new(0, mode: :async_worker)
+    base = MiniLean::Checker.new(extensions: [local, shared, main_view, worker_view])
+    worker = nil
+    job = base.add_decl_async(:axiom, name: "Job", type: base.sort(1)) do |env|
+      env = local.set_state(env, 99)
+      env = shared.modify_state(env) { |n| n + 7 }
+      worker = worker_view.set_state(env, 23, async_decl: "Job")
+    end
+    joined = job.value
+    main = main_view.set_state(joined, 42, async_decl: "Job")
+    updated = shared.modify_state(main) { |n| n * 2 }
+    { joined: joined, updated: updated, worker: worker }.map do |label, env|
+      values = [local.get_state(env), env.tracked_gen, shared.get_state(env),
+                shared.get_state(env, mode: :local), main_view.get_state(env, async_decl: "Job"),
+                worker_view.get_state(env, async_decl: "Job"), main_view.get_state(env, mode: :sync),
+                worker_view.get_state(env, mode: :sync)]
+      "ASYNC #{label} #{JSON.generate(values)}"
+    end
+  end
+
   def compare
     expected = official_rows
-    actual = ruby_rows
+    actual = ruby_rows + async_rows
     abort "extension mismatch: #{expected - actual} vs #{actual - expected}" unless expected == actual
     puts actual
   end

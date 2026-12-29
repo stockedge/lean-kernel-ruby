@@ -7123,10 +7123,58 @@ Ruby 版は [EnvExtension](../lib/extensions.rb) の登録先を `Checker.new` �
 | `:local` | する | しない | 任意 |
 | `:sync` | する | する | 不可 |
 
-この表は同期的に宣言を追加する場合の動作です。非同期タスク間の状態の統合や、
-拡張を `.olean` に保存して再読み込みする機能は未対応です。
+この表は同期的に宣言を追加する場合の動作です。拡張を `.olean` に保存して
+再読み込みする機能は未対応です。
 
 `ruby tools/extension_probe.rb` は [Lean の初期化モジュール](../tools/ExtensionSetup.lean) を
-一時ディレクトリでコンパイルし、[公式版の11地点](../tools/Extensions.lean) と
+一時ディレクトリでコンパイルし、[公式版の同期11地点と非同期3地点](../tools/Extensions.lean) と
 [Ruby の状態](../tools/extension_probe.rb) を照合します。
 宣言を追加した後も、現在の枝と検査済み環境の二つを区別して観察します。
+
+### 別のスレッドで宣言を検査する
+
+`add_decl_async` は宣言の入力と環境を分岐時に複製し、Ruby の `Thread` を返します。
+ブロックは作業側の環境を受け取り、拡張を変更した環境を返します。
+その枝で宣言の検査に成功すると、`job.value` から新しい環境を取得できます。
+失敗した場合は `job.value` が例外を送出し、元の環境には宣言も状態の変更も残りません。
+
+```ruby
+require_relative "lib/checker"
+
+shared = MiniLean::EnvExtension.new(5, mode: :sync)
+notes = MiniLean::EnvExtension.new(0, mode: :async_worker)
+base = MiniLean::Checker.new(extensions: [shared, notes])
+job = base.add_decl_async(:axiom, name: "Job", type: base.sort(1)) do |worker|
+  worker = shared.modify_state(worker) { |n| n + 7 }
+  notes.set_state(worker, 23, async_decl: "Job")
+end
+joined = job.value
+updated = shared.modify_state(joined) { |n| n * 2 }
+p shared.get_state(updated)                    # 24
+p shared.get_state(updated, mode: :local)      # 10
+p notes.get_state(updated, async_decl: "Job")  # 23
+```
+
+```mermaid
+flowchart LR
+  A["初期値 5"] --> B["メイン側の値 5"]
+  A --> C["作業側で 7 を足す"]
+  C --> D["検査済みの値 12"]
+  B -->|2 倍| E["local で読むと 10"]
+  D -->|2 倍| F["sync で読むと 24"]
+```
+
+メイン側と検査済みの値が異なると、`modify_state` は両方に同じ関数を適用します。
+ブロックを2回呼ぶ場合があるため、ファイルへの書き込みなど副作用を含めずに書きます。
+
+| モード | 非同期検査での振る舞い |
+|---|---|
+| `:main_only` | 作業側からの更新を拒否する |
+| `:local` | 作業側の世代番号と値はメイン側に持ち込まない |
+| `:sync` | 合流後に読むと検査済みの値が得られる |
+| `:async_main` | 宣言名を指定し、メイン側の状態を読む |
+| `:async_worker` | 宣言名を指定し、その宣言を検査した枝の状態を読む |
+
+公式版の `addConstAsync` は型の公開、定数の公開、検査完了を別の段階で扱います。
+ここで照合したのは検査完了後の状態です。Ruby 版には途中で型だけを公開する機能や、
+検査中の宣言名を別タスクが参照して待機する機能はまだありません。

@@ -7,3 +7,5 @@ initialize secondCounter : EnvExtension Nat ←
   registerEnvExtension (pure 10) (asyncMode := .local) (trackGen := true)
 initialize scratchCounter : EnvExtension Nat ← registerEnvExtension (pure 0)
 initialize sharedCounter : EnvExtension Nat ← registerEnvExtension (pure 5) (asyncMode := .sync)
+initialize mainView : EnvExtension Nat ← registerEnvExtension (pure 0) (asyncMode := .async .mainEnv)
+initialize workerView : EnvExtension Nat ← registerEnvExtension (pure 0) (asyncMode := .async .asyncEnv)
