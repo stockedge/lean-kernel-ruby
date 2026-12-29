@@ -239,7 +239,10 @@ module MiniLean
           pending << [consecutive ? :binder : :compare, a[2], b[2], inner]
         when :compare
           unless a.first == b.first && %w[pi lam mdata].include?(a.first)
-            return false unless equal_terms?(a, b, context)
+            # f (fun x => f (fun y => ...)) では、適用の比較から再びここに戻る。
+            # 束縛を抜けるところで戻り先を保存し、Ruby のスタックだけを分ける。
+            matched = @comparisons.with_comparison_branch { equal_terms?(a, b, context) }
+            return false unless matched
             next
           end
 

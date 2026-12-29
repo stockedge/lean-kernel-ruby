@@ -7100,6 +7100,45 @@ flowchart TD
 この境界は上の宣言を使った測定値です。フィールド数や型が変われば、
 同じ段数でも型検査に必要な深さは変わり得ます。
 
+### 関数適用とラムダ式が交互に現れるとき
+
+`observeLambda : (Nat → Nat) → Nat` は、本体のない定数とします。
+次の式の一番内側で `x` を参照すると、束縛変数の番号は 2 になります。
+手前に `z` と `y` の二つの束縛があるためです。
+
+```lean
+axiom observeLambda : (Nat → Nat) → Nat
+
+example :
+    (fun x : Nat => observeLambda (fun y => observeLambda (fun z => x))) =
+    (fun x : Nat => observeLambda (fun y => observeLambda (fun z => (fun a => a) x))) :=
+  rfl
+```
+
+```mermaid
+flowchart TD
+  A["外側の λ で x を導入"] --> B["observeLambda の引数を比較"]
+  B --> C["λ で y を導入"]
+  C --> D["observeLambda の引数を比較"]
+  D --> E["λ で z を導入"]
+  E --> F["左は #2、右は恒等関数を #2 に適用"]
+  F --> G["右を β 簡約すると両方とも x"]
+```
+
+右辺の最後の `x` を `z` にすると、右は変数番号 0 になり、比較は失敗します。
+[compare_binders](../lib/reduction.rb) は、ラムダ式の本体が関数適用のときに
+一般の比較処理へ戻ります。ここで [with_comparison_branch](../lib/comparison_cache.rb)
+を通ることで、交互に現れる式でも Ruby の呼び出しが一つのスタックに集中しません。
+
+同じ `x` を外側の文脈で探すには、使っていない束縛を二つ越え、番号を 2 から 0 に戻します。
+`@shifted_ids` は式の番号と移動量を組にして、付け替え後の式の番号を保存します。
+比較結果を探すときは移動先の文脈も使います。別のラムダ式で導入された変数も
+番号 0 になり得るので、式の番号だけで比較結果を共有すると別の変数を取り違えます。
+
+`ruby tools/regular_probe.rb` の `ALTSCOPE` 行は外側と内側の変数を区別する試験です。
+`ALTAPP` 行は最深部の値を比較し、`ALTDEPTH` 行はその式を型の引数に使った宣言を
+再帰上限の前後で検査します。1,024 段の例では上限 128 で深さ超過、129 で受理となります。
+
 ## 空の環境で射影を検査する
 
 Ruby の `proj("Nat", 0, nat(0))` は「自然数 0 から第 0 フィールドを取り出す」という項です。

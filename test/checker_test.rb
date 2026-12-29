@@ -75,6 +75,14 @@ class CheckerTest < Minitest::Test
     refute @k.equal_terms?(f, lam(@n, app(f, nat(0))))
   end
 
+  def test_alternating_application_and_lambda_do_not_exhaust_the_ruby_stack
+    observe = @k.declare("observe", pi(pi(@n, @n), @n))
+    wrap = ->(leaf) { 1024.times.reduce(leaf) { |body, _| app(observe, lam(@n, body)) } }
+    left = wrap.call(nat(0))
+    assert @k.kernel_is_def_eq?(left, wrap.call(const("Nat.zero")))
+    refute @k.kernel_is_def_eq?(left, wrap.call(nat(1)))
+  end
+
   def test_eta_expansion_shares_limits_across_fibers
     count = 64
     fn = @k.declare("etaFn", count.times.reduce(@n) { |type, _| pi(@n, type) })

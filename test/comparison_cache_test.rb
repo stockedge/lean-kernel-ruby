@@ -164,6 +164,21 @@ class ComparisonCacheTest < Minitest::Test
     assert_equal n, cache.cached_type([*renamed, true], [])
   end
 
+  def test_renumbering_is_reused_without_merging_sibling_scopes
+    cache = MiniLean::ComparisonCache.new
+    n = const("Nat")
+    first = cache.extend_context([], n)
+    second = cache.extend_context([], n)
+    a = cache.extend_context(first, n)
+    b = cache.extend_context(second, n)
+    assert cache.equivalent?(var(1), nat(0), a) { true }
+    def cache.shift(*) = raise("repeated renumbering")
+    assert cache.known_equal?(var(1), nat(0), a)
+    refute cache.known_equal?(var(1), nat(0), b)
+    assert cache.known_equal?(var(0), nat(0), first)
+    refute cache.known_equal?(var(0), nat(0), second)
+  end
+
   def test_pair_reuses_only_the_bindings_referenced_on_each_side
     cache = MiniLean::ComparisonCache.new
     n = const("Nat")

@@ -7,6 +7,43 @@ structure ProbeWrap where
 def boxA (n : Nat) : ProbeWrap := ⟨n⟩
 def boxB (n : Nat) : ProbeWrap := ⟨n⟩
 
+axiom observeLambda : (Nat → Nat) → Nat
+axiom observeIndex : Nat → Type
+
+-- 関数適用と λ が交互に現れる。最深部が同じ値の場合と違う値の場合を比べる。
+#eval show CoreM Unit from do
+  let base ← getEnv
+  let n := mkConst ``Nat
+  let index := mkApp (mkConst ``observeIndex)
+  for count in [8, 16, 512, 1024] do
+    let wrap := fun leaf => (List.range count).foldl (fun t _ =>
+      mkApp (mkConst ``observeLambda) (mkLambda `x .default n t)) leaf
+    let lhs := wrap (mkRawNatLit 0)
+    let rhs := wrap (mkConst ``Nat.zero)
+    for (label, other) in [("same", rhs), ("different", wrap (mkRawNatLit 1))] do
+      let answer ← ofExceptKernelException (Kernel.isDefEq base {} lhs other)
+      IO.println s!"ALTAPP {count} {label} {answer}"
+    let witness := Declaration.axiomDecl ⟨⟨`observeWitness, [], index rhs⟩, false⟩
+    let .ok env := base.addDeclCore 0 10000 witness none | throwError "invalid witness"
+    let decl := Declaration.defnDecl {
+      name := `etaResult, levelParams := [], type := index lhs,
+      value := mkConst `observeWitness, hints := .opaque, safety := .safe }
+    let lower := (count / 8).toUSize
+    for depth in [lower, lower + 1] do
+      let result := match env.addDeclCore 0 depth decl none with
+        | .ok _ => "ok"
+        | .error .deepRecursion => "depth"
+        | .error _ => "other"
+      IO.println s!"ALTDEPTH {count} {depth} {result}"
+  for count in [8, 16, 128] do
+    let wrap := fun leaf => mkLambda `outer .default n ((List.range count).foldl (fun t _ =>
+      mkApp (mkConst ``observeLambda) (mkLambda `inner .default n t)) leaf)
+    let outer := mkBVar count
+    let identity := mkLambda `x .default n (mkBVar 0)
+    for (label, body) in [("outer", mkApp identity outer), ("inner", mkBVar 0)] do
+      let answer ← ofExceptKernelException (Kernel.isDefEq base {} (wrap outer) (wrap body))
+      IO.println s!"ALTSCOPE {count} {label} {answer}"
+
 structure EtaBox (α : Type) where
   value : α
 

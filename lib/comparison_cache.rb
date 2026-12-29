@@ -12,6 +12,7 @@ module MiniLean
       @alpha_index = TermIndex.new(ignore_binder_names: true)
       @parents = {}
       @nearest = {}
+      @shifted_ids = {}
       @types = {}
       @known = {}
       @heads = {}
@@ -214,7 +215,11 @@ module MiniLean
           skip += 1
         end
       end
-      id = @alpha_index.id(shift(term, -skip)) if skip.positive?
+      if skip.positive?
+        # 同じ部分式を同じ段数だけ移すと変数番号も同じになる。
+        # 式の番号だけを再利用し、変数が指す文脈は毎回区別する。
+        id = @shifted_ids[[id, skip]] ||= @alpha_index.id(shift(term, -skip))
+      end
       [[id, scope], skip]
     end
 

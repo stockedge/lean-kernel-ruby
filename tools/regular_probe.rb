@@ -43,6 +43,42 @@ module RegularProbe
     end
   end
 
+  def alternating_cases(counts = [8, 16, 512, 1024])
+    base = MiniLean::Prelude.new
+    n = const("Nat")
+    observe = base.declare("observeLambda", pi(pi(n, n), n))
+    index = base.declare("observeIndex", pi(n, sort(1)))
+    counts.flat_map do |count|
+      k = base.dup
+      wrap = ->(leaf) { count.times.reduce(leaf) { |term, _| app(observe, lam(n, term)) } }
+      left = wrap.call(nat(0))
+      right = wrap.call(const("Nat.zero"))
+      rows = { same: right, different: wrap.call(nat(1)) }.map do |label, other|
+        "ALTAPP #{count} #{label} #{k.kernel_is_def_eq?(left, other)}"
+      end
+      witness = k.declare("observeWitness", app(index, right))
+      lower = count / 8
+      [lower, lower + 1].each do |depth|
+        result = registration(k, app(index, left), witness, depth)
+        rows << "ALTDEPTH #{count} #{depth} #{result}"
+      end
+      rows
+    end
+  end
+
+  def alternating_scopes
+    k = MiniLean::Prelude.new
+    n = const("Nat")
+    observe = k.declare("observeLambda", pi(pi(n, n), n))
+    [8, 16, 128].flat_map do |count|
+      wrap = ->(leaf) { lam(n, count.times.reduce(leaf) { |term, _| app(observe, lam(n, term)) }) }
+      left = wrap.call(var(count))
+      { outer: app(lam(n, var(0)), var(count)), inner: var(0) }.map do |label, body|
+        "ALTSCOPE #{count} #{label} #{k.kernel_is_def_eq?(left, wrap.call(body))}"
+      end
+    end
+  end
+
   def box_cases(counts = [8, 16, 512, 1024])
     base = MiniLean::Prelude.new
     box = const("EtaBox")
@@ -110,8 +146,8 @@ module RegularProbe
   def compare
     out, status = Open3.capture2e("lean", File.join(__dir__, "Regular.lean"))
     abort out unless status.success?
-    official = out.lines.grep(/^(BOXETA|BOXDEPTH|ETADEEP|ETADEPTH|PROJ|CALL) /).map(&:strip)
-    actual = box_cases + eta_cases + projection_cases + cases
+    official = out.lines.grep(/^(ALTAPP|ALTDEPTH|ALTSCOPE|BOXETA|BOXDEPTH|ETADEEP|ETADEPTH|PROJ|CALL) /).map(&:strip)
+    actual = alternating_cases + alternating_scopes + box_cases + eta_cases + projection_cases + cases
     abort "Lean #{official - actual} Ruby #{actual - official}" unless official == actual
     puts actual
   end
