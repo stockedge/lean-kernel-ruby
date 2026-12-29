@@ -86,6 +86,22 @@ module QuotientProbe
     rows
   end
 
+  def limit_cases
+    parent = prepare("valid")
+    { budget: nil, cancel: -> { true } }.map do |label, token|
+      # 同じスレッドで次の公理を検査し、商型の登録が予算を消費したか調べる。
+      Thread.new do
+        child = parent.add_decl_core(:quotient, max_heartbeats: 1, max_rec_depth: 1, cancelled: token)
+        after = child.add_decl_core(:axiom, name: "AfterQuot", type: sort(0), max_heartbeats: 1, max_rec_depth: 1)
+        "QLIMIT #{label} ok #{after.contains_constant?('AfterQuot')}"
+      rescue MiniLean::HeartbeatExceeded
+        "QLIMIT #{label} timeout"
+      rescue MiniLean::Interrupted
+        "QLIMIT #{label} interrupt"
+      end.value
+    end
+  end
+
   def compare_environments(out)
     parent = prepare("valid")
     child = parent.extend_environment { |k| k.install_quotient(include_sound: false) }
@@ -104,6 +120,10 @@ module QuotientProbe
     out, status = Open3.capture2e("lean", "tools/Quotient.lean")
     abort out unless status.success?
     compare_environments(out)
+    limits = out.lines.grep(/^QLIMIT /).map(&:strip)
+    actual = limit_cases
+    abort "Lean #{limits} Ruby #{actual}" unless limits == actual
+    puts limits
     rows = out.lines.grep(/^QUOT /)
     modes = %w[missing axiom empty two extra mono type beta valid repeat Quot Quot.mk Quot.lift Quot.ind Quot.sound]
     abort "missing quotient probes" unless rows.map { |line| line.split[1] } == modes

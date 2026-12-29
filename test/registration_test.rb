@@ -30,6 +30,20 @@ class RegistrationTest < Minitest::Test
     assert_equal ["motive", "default"], k.constant_info("VoidCase.rec").type.drop(3)
   end
 
+  def test_quotient_registration_preserves_the_next_heartbeat
+    assert_equal ["QLIMIT budget ok true", "QLIMIT cancel ok true"], QuotientProbe.limit_cases
+  end
+
+  def test_builtin_quotient_signatures_are_well_typed
+    parent = QuotientProbe.prepare("valid")
+    child = parent.add_decl_core(:quotient)
+    %w[Quot Quot.mk Quot.lift Quot.ind].each do |name|
+      assert_unknown(parent, name)
+      info = child.constant_info(name)
+      child.with_levels(info.levels) { refute_nil child.universe(info.type) }
+    end
+  end
+
   def test_quotient_needs_equality_and_one_reflexive_constructor
     %w[missing axiom empty two extra mono type beta].each do |mode|
       k = QuotientProbe.prepare(mode)

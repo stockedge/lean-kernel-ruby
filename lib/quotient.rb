@@ -14,6 +14,7 @@ module MiniLean
 
       check_equality_family
       KINDS.each_key { |name| check_name(name) }
+      closed_declaration!
       previous = @schemes
       @schemes = previous.dup
       begin
@@ -58,8 +59,11 @@ module MiniLean
       base = [alpha, [r, relation, "r"]]
       quotient = app(const("Quot", :u), a, r)
       mk = app(const("Quot.mk", :u), a, r)
-      polymorphic("Quot", [:u], close(base, sort(:u)))
-      polymorphic("Quot.mk", [:u], close(base, pi(a, quotient, name: "a")))
+      # quot.cpp の add_core と同様、内部で組み立てた四つの型だけを直接登録する。
+      # 通常の polymorphic を通すと型検査のたびにハートビートを消費する。
+      levels = [:u].freeze
+      @schemes["Quot"] = [levels, close(base, sort(:u)), nil]
+      @schemes["Quot.mk"] = [levels, close(base, pi(a, quotient, name: "a")), nil]
 
       # lift と ind は商の値から関係 r を推論できる。
       implicit_base = [alpha, [r, relation, "r", "implicit"]]
@@ -68,12 +72,13 @@ module MiniLean
       respects = close([[x, a, "a"], [y, a, "b"]], pi(app(r, x, y), images, name: "a"))
       inputs = implicit_base + [[b, sort(:v), "β", "implicit"], [f, pi(a, b, name: "a"), "f"],
                                 [local, respects, "a"]]
-      polymorphic("Quot.lift", %i[u v], close(inputs, pi(quotient, b, name: "a")))
+      lift = close(inputs, pi(quotient, b, name: "a"))
+      @schemes["Quot.lift"] = [%i[u v].freeze, lift, nil]
 
       predicate = pi(quotient, sort(0), name: "a")
       case_mk = close([[x, a, "a"]], app(p, app(mk, x)))
       induction = implicit_base + [[p, predicate, "β", "implicit"], [local, case_mk, "mk"], [q, quotient, "q"]]
-      polymorphic("Quot.ind", [:u], close(induction, app(p, q)))
+      @schemes["Quot.ind"] = [levels, close(induction, app(p, q)), nil]
 
       return unless include_sound
       equality = app(const("Eq", :u), quotient, app(mk, x), app(mk, y))

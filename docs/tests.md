@@ -363,3 +363,8 @@ ruby tools/utf8_probe.rb は [Lean 側](../tools/Utf8.lean) と Ruby 側に
 同じ局所変数 xs : List Char を導入する。13種類の符号位置を Char.ofNat に渡し、
 その文字を xs の前に追加する。文字列の外側のコンストラクタ、先頭のバイト列、
 残りの列と xs の符号化との定義的等価性を比較する。ruby tools/upstream.rb にも含まれる。
+
+### 商型登録の計算予算
+
+`ruby tools/quotient_probe.rb` の QLIMIT は、商型と直後の公理の登録結果を
+Lean と Ruby で照合する。中断要求の有無を変えた二例の読み方は [発展編の第147節](advanced.md#147-商型を登録した直後にもう一つ公理を追加できるか) を参照。

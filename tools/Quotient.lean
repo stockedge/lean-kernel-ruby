@@ -42,6 +42,17 @@ private def reportQuot (mode : String) (result : Except Kernel.Exception Kernel.
     let result := add env .quotDecl
     reportQuot mode result
     if mode == "valid" then
+      let token ← IO.CancelToken.new
+      token.set
+      let ax := Declaration.axiomDecl ⟨⟨`AfterQuot, [], mkSort .zero⟩, false⟩
+      for (label, cancel) in [("budget", none), ("cancel", some token)] do
+        let result := (Task.spawn (prio := .dedicated) fun _ =>
+          match env.addDeclCore 1 1 .quotDecl cancel with
+          | .ok child => s!"ok {(child.addDeclCore 1 1 ax none).isOk}"
+          | .error .deterministicTimeout => "timeout"
+          | .error .interrupted => "interrupt"
+          | .error _ => "other").get
+        IO.println s!"QLIMIT {label} {result}"
       let .ok ready := result | throw (IO.userError "missing quotient")
       -- 空の環境から始めたので、ここにある定数はすべて今回追加したもの。
       for (label, branch) in [("parent", env), ("child", ready)] do
