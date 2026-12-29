@@ -161,8 +161,20 @@ class DiagnosticTest < Minitest::Test
     assert_equal [[0, 1], ["a.b»", 2]], levels.name_order_key("«~#a.b%BB».2")
   end
 
+  def test_kernel_universe_order_changes_declaration_acceptance
+    params = %i[z a.a]
+    x, y = params.map { |name| [:succ, name] }
+    source = @k.polymorphic("Source", params, sort([:max, x, y]))
+    error = assert_raises(MiniLean::Error) do
+      @k.add_decl_core(:definition, name: "Target", levels: params, type: sort([:imax, x, y]), value: source)
+    end
+    assert_equal :declTypeMismatch, error.kind
+    child = @k.add_decl_core(:definition, name: "Target", levels: params, type: sort([:imax, y, x]), value: source)
+    assert child.find_constant("Target")
+  end
+
   def test_universe_name_order
-    names = %i[[anonymous] 3 z.10.3 a.2 a.10 z.1 a.b.12 «» a «a.b» z «λ» z.1.tail a.«2» a.a a.z z.a]
+    names = %i[[anonymous] 3 «» a a.2 a.10 a.«2» a.a a.b.12 a.z «a.b» z z.1 z.1.tail z.10.3 z.a «λ»]
     names.each_cons(2) do |a, b|
       assert_equal [:max, a, b], MiniLean::Levels.normal([:max, b, a])
       x, y = [:mvar, a.to_s], [:mvar, b.to_s]

@@ -4,6 +4,11 @@ module MiniLean
   module Names
     module_function
 
+    # カーネルの name::cmp_core は根から順に、成分の種類と値を比較する。
+    def lexical_key(parts)
+      parts.map { |part| [part.is_a?(Integer) ? 0 : 1, part] }
+    end
+
     # Export.lean の出力を Lean.Name の成分に戻す。
     # a.2 は数値、a.«2» は文字列。«a.b» は全体で一つの文字列。
     def components(name)

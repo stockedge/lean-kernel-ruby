@@ -81,7 +81,8 @@ private def acceptsField (env : Kernel.Environment) (a b : Level) : Bool := Id.r
   return (env.addDeclCore 1000000 1000 decl none).isOk
 
 -- 表示名の辞書順と Name の順序が異なる例を含め、正規化後の並びを調べる。
-#eval do
+#eval show IO Unit from do
+  let env ← mkEmptyEnvironment
   let names : List Name := [
     .anonymous, `a, `z, `a.a, `z.a, `a.z, .num `a 2, .num `a 10,
     .num `z 1, .num .anonymous 3, .str `a "2", .str .anonymous "a.b",
@@ -93,10 +94,34 @@ private def acceptsField (env : Kernel.Environment) (a b : Level) : Bool := Id.r
     let level := fun n => if kind == "param" then Level.param n else Level.mvar ⟨n⟩
     for a in names do
       let mut row := ""
+      let mut kernelRow := ""
       for b in names do
         let pair := Level.max (level a) (level b)
         row := row.push (if pair.normalize == pair then '1' else '0')
+        let x := Level.succ (level a)
+        let y := Level.succ (level b)
+        let .ok same := Kernel.isDefEq env {} (mkSort (.max x y)) (mkSort (.imax x y))
+          | throw <| IO.userError "kernel level comparison failed"
+        kernelRow := kernelRow.push (if same then '1' else '0')
       IO.println s!"NAMEORDER {kind} {row} {exportName a}"
+      IO.println s!"KERNELORDER {kind} {kernelRow} {exportName a}"
+
+-- 型の比較が宣言の登録結果にも反映されることを確認する。
+#eval show IO Unit from do
+  let env ← mkEmptyEnvironment
+  for (a,b) in [(`z, `a.a), (`a.a, `z), (`z, `a), (`a, `z)] do
+    let x := Level.succ (.param a)
+    let y := Level.succ (.param b)
+    let ax := Declaration.axiomDecl ⟨⟨`Source, [a,b], mkSort (.max x y)⟩, false⟩
+    let .ok base := env.addDeclCore 0 10000 ax none | throw <| IO.userError "Source"
+    let decl := Declaration.defnDecl {
+      name := `Target, levelParams := [a,b], type := mkSort (.imax x y)
+      value := mkConst `Source [.param a, .param b], hints := .regular 1, safety := .safe }
+    let result := match base.addDeclCore 0 10000 decl none with
+      | .ok _ => "ok"
+      | .error (.declTypeMismatch ..) => "mismatch"
+      | .error _ => "unexpected"
+    IO.println s!"ORDERDECL {a} {b} {result}"
 
 -- 表示が同じ二つの公理を環境に登録し、その参照と宇宙パラメータを送る。
 #eval show CoreM Unit from do

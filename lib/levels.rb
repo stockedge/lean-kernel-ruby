@@ -170,7 +170,7 @@ module MiniLean
       end
     end
 
-    # Lean の Name は末尾から種類を比べ、種類が同じなら親を先に比べる。
+    # Lean 側の Level.normalize 用。カーネルの is_norm_lt とは順序が異なる。
     # 再帰を避けるため、種類は右から、値は左から読む二つの配列に分ける。
     def name_order_key(name)
       parts = Names.components(name)
@@ -189,7 +189,7 @@ module MiniLean
       return left.class.name <=> right.class.name if a == b
       return a <=> b if SIMPLE_NAME.match?(a) && SIMPLE_NAME.match?(b)
 
-      order = name_order_key(a) <=> name_order_key(b)
+      order = Names.lexical_key(Names.components(a)) <=> Names.lexical_key(Names.components(b))
       order.zero? ? a <=> b : order
     end
 

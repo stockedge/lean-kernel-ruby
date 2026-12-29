@@ -7028,6 +7028,41 @@ Ruby のスタックを使い切ることがあります。
 Lean の `Name` は、無名の根に数値か文字列を一つずつ付けたものです。
 `a.2` の末尾は数値、`a.«2»` の末尾は文字列です。`«a.b»` の点は文字列の一部です。
 
+### カーネルは根から比較する
+
+Lean 4.37.1 のカーネルは [name::cmp_core](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/util/name.cpp)
+で根に近い成分から比較します。各位置で数値を文字列より先に置き、
+種類が同じなら値を比べます。共通部分の後で片方の名前が終われば、短い方が先です。
+したがって `a.a` は `z` より先です。
+
+この順序は宣言の型検査にも影響します。`x = succ z`、`y = succ a.a` とします。
+`y` は必ず正なので、`imax x y` を正規化すると `max x y` が生まれます。
+[カーネルの正規化](../lib/levels.rb) は、この新しい max を再び並べ替えません。
+
+```mermaid
+flowchart TD
+  A["推論した型 Sort (max x y)"] --> B["名前の順に並べて Sort (max y x)"]
+  C["宣言した型 Sort (imax x y)"] --> D["右が正なので Sort (max x y)"]
+  B --> E["並びが異なり型不一致"]
+  D --> E
+```
+
+```ruby
+require_relative "lib/checker"
+include MiniLean::Terms
+k = MiniLean::Checker.new
+x, y = %i[z a.a].map { |name| [:succ, name] }
+source = sort([:max, x, y])
+p k.kernel_is_def_eq?(source, sort([:imax, x, y])) # false
+p k.kernel_is_def_eq?(source, sort([:imax, y, x])) # true
+```
+
+### Lean の Level.normalize で使う順序
+
+Lean で直接呼べる `Level.normalize` は別の順序を使います。
+次の図はこの関数のための比較です。カーネルでの受理を判定するには
+`Kernel.isDefEq` や `addDeclCore` で確認する必要があります。
+
 ```mermaid
 flowchart TD
   A["二つの名前"] --> B{"末尾の種類は同じ？"}
@@ -7051,7 +7086,7 @@ flowchart TD
 | `a.10` | 数値、文字列 | `["a", 10]` |
 | `a.«2»` | 文字列、文字列 | `["a", "2"]` |
 
-上の表は公式版の正規化順です。最初の二行は末尾から二つ目の種類で決まり、
+上の表は `Level.normalize` の順序です。最初の二行は末尾から二つ目の種類で決まり、
 次の二行目と三行目は種類がすべて同じなので、数値の 2 と 10 で決まります。
 表示だけでは区別できない名前には、次節の変換を加えてから Ruby に渡します。
 

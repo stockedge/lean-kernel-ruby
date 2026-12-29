@@ -27,17 +27,51 @@ module LevelProbe
     %w[param mvar].each do |kind|
       rows = output.lines.grep(/^NAMEORDER #{kind} /).map do |line|
         _, _, bits, name = line.chomp.split(" ", 4)
-        [kind == "param" ? name.to_sym : [:mvar, name], bits]
+        [name, bits]
       end
       abort "incomplete #{kind} name matrix" unless rows.size == 25 && rows.map(&:first).uniq.size == 25
+      keys = rows.to_h { |name, _| [name, MiniLean::Levels.name_order_key(name)] }
       rows.each do |left, expected|
-        actual = rows.map do |right, _|
-          pair = [:max, left, right]
-          MiniLean::Levels.normal(pair) == pair ? "1" : "0"
-        end.join
+        actual = keys.values.map { |right| (keys.fetch(left) <=> right).negative? ? "1" : "0" }.join
         abort "#{left.inspect}: Lean #{expected}, Ruby #{actual}" unless actual == expected
       end
       puts "NAMEORDER #{kind} #{rows.size**2} ordered pairs"
+      check_kernel_order(output, kind, rows.map(&:first))
+    end
+    expected = output.lines.grep(/^ORDERDECL /).map(&:strip)
+    actual = order_declarations
+    abort "level declarations: #{actual} vs #{expected}" unless actual == expected
+    puts actual
+  end
+
+  def check_kernel_order(output, kind, names)
+    checker = MiniLean::Checker.new
+    expected = output.lines.grep(/^KERNELORDER #{kind} /).map(&:strip)
+    levels = names.map { |name| [:succ, kind == "param" ? name.to_sym : [:mvar, name]] }
+    actual = names.zip(levels).map do |name, x|
+      bits = levels.map do |y|
+        checker.kernel_is_def_eq?(sort([:max, x, y]), sort([:imax, x, y])) ? "1" : "0"
+      end.join
+      "KERNELORDER #{kind} #{bits} #{name}"
+    end
+    abort "kernel order: #{actual - expected}" unless actual == expected
+    puts "KERNELORDER #{kind} #{names.size**2} ordered pairs"
+  end
+
+  def order_declarations
+    [%i[z a.a], %i[a.a z], %i[z a], %i[a z]].map do |params|
+      a, b = params
+      x, y = [:succ, a], [:succ, b]
+      k = MiniLean::Checker.new
+      source = k.polymorphic("Source", params, sort([:max, x, y]))
+      result = begin
+        k.add_decl_core(:definition, name: "Target", levels: params, type: sort([:imax, x, y]), value: source)
+        "ok"
+      rescue MiniLean::Error => error
+        raise unless error.kind == :declTypeMismatch
+        "mismatch"
+      end
+      "ORDERDECL #{a} #{b} #{result}"
     end
   end
 

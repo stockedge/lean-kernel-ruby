@@ -45,8 +45,7 @@ module MiniLean
     # C++ の unsigned に合わせて下位 32 ビットを使い、同値なら名前で決める。
     def key(name)
       parts = Names.components(name)
-      path = parts.map { |part| [part.is_a?(Integer) ? 0 : 1, part] }
-      [hash_parts(parts) & 0xffffffff, path]
+      [hash_parts(parts) & 0xffffffff, Names.lexical_key(parts)]
     end
   end
 end
