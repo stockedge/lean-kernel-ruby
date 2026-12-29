@@ -509,6 +509,24 @@ module LimitProbe
     end
   end
 
+  def nested_let_depths
+    k = MiniLean::Prelude.new
+    n = const("Nat")
+    [14, 15, 16, 30, 31, 32, 1024].flat_map do |count|
+      value = count.times.reduce(nat(0)) { |v, _| bind(n, v, var(0), name: "x") }
+      type = count.times.reduce(n) { |t, _| bind(t, nat(0), n, name: "x") }
+      { value: [n, value], type: [sort(1), type] }.flat_map do |label, (ty, body)|
+        [1, 2, 256].map do |depth|
+          status = outcome do
+            k.add_decl_core(:definition, name: "letNested", type: ty, value: body,
+                            hint: :opaque, max_rec_depth: depth)
+          end
+          "LETNEST #{label} #{count} #{depth} #{status}"
+        end
+      end
+    end
+  end
+
   def let_sum_depths
     k = MiniLean::Prelude.new
     n = const("Nat")
@@ -582,6 +600,10 @@ module LimitProbe
     parts = ["import Lean.CoreM", "open Lean", generator, File.read("tools/Limits.lean", encoding: "UTF-8")]
     File.write("tmp/RunLimits.lean", parts.join("\n"), encoding: "UTF-8")
     lines = run("tmp/RunLimits.lean").lines
+    nested = lines.grep(/^LETNEST /).map(&:strip)
+    actual = nested_let_depths
+    abort "nested let Lean #{nested - actual} Ruby #{actual - nested}" unless nested == actual
+    puts nested
     pis = lines.grep(/^PI /).map(&:strip)
     actual = pi_depths
     abort "pi depth Lean #{pis - actual} Ruby #{actual - pis}" unless pis == actual

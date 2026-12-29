@@ -10,6 +10,16 @@ class ContextTest < Minitest::Test
     @k = MiniLean::Prelude.new
   end
 
+  def test_nested_let_value_sees_only_previously_checked_definitions
+    n = const("Nat")
+    failing = bind(n, sort(0), var(0), name: "inside")
+    term = bind(n, nat(7), bind(n, failing, var(0), name: "pending"), name: "ready")
+    error = assert_raises(MiniLean::Error) { @k.kernel_check(term) }
+    assert_equal :letTypeMismatch, error.kind
+    assert_equal "inside", error.details.fetch(:name)
+    assert_equal ["ready"], error.scope.entries.map(&:name)
+  end
+
   def test_let_in_function_position_restores_outer_binding_for_argument
     n = const("Nat")
     fn = bind(sort(1), n, const("Nat.succ"), name: "inner")

@@ -237,10 +237,8 @@ module MiniLean
             pending << [:projection, child]
             child = value
           in ["let", _, _, _, *]
-            # 連続する let は公式と同じく一段。外側の文脈は閉じるときに復元する。
-            body, inner, definitions = open_definitions(child, context, infer_only: infer_only)
-            pending << [:close_lets, child, definitions, context]
-            child, context = body, inner
+            group = BinderGroup.new(child, context, [])
+            child, context = open_definitions(child, context, group, pending, infer_only)
           in ["mdata", _, body]
             pending << [:metadata, child]
             child = body
@@ -251,7 +249,7 @@ module MiniLean
           actual = cached_child_type(child, context, infer_only)
         end
 
-        action, term, data, outer_context = pending.pop
+        action, term, data = pending.pop
         @budget&.restore(initial + pending.size)
         case action
         when :domain
@@ -290,9 +288,24 @@ module MiniLean
           actual = with_comparisons do
             projected_field_type(name, index, value, whnf(actual, context), context)
           end
+        when :let_type
+          binder_level(term[1], actual, context)
+          pending << [:let_value, term, data]
+          child = term[2]
+          actual = cached_child_type(child, context, infer_only)
+          next
+        when :let_value
+          _, type, value, body, name = term
+          unless equal_terms?(actual, type, context)
+            mismatch(:letTypeMismatch, value, type, actual, name: name)
+          end
+          context = extend_definition(term, context, data)
+          child, context = open_definitions(body, context, data, pending, infer_only)
+          actual = cached_child_type(child, context, infer_only)
+          next
         when :close_lets
-          actual = close_definitions(data, cheap_beta(actual))
-          context = outer_context
+          actual = close_definitions(data.parts, cheap_beta(actual))
+          context = data.outer
         when :metadata
           # 注釈の型は中身の型と同じ。下のキャッシュ登録だけを行う。
         end

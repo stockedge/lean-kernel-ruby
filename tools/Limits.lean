@@ -392,6 +392,18 @@ axiom probeBox : ProbeBox
       let decl := Declaration.axiomDecl ⟨⟨`deepPi, [], ty⟩, false⟩
       for depth in [1, 2, 256] do
         IO.println s!"PI {label} {count} {depth} {outcome (env.addDeclCore 0 depth decl none)}"
+  for count in [14, 15, 16, 30, 31, 32, 1024] do
+    let mut value := mkRawNatLit 0
+    let mut type := n
+    for _ in [:count] do
+      value := mkLet `x n value (mkBVar 0)
+      type := mkLet `x type (mkRawNatLit 0) n
+    for (label, ty, body) in [("value", n, value), ("type", mkSort .one, type)] do
+      let decl := Declaration.defnDecl {
+        name := `letNested, levelParams := [], type := ty, value := body,
+        hints := .opaque, safety := .safe }
+      for depth in [1, 2, 256] do
+        IO.println s!"LETNEST {label} {count} {depth} {outcome (env.addDeclCore 0 depth decl none)}"
   for count in [15, 16, 31, 32, 8000] do
     let decl := Declaration.defnDecl {
       name := `deep, levelParams := [], type := mkConst ``Nat, value := mkDeepNat count,

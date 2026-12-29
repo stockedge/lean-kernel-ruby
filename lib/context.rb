@@ -88,23 +88,30 @@ module MiniLean
       @locals[variable] = [entry.type, entry.value, entry.name, entry.info, entry.nondep]
     end
 
-    # 各定義の型と値は、その名前を追加する前の文脈で検査する。
-    def open_definitions(term, context, infer_only: false)
-      definitions = []
+    # 検査済みの定義だけを開く。通常の型検査では各値の照合後に一つずつ呼ぶ。
+    def extend_definition(term, context, group)
+      _, type, value, _, name = term
+      # 公式の infer_let は式の nondep を局所宣言に引き継がない。
+      entry = LocalDefinition.new(type, value, name)
+      group.parts << entry
+      @comparisons ? @comparisons.extend_context(context, entry) : [entry, *context]
+    end
+
+    # 連続する let は一段にまとめる。通常は次の型の検査を待ち、
+    # 型だけを取り出す経路では定義をすべて開いて本体まで進む。
+    def open_definitions(term, context, group, pending, infer_only)
       while term.is_a?(Array) && term.first == "let"
         valid = term.size == 4 || (term[4].is_a?(String) && (term.size == 5 || term.drop(5) == [true]))
         raise Error, "invalid let" unless valid
-        _, type, value, term, name = term
         unless infer_only
-          universe(type, context)
-          check(value, type, context, mismatch_kind: :letTypeMismatch, let_name: name)
+          pending << [:let_type, term, group]
+          return [term[1], context]
         end
-        # 公式の infer_let は式の nondep を局所宣言に引き継がない。
-        entry = LocalDefinition.new(type, value, name)
-        definitions << entry
-        context = @comparisons ? @comparisons.extend_context(context, entry) : [entry, *context]
+        context = extend_definition(term, context, group)
+        term = term[3]
       end
-      [term, context, definitions]
+      pending << [:close_lets, group.root, group]
+      [term, context]
     end
 
     # 先頭の λ が引数を選ぶか、すべて捨てる場合だけ簡約する。

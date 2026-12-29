@@ -55,6 +55,14 @@ class ResourceTest < Minitest::Test
     assert_equal var(1025), result
   end
 
+  def test_nested_let_type_and_value_have_different_depth_boundaries
+    expected = [14, 15, 16, 30, 31, 32, 1024].product(%w[value type], [1, 2, 256]).map do |count, label, depth|
+      frames = label == "value" ? count : count + 1
+      "LETNEST #{label} #{count} #{depth} #{frames < 16 * depth ? 'ok' : 'depth'}"
+    end
+    assert_equal expected, LimitProbe.nested_let_depths
+  end
+
   def test_let_and_application_depths
     expected = [6, 7, 8, 14, 15, 16, 1024].product([1, 2, 256]).map do |count, depth|
       "LETSUM #{count} #{depth} #{2 * count < 16 * depth ? 'ok' : 'depth'}"
