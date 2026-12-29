@@ -99,13 +99,13 @@ module MiniLean
       @budget.restore(depth) if depth
     end
 
-    # 宣言を追加する権限は変えず、再帰定義の展開回数だけを管理する。
+    # 単独の簡約で unsafe の本体を読めても、宣言を追加する権限は変えない。
     def reduction_query(ctx, &query)
-      previous = @query_delta
-      @query_delta = UnfoldBudget.new
+      previous = @reducing
+      @reducing = true
       kernel_query(ctx, &query)
     ensure
-      @query_delta = previous
+      @reducing = previous
     end
 
     # 外側の検査だけがキャッシュを作る。例外で抜けても次の検査には残さない。
@@ -203,6 +203,7 @@ module MiniLean
     # f x y を左から部分適用すると、y が届く前に f の再帰定義を
     # 展開してしまう。引数を保持したまま先頭だけを簡約する。
     def reduce_spine(term, ctx)
+      seen = nil
       loop do
         @budget&.tick
         term, head, args = expose_head(term)
@@ -221,6 +222,10 @@ module MiniLean
           value = literal_call(head, args, ctx)
           return value if value
           if priority(head)
+            if @restrictions.key?(head[1]) && !@remaining_delta
+              seen ||= {}
+              check_unfold_cycle(seen, @comparisons.syntax_id(term))
+            end
             term = app(lookup(head, body: true), *args)
             next
           end

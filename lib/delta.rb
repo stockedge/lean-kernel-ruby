@@ -91,8 +91,15 @@ module MiniLean
       equal_terms?(a, b, ctx)
     end
 
+    # 同じ文脈の簡約ループで、引数まで同じ状態に戻ったときだけ循環と判断する。
+    def check_unfold_cycle(seen, key)
+      raise DepthExceeded, "cyclic definition unfolding" if seen.key?(key)
+      seen[key] = true
+    end
+
     # 判定できたら真偽値、ほかの比較規則が必要なら簡約後の二項を返す。
     def lazy_delta(left, right, ctx)
+      seen = nil
       loop do
         # 公式の whnf_core は左右の式に一回ずつ入る。
         @budget&.tick
@@ -137,6 +144,10 @@ module MiniLean
           return true
         end
 
+        if !@remaining_delta && ((a && @restrictions.key?(f[1])) || (b && @restrictions.key?(g[1])))
+          seen ||= {}
+          check_unfold_cycle(seen, [@comparisons.syntax_id(left), @comparisons.syntax_id(right)])
+        end
         left = app(lookup(f, body: true), *xs) if a && (!b || a >= b)
         right = app(lookup(g, body: true), *ys) if b && (!a || b >= a)
       end

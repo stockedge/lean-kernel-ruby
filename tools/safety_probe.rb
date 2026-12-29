@@ -140,6 +140,15 @@ module SafetyProbe
     k.kernel_whnf(app(value, nat(7))) == nat(7)
   end
 
+  def repeated_alias
+    k = MiniLean::Checker.new(lean_nat: true)
+    n = const("Nat")
+    k.inductive({ "Nat" => [sort(1), { "Nat.zero" => n, "Nat.succ" => pi(n, n) }] })
+    identity = k.definition("AliasProbe.0", pi(n, n), lam(n, var(0)), safety: :unsafe)
+    nested = 10_002.times.reduce(nat(7)) { |body, _| app(identity, body) }
+    k.kernel_whnf(nested) == nat(7)
+  end
+
   def compare
     out, status = Open3.capture2e("lean", File.join(__dir__, "Safety.lean"))
     abort out unless status.success?
@@ -154,6 +163,7 @@ module SafetyProbe
     ruby.concat(mutual_errors)
     ruby.concat(inductive_names)
     ruby << "SAFETY alias long #{long_alias}"
+    ruby << "SAFETY alias repeated #{repeated_alias}"
     abort "Lean only: #{official - ruby}, Ruby only: #{ruby - official}" unless official.sort == ruby.sort
     puts official
   end

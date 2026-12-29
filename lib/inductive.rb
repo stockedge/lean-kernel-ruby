@@ -18,7 +18,7 @@ module MiniLean
       previous = [@safety, @remaining_delta]
       if unsafe
         @safety = :unsafe
-        @remaining_delta = UnfoldBudget.new
+        @remaining_delta = nil
       end
       saved = [@schemes, @recursors, @records, @containers, @projections].map(&:dup)
       # 内部の補助型を作る前に、元の宣言に紛れ込んだ参照を検出する。

@@ -11,23 +11,6 @@ module MiniLean
     def kind = :deterministicTimeout
   end
 
-  # 異なる別名をたどるだけでは再帰にならない。明示的な上限は全展開に適用する。
-  class UnfoldBudget
-    def initialize(limit = nil)
-      @remaining = limit || 10_000
-      @seen = {} unless limit
-    end
-
-    def unfold(name)
-      if @seen && !@seen.key?(name)
-        @seen[name] = true
-        return
-      end
-      raise Error, "recursive unfolding limit reached" if @remaining.zero?
-      @remaining -= 1
-    end
-  end
-
   class Budget
     attr_reader :depth, :steps
 

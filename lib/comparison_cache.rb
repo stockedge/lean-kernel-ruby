@@ -54,6 +54,8 @@ module MiniLean
     end
 
     # 別々に構築した共有グラフでも、同じ形なら根の番号が一致する。
+    def syntax_id(term) = @index.id(term)
+
     def same_syntax?(left, right)
       left.equal?(right) || @index.id(left) == @index.id(right)
     end

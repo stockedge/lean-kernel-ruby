@@ -122,3 +122,7 @@ private def familyProbe (flag : Bool) : CoreM Unit := do
   let x := mkRawNatLit 7
   let result := Kernel.whnf env {} (mkApp value x)
   IO.println s!"SAFETY alias long {result.toOption == some x}"
+  let idFn := mkConst (Name.num `AliasProbe 0)
+  let mut nested := x
+  for _ in [:10002] do nested := mkApp idFn nested
+  IO.println s!"SAFETY alias repeated {(Kernel.whnf env {} nested).toOption == some x}"

@@ -52,7 +52,7 @@ module MiniLean
       @locals = {}
       @params = []
       @safety = :safe
-      @remaining_delta = @query_delta = @comparisons = @budget = nil
+      @remaining_delta = @reducing = @comparisons = @budget = nil
       @pending_counts = nil
     end
 
@@ -89,7 +89,7 @@ module MiniLean
     def unsafe_axiom(name, levels, type)
       previous = [@safety, @remaining_delta]
       @safety = :unsafe
-      @remaining_delta = UnfoldBudget.new
+      @remaining_delta = nil
       key = polymorphic(name, levels, type)
       @restrictions[name] = :unsafe
       key
@@ -145,7 +145,7 @@ module MiniLean
       previous = [@safety, @remaining_delta]
       saved = [@schemes, @restrictions, @priorities, @declaration_groups].map(&:dup)
       @safety = safety
-      @remaining_delta = UnfoldBudget.new(delta_limit)
+      @remaining_delta = delta_limit
       with_levels(levels) do
         seen = {}
         # 公式版は各宣言の安全性・宇宙・型を調べてから次の宣言へ進む。
@@ -245,7 +245,7 @@ module MiniLean
       expected = unsafe ? :unsafe : nil
       raise Error, "unexpected safety: #{name}" unless @restrictions[name] == expected
       @safety = :unsafe if unsafe
-      @remaining_delta = UnfoldBudget.new if unsafe
+      @remaining_delta = nil if unsafe
       with_levels(levels) do
         universe(type)
         check(const(name, *levels), type)
@@ -392,14 +392,17 @@ module MiniLean
       restriction = @restrictions[name]
       # infer_constant は宣言の検査時に安全性を調べる。比較中の型照会と
       # 単独の簡約は宣言を登録しないので、この検査を行わない。
-      inspecting = infer_only || (body && @query_delta)
+      inspecting = infer_only || (body && @reducing)
       if restriction && !inspecting && @safety != :unsafe && @safety != restriction
         if restriction == :unsafe
           raise Error, "invalid declaration, it uses unsafe declaration '#{name}'"
         end
         raise Error, "invalid declaration, safe declaration must not contain partial declaration '#{name}'"
       end
-      (@query_delta || @remaining_delta).unfold(name) if restriction && body
+      if restriction && body && @remaining_delta && !@reducing
+        raise Error, "recursive unfolding limit reached" if @remaining_delta.zero?
+        @remaining_delta -= 1
+      end
     end
   end
 end

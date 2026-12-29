@@ -86,15 +86,21 @@ class SafetyTest < Minitest::Test
     assert k.declare("bad", const("Nat"), nat(0))
   end
 
-  def test_distinct_aliases_and_repeated_unfolds
-    budget = MiniLean::UnfoldBudget.new
-    10_001.times { |i| budget.unfold("alias#{i}") }
-    10_000.times { budget.unfold("alias0") }
-    assert_raises(MiniLean::Error) { budget.unfold("alias1") }
-
-    explicit = MiniLean::UnfoldBudget.new(1)
-    explicit.unfold("a")
-    assert_raises(MiniLean::Error) { explicit.unfold("b") }
+  def test_repeated_unfolds_and_cycles
+    k = MiniLean::Checker.new(lean_nat: true)
+    n = const("Nat")
+    k.inductive({ "Nat" => [sort(1), { "Nat.zero" => n, "Nat.succ" => pi(n, n) }] })
+    id = k.definition("id", pi(n, n), lam(n, var(0)), safety: :unsafe)
+    nested = 10_002.times.reduce(nat(7)) { |body, _| app(id, body) }
+    assert_equal nat(7), k.kernel_whnf(nested)
+    assert_raises(MiniLean::Interrupted) do
+      k.with_limits(cancelled: -> { true }) { k.kernel_whnf(nested) }
+    end
+    loop_fn = const("again")
+    k.definition("again", pi(n, n), lam(n, app(loop_fn, var(0))), safety: :unsafe)
+    call = app(loop_fn, nat(7))
+    assert_raises(MiniLean::DepthExceeded) { k.kernel_whnf(call) }
+    assert_raises(MiniLean::DepthExceeded) { k.kernel_is_def_eq?(call, nat(8)) }
   end
 
   def test_recursive_unfolding_restores_environment
