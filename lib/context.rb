@@ -89,7 +89,7 @@ module MiniLean
     end
 
     # 各定義の型と値は、その名前を追加する前の文脈で検査する。
-    def infer_let(term, context, infer_only: false)
+    def open_definitions(term, context, infer_only: false)
       definitions = []
       while term.is_a?(Array) && term.first == "let"
         valid = term.size == 4 || (term[4].is_a?(String) && (term.size == 5 || term.drop(5) == [true]))
@@ -104,8 +104,7 @@ module MiniLean
         definitions << entry
         context = @comparisons ? @comparisons.extend_context(context, entry) : [entry, *context]
       end
-      result = cheap_beta(infer_only ? known_type(term, context) : infer(term, context))
-      close_definitions(definitions, result)
+      [term, context, definitions]
     end
 
     # 先頭の λ が引数を選ぶか、すべて捨てる場合だけ簡約する。

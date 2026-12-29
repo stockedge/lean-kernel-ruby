@@ -134,7 +134,7 @@ module MiniLean
       in ["local", _] if @binder_types&.key?(term) then @binder_types.fetch(term)
       in ["fvar", _] then local_entry(term).first
       in ["mvar", _] then raise Error, "kernel type checker does not support meta variables"
-      in ["mdata", _, _] | ["app", _, _] then infer_chain(term, context)
+      in ["mdata", _, _] | ["app", _, _] | ["let", _, _, _, *] then infer_chain(term, context)
       in ["sort", u]
         validate_level(u)
         sort(Levels.succ(u))
@@ -153,8 +153,6 @@ module MiniLean
         shift(type, i + 1)
       in ["pi" | "lam", _, _, *]
         infer_binders(term, context)
-      in ["let", _, _, _, *]
-        infer_let(term, context)
       else
         raise Error, "invalid term: #{term_preview(term)}"
       end
@@ -203,7 +201,7 @@ module MiniLean
       @eager_reduce = previous
     end
 
-    # 適用・射影・注釈のどれが交互に現れても、子の検査後に行う処理を同じ配列に積む。
+    # 適用・射影・注釈・let が交互に現れても、子の検査後に行う処理を同じ配列に積む。
     def infer_chain(child, context, infer_only: false)
       initial = @budget&.depth
       pending = []
@@ -222,6 +220,11 @@ module MiniLean
           in ["proj", _, _, value]
             pending << [:projection, child]
             child = value
+          in ["let", _, _, _, *]
+            # 連続する let は公式と同じく一段。外側の文脈は閉じるときに復元する。
+            body, inner, definitions = open_definitions(child, context, infer_only: infer_only)
+            pending << [:close_lets, child, definitions, context]
+            child, context = body, inner
           in ["mdata", _, body]
             pending << [:metadata, child]
             child = body
@@ -232,7 +235,7 @@ module MiniLean
           actual = cached_child_type(child, context, infer_only)
         end
 
-        action, term, data = pending.pop
+        action, term, data, outer_context = pending.pop
         @budget&.restore(initial + pending.size)
         case action
         when :function
@@ -253,6 +256,9 @@ module MiniLean
           actual = with_comparisons do
             projected_field_type(name, index, value, whnf(actual, context), context)
           end
+        when :close_lets
+          actual = close_definitions(data, cheap_beta(actual))
+          context = outer_context
         when :metadata
           # 注釈の型は中身の型と同じ。下のキャッシュ登録だけを行う。
         end
@@ -260,13 +266,16 @@ module MiniLean
 
         @comparisons&.remember_type(term, context, actual, infer_only: infer_only)
       end
+    rescue Error => error
+      error.capture_context(context, @locals)
+      raise
     ensure
       @budget&.restore(initial)
     end
 
     def cached_child_type(child, context, infer_only)
       # ループで処理する子だけ、infer の代わりにここで深さと計算量を確認する。
-      return unless child in ["app", _, _] | ["proj", _, _, _] | ["mdata", _, _]
+      return unless child in ["app", _, _] | ["proj", _, _, _] | ["mdata", _, _] | ["let", _, _, _, *]
       @budget&.enter
       @comparisons&.cached_type(child, context, infer_only: infer_only)
     end

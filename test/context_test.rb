@@ -10,6 +10,29 @@ class ContextTest < Minitest::Test
     @k = MiniLean::Prelude.new
   end
 
+  def test_let_in_function_position_restores_outer_binding_for_argument
+    n = const("Nat")
+    fn = bind(sort(1), n, const("Nat.succ"), name: "inner")
+    call = app(fn, var(0))
+    assert_equal n, @k.kernel_check(bind(n, nat(0), call, name: "outer"))
+
+    error = assert_raises(MiniLean::Error) do
+      @k.kernel_check(bind(sort(1), n, call, name: "outer"))
+    end
+    assert_equal :appTypeMismatch, error.kind
+    assert_equal ["outer"], error.scope.entries.map(&:name)
+  end
+
+  def test_error_inside_let_body_retains_both_bindings
+    n = const("Nat")
+    bad = app(const("Nat.succ"), var(0))
+    inner = bind(sort(1), n, bad, name: "inner")
+    outer = bind(n, nat(0), app(const("Nat.succ"), inner), name: "outer")
+    error = assert_raises(MiniLean::Error) { @k.kernel_check(outer) }
+    assert_equal :appTypeMismatch, error.kind
+    assert_equal %w[outer inner], error.scope.entries.map(&:name)
+  end
+
   def test_metadata_is_not_a_binding_or_a_reference
     annotation = [var(5), ["fvar", :marker]]
     term = ["mdata", annotation, nat(1)]

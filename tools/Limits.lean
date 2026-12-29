@@ -373,6 +373,15 @@ axiom probeBox : ProbeBox
       hints := .opaque, safety := .safe }
     for depth in [1, 2, 256] do
       IO.println s!"TAGGED {count} {depth} {outcome (env.addDeclCore 0 depth decl none)}"
+  for count in [6, 7, 8, 14, 15, 16, 1024] do
+    let mut term := mkRawNatLit 0
+    for _ in [:count] do
+      term := mkLet `x n (mkRawNatLit 1) (mkApp2 (mkConst ``Nat.add) (mkBVar 0) term)
+    let decl := Declaration.defnDecl {
+      name := `letSum, levelParams := [], type := n, value := term,
+      hints := .opaque, safety := .safe }
+    for depth in [1, 2, 256] do
+      IO.println s!"LETSUM {count} {depth} {outcome (env.addDeclCore 0 depth decl none)}"
   for count in [15, 16, 31, 32, 8000] do
     let decl := Declaration.defnDecl {
       name := `deep, levelParams := [], type := mkConst ``Nat, value := mkDeepNat count,

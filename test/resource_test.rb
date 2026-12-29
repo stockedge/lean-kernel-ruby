@@ -33,6 +33,13 @@ class ResourceTest < Minitest::Test
     end
   end
 
+  def test_let_and_application_depths
+    expected = [6, 7, 8, 14, 15, 16, 1024].product([1, 2, 256]).map do |count, depth|
+      "LETSUM #{count} #{depth} #{2 * count < 16 * depth ? 'ok' : 'depth'}"
+    end
+    assert_equal expected, LimitProbe.let_sum_depths
+  end
+
   def test_alternating_metadata_and_application_depths
     expected = [7, 8, 15, 16, 1024].product([1, 2, 256]).map do |count, depth|
       "TAGGED #{count} #{depth} #{2 * count < 16 * depth ? 'ok' : 'depth'}"

@@ -492,6 +492,23 @@ module LimitProbe
     end
   end
 
+  def let_sum_depths
+    k = MiniLean::Prelude.new
+    n = const("Nat")
+    [6, 7, 8, 14, 15, 16, 1024].flat_map do |count|
+      term = count.times.reduce(nat(0)) do |sum, _|
+        bind(n, nat(1), app(const("Nat.add"), var(0), sum), name: "x")
+      end
+      [1, 2, 256].map do |depth|
+        status = outcome do
+          k.add_decl_core(:definition, name: "letSum", type: n,
+                          value: term, hint: :opaque, max_rec_depth: depth)
+        end
+        "LETSUM #{count} #{depth} #{status}"
+      end
+    end
+  end
+
   def tagged_depths
     k = MiniLean::Prelude.new
     [7, 8, 15, 16, 1024].flat_map do |count|
@@ -548,6 +565,10 @@ module LimitProbe
     parts = ["import Lean.CoreM", "open Lean", generator, File.read("tools/Limits.lean", encoding: "UTF-8")]
     File.write("tmp/RunLimits.lean", parts.join("\n"), encoding: "UTF-8")
     lines = run("tmp/RunLimits.lean").lines
+    sums = lines.grep(/^LETSUM /).map(&:strip)
+    actual = let_sum_depths
+    abort "let depth Lean #{sums - actual} Ruby #{actual - sums}" unless sums == actual
+    puts sums
     tagged = lines.grep(/^TAGGED /).map(&:strip)
     actual = tagged_depths
     abort "tagged depth Lean #{tagged - actual} Ruby #{actual - tagged}" unless tagged == actual
