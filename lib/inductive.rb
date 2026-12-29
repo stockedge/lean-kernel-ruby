@@ -249,15 +249,23 @@ module MiniLean
         # 型の照合時には、共通パラメータを含む各 Π を弱頭簡約で見つける。
         # 最初の型がパラメータの基準を定める。二つ目からその基準と比較する。
         rest = open_params(type, params, family_header: true, check_domains: index.positive?)
-        indices, result = telescope(rest) { |part| whnf(part) }
-        reject(:typeExpected, "expected a type", term: result) unless result.first == "sort"
-        result_level ||= result.last
-        unless Levels.equal?(result.last, result_level)
-          raise Error, "mutually inductive types must live in the same universe"
-        end
-        Family.new(name, indices, result.last, local, [])
+        indices, level = family_indices(rest, result_level)
+        result_level ||= level
+        Family.new(name, indices, level, local, [])
       end
       [group, params]
+    end
+
+    # 通常の型と入れ子から作る補助型は、同じ相互帰納型のメンバー。
+    # 添字の Π だけでなく、最後の Sort も別名や let の中に隠れていることがある。
+    def family_indices(rest, expected_level)
+      indices, result = telescope(rest) { |part| whnf(part) }
+      reject(:typeExpected, "expected a type", term: result) unless result.first == "sort"
+      level = result.last
+      if expected_level && !Levels.equal?(level, expected_level)
+        raise Error, "mutually inductive types must live in the same universe"
+      end
+      [indices, level]
     end
 
     # 全員の型を検査し終えてから登録する。polymorphic を通すと infer が二重になる。

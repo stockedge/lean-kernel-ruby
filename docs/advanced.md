@@ -6342,3 +6342,47 @@ Ruby の `Array#each` は、同じ配列の末尾に追加した要素にも順�
 この個数は宣言の受理にも影響します。`QueueTree.rec_2` が既に使われている環境では、
 フィールドが `ProbePhantom (List QueueTree)` 一つだけなら登録できます。
 `ProbeBox (List QueueTree)` 一つの場合は二つ目の名前が衝突し、登録に失敗します。
+
+## 177. 添字が別名の中にある箱
+
+木の子を箱に入れます。箱には、中身の型を表す共通引数 `α` と、自然数の添字があります。
+この例では箱を作ると添字が必ず `0` になります。
+
+```lean
+inductive IndexBox (α : Type) : Nat → Type where
+  | mk (x : α) : IndexBox α 0
+
+inductive IndexTree where
+  | leaf
+  | mk (box : IndexBox IndexTree 0)
+
+noncomputable def readLeaf (t : IndexTree) : Nat :=
+  IndexTree.rec (motive_1 := fun _ => Nat) (motive_2 := fun _ _ => Nat)
+    7 (fun _ ih => ih) (fun _ ih => ih) t
+
+#reduce readLeaf (.mk (.mk .leaf))
+```
+
+Lean 4.37.1 のコード生成器はこの再帰子の直接呼び出しに対応していないため、
+`noncomputable` を付けています。カーネルの簡約規則を使う `#reduce` で結果の `7` を確認できます。
+
+```mermaid
+flowchart TD
+  A["IndexTree.rec が木の mk を開く"] --> B["IndexTree.rec_1 が添字 0 の箱を開く"]
+  B --> C["IndexTree.rec が leaf に到達"]
+  C -->|葉の分岐は 7| D["箱の分岐が ih を返す"]
+  D -->|7| E["木の分岐も ih を返す"]
+  E --> F["結果は 7"]
+```
+
+`motive_1` は木を一つ受け取ります。`motive_2` が二引数なのは、箱の値を受け取る前に
+その添字を受け取るためです。上の二つの `fun _ ih => ih` は、それぞれ箱と木に対する
+再帰計算の結果をそのまま返します。
+
+### どこで添字を数えるか
+
+公式比較では `Nat → Type` を別名 `ProbeIndexAlias` で置き換えた宣言も直接カーネルに渡します。
+Ruby で `IndexBox IndexTree` の型を調べた時点では、目の前にあるのは定数の名前です。
+[family_indices](../lib/inductive.rb) は `whnf` で別名を開き、現れた Π を一つ数えます。
+さらにその本体を簡約し、最後の `Sort` が木と同じ宇宙にあることを確認します。
+[補助型の組み立て](../lib/nested.rb) でもこの手順を使うので、通常の帰納型と同じ条件で検査できます。

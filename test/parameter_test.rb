@@ -6,6 +6,15 @@ require_relative "../tools/parameter_probe"
 class ParameterTest < Minitest::Test
   include MiniLean::Terms
 
+  def test_nested_index_and_result_can_be_hidden_by_reduction
+    expected = %w[plain alias beta tag let result].map do |label|
+      "PARAM indexBox #{label} 1 2 3 true true"
+    end
+    assert_equal expected, ParameterProbe.index_box_cases
+    assert_equal "PARAM indexBox mismatch mutually inductive types must live in the same universe",
+                 ParameterProbe.nested_universe_error
+  end
+
   def test_nested_parameters_are_discovered_through_constructor_fields
     assert_equal [
       "PARAM queue unused 1 2 2 ProbePhantom.mk",

@@ -454,3 +454,11 @@ Ruby 単独では `ruby test/parameter_test.rb -n /common_parameters_are_extract
 `QueueTree.rec_2` を先に公理として登録し、受理または衝突した名前と例外内の
 `QueueTree.rec_1` の有無を照合する。`PARAM nestedError` は共通引数に
 構成子の局所変数を持ち出した場合のエラー本文を照合する。
+
+### 添字付きの箱を経由する再帰（発展編第177節）
+
+`ruby tools/parameter_probe.rb` の `PARAM indexBox` で、通常の Π、別名、β 簡約、
+注釈、let、結果の Sort に β 簡約が必要な場合を比較する。
+`1 2 3 true true` は順に、添字1個、動機2個、分岐3個、推論した型が Nat と定義的に等しい、
+弱頭簡約で自然数7になることを表す。`mismatch` 行は、木と箱の宇宙が異なる場合の拒否理由。
+Ruby だけで確認するには `ruby test/parameter_test.rb -n /nested_index_and_result/` を実行する。

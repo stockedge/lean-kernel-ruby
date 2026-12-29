@@ -273,6 +273,51 @@ module ParameterProbe
     end
   end
 
+  def nested_universe_error
+    parent = MiniLean::Prelude.new
+    box, tree = const("ProbeLargeBox"), const("SmallTree")
+    header = pi(sort(1), sort(2))
+    intro = pi(sort(1), app(box, var(0)))
+    parent.inductive({ "ProbeLargeBox" => [header, { "ProbeLargeBox.mk" => intro }] }, parameters: 1)
+    branch = pi(app(box, tree), tree)
+    group = { "SmallTree" => [sort(1), { "SmallTree.mk" => branch }] }
+    parent.add_decl_core(:inductive, families: group)
+    raise "expected universe mismatch"
+  rescue MiniLean::Error => e
+    raise unless e.kind == :other
+    "PARAM indexBox mismatch #{e.message}"
+  end
+
+  def index_box_cases
+    parent = MiniLean::Prelude.new
+    n, type, higher = const("Nat"), sort(1), sort(2)
+    index = pi(n, type)
+    parent.definition("ProbeIndexAlias", higher, index)
+    identity = lam(higher, var(0))
+    tails = { plain: index, alias: const("ProbeIndexAlias"), beta: app(identity, index),
+              tag: ["mdata", {}, index], let: bind(higher, index, var(0)),
+              result: pi(n, app(identity, type)) }
+    box, tree = const("IndexBox"), const("IndexTree")
+    intro = pi(type, pi(var(0), app(box, var(1), nat(0))))
+    branch = pi(app(box, tree, nat(0)), tree)
+    tails.map do |label, tail|
+      container = { "IndexBox" => [pi(type, tail), { "IndexBox.mk" => intro }] }
+      base = parent.add_decl_core(:inductive, families: container, parameters: 1)
+      group = { "IndexTree" => [type, { "IndexTree.leaf" => tree, "IndexTree.mk" => branch }] }
+      child = base.add_decl_core(:inductive, families: group)
+      aux = child.constant_info("IndexTree.rec_1").details
+      # 両方の分岐が再帰結果を返す。木 → 箱 → 葉と進んで 7 に戻る。
+      motive = lam(n, lam(app(box, tree, var(0)), n))
+      pass = ->(domain) { lam(domain, lam(n, var(0))) }
+      value = app(const("IndexTree.mk"), app(const("IndexBox.mk"), tree, const("IndexTree.leaf")))
+      call = app(const("IndexTree.rec", 1), lam(tree, n), motive, nat(7),
+                 pass.call(app(box, tree, nat(0))), pass.call(tree), value)
+      typed = child.kernel_is_def_eq?(child.kernel_check(call), n)
+      reduced = child.kernel_whnf(call) == nat(7)
+      "PARAM indexBox #{label} #{aux[:indices]} #{aux[:motives]} #{aux[:minors]} #{typed} #{reduced}"
+    end
+  end
+
   def queue_cases(occupied: false)
     parent = MiniLean::Prelude.new
     header = pi(sort(1), sort(1))
@@ -349,6 +394,8 @@ module ParameterProbe
     expected.concat(invalid_cases)
     expected.concat(priority_cases)
     expected.concat(snapshot_cases)
+    expected.concat(index_box_cases)
+    expected << nested_universe_error
     expected.concat(queue_cases)
     expected.concat(queue_cases(occupied: true))
     begin

@@ -33,10 +33,7 @@ module MiniLean
       first = parents.first
       containers.each_with_index.map do |term, i|
         signature = infer(close(params, term, "lam"))
-        indices, result = telescope(open_params(signature, params))
-        raise Error, "expected an indexed type" unless result.first == "sort"
-        level = result.last
-        raise Error, "nested universe mismatch" unless Levels.equal?(first.level, level)
+        indices, level = family_indices(open_params(signature, params), first.level)
         Family.new("#{first.name}.rec_#{i + 1}", indices, level, local, [], term)
       end
     end

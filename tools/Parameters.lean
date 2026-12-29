@@ -284,6 +284,54 @@ private def mutualProbe (different : Bool) : CoreM Unit := do
     IO.println s!"PARAM snapshot {label} {culprit} {String.intercalate " " kinds}"
     unless names.all (fun n => (original.find? n).isNone) do throwError "changed input"
 
+inductive ProbeLargeBox (α : Type) : Type 1 where
+  | mk
+
+#eval show CoreM Unit from do
+  let tree := mkConst `SmallTree
+  let domain := mkApp (mkConst ``ProbeLargeBox) tree
+  let ctor := Constructor.mk `SmallTree.mk (bindParam domain tree)
+  let decl := Declaration.inductDecl [] 0 [⟨`SmallTree, mkSort .one, [ctor]⟩] false
+  let .error (.other msg) := (← getEnv).addDeclCore 1000000 10000 decl none
+    | throwError "expected universe mismatch"
+  IO.println s!"PARAM indexBox mismatch {msg}"
+
+def ProbeIndexAlias := Nat → Type
+
+-- 共通引数の後ろにある添字の Π と結果の Sort が簡約で現れる場合。
+#eval show CoreM Unit from do
+  let env ← getEnv
+  let type := mkSort .one
+  let higher := mkSort (.succ .one)
+  let n := mkConst ``Nat
+  let index := bindParam n type
+  let zero := mkRawNatLit 0
+  let box := mkConst `IndexBox
+  let tree := mkConst `IndexTree
+  let intro := bindParam type (bindParam (mkBVar 0) (mkApp2 box (mkBVar 1) zero))
+  let branch := bindParam (mkApp2 box tree zero) tree
+  for (label, tail) in [("plain", index), ("alias", mkConst ``ProbeIndexAlias),
+      ("beta", identityApp higher index), ("tag", Expr.mdata {} index),
+      ("let", mkLet `t higher index (mkBVar 0)), ("result", bindParam n (identityApp higher type))] do
+    let container := Declaration.inductDecl [] 1
+      [⟨`IndexBox, bindParam type tail, [⟨`IndexBox.mk, intro⟩]⟩] false
+    let .ok base := env.addDeclCore 1000000 10000 container none | throwError "container {label}"
+    let decl := Declaration.inductDecl [] 0
+      [⟨`IndexTree, type, [⟨`IndexTree.leaf, tree⟩, ⟨`IndexTree.mk, branch⟩]⟩] false
+    let .ok child := base.addDeclCore 1000000 10000 decl none | throwError "tree {label}"
+    let some (.recInfo aux) := child.toKernelEnv.find? `IndexTree.rec_1 | throwError "missing recursor"
+    let fn := fun domain body => mkLambda `x .default domain body
+    let boxed := mkApp2 box tree zero
+    let motive := fn n (fn (mkApp2 box tree (mkBVar 0)) n)
+    let pass := fun domain => fn domain (fn n (mkBVar 0))
+    let value := mkApp (mkConst `IndexTree.mk) (mkApp2 (mkConst `IndexBox.mk) tree (mkConst `IndexTree.leaf))
+    let call := mkAppN (mkConst `IndexTree.rec [.one])
+      #[fn tree n, motive, mkRawNatLit 7, pass boxed, pass tree, value]
+    let .ok inferred := Kernel.check child {} call | throwError "ill-typed call {label}"
+    let typed := (Kernel.isDefEq child {} inferred n).toOption == some true
+    let reduced := (Kernel.whnf child {} call).toOption == some (mkRawNatLit 7)
+    IO.println s!"PARAM indexBox {label} {aux.numIndices} {aux.numMotives} {aux.numMinors} {typed} {reduced}"
+
 inductive ProbePhantom (α : Type) where
   | mk
 
