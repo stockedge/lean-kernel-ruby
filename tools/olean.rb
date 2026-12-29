@@ -36,6 +36,8 @@ module MiniLean
       Dir.mktmpdir("olean-", File.dirname(target)) do |dir|
         source = File.join(dir, "declarations.jsonl")
         File.binwrite("#{source}.roots", JSON.generate(edges))
+        entries = extension_rows(checker, include_imports: imports.empty?)
+        File.binwrite("#{source}.entries", JSON.generate(entries))
         expected = imports.empty? ? [] : checker.module_names
         File.binwrite("#{source}.imports", JSON.generate(expected))
         declarations = Declarations.new(checker, local_only: !imports.empty?)
@@ -46,6 +48,19 @@ module MiniLean
         install_parts(image, target, split: !exports.nil?)
       end
       target
+    end
+
+    # 同じ記録を読める範囲は exported → server → private の順に広がる。
+    def extension_rows(checker, include_imports:)
+      levels = PersistentEnvExtension::LEVELS
+      rows = levels.to_h { |level| [level, []] }
+      checker.persistent_extensions.each do |extension|
+        extension.records(checker, include_imports: include_imports).each do |level, value|
+          encoded = JSON.generate([extension.name, level, value])
+          levels.drop(levels.index(level)).each { |scope| rows.fetch(scope) << encoded }
+        end
+      end
+      rows
     end
 
     # 共有データの参照先は同じ保存処理で作った組に限られる。
@@ -82,48 +97,52 @@ module MiniLean
     end
 
     # readModuleData はネイティブ形式を開く。信頼できるファイルだけを渡すこと。
-    def read(path, module_name: File.basename(path, ".olean"), search_paths: [], view: :private)
+    def read(path, module_name: File.basename(path, ".olean"), search_paths: [], view: :private, extensions: [])
       validate_name(module_name)
-      replay_modules do |dir, target|
+      replay_modules(extensions) do |dir, target|
         source = File.expand_path(path)
         bridge(dir, "read", source, target, module_name, view.to_s, paths: [File.dirname(source), *search_paths])
       end
     end
 
-    def import_modules(roots, search_paths: [], view: :private)
+    def import_modules(roots, search_paths: [], view: :private, extensions: [])
       edges = import_edges(roots)
-      replay_modules do |dir, target|
+      replay_modules(extensions) do |dir, target|
         File.binwrite("#{target}.roots", JSON.generate(edges))
         bridge(dir, "import", target, view.to_s, paths: search_paths)
       end
     end
 
-    def replay_modules
+    def replay_modules(extensions)
       Dir.mktmpdir("olean-") do |dir|
         target = File.join(dir, "constants.jsonl")
         yield dir, target
-        replay = read_declarations(target)
+        replay, modules = read_declarations(target, extensions)
         replay.run(compare_metadata: true).each do |name, (status, reason)|
           next if %w[checked assumed generated primitive].include?(status)
           raise Error, "#{name}: #{status} #{reason}"
         end
-        replay.checker
+        replay.checker.persistent_extensions.reduce(replay.checker) do |env, extension|
+          extension.restore(env, modules)
+        end
       end
     end
 
-    def read_declarations(target)
+    def read_declarations(target, extensions)
       origins = {}
       header = File.open(target, "rb", &:readline)
-      names, edges = JSON.parse(header, freeze: true)
-      raise Error, "incomplete import table" unless names.size == edges.size
+      names, (edges, records) = JSON.parse(header, freeze: true)
+      raise Error, "incomplete import table" unless names.size == edges.size && names.size == records.size
+      modules = names.zip(records).to_h.transform_values { |lines| lines.map { |line| JSON.parse(line) } }
       rows = ModuleNodes.read_rows(target, offset: header.bytesize)
       rows.map! do |index, entry|
         origins[entry.fetch("name")] ||= index
         [names.fetch(index), entry]
       end
       entries = ModuleReplay.merge_modules(rows)
-      ModuleReplay.new(entries, module_names: names, module_imports: names.zip(edges).to_h,
-                       origins: origins, preserve_levels: true)
+      replay = ModuleReplay.new(entries, module_names: names, module_imports: names.zip(edges).to_h,
+                                origins: origins, preserve_levels: true, extensions: extensions)
+      [replay, modules]
     end
 
     def bridge(dir, *args, paths:)
@@ -131,10 +150,15 @@ module MiniLean
       parts = %w[Export TermTable ModuleEntry Olean].map do |file|
         File.read(File.join(__dir__, "#{file}.lean"), encoding: "UTF-8")
       end
-      File.write(script, (["import Lean.CoreM"] + parts).join("\n"), encoding: "UTF-8")
+      # initialize で登録した拡張は、定義したモジュールの外から利用する。
+      FileUtils.cp(File.join(__dir__, "RubyEntries.lean"), dir)
+      output, status = Open3.capture2e("lean", "-o", "RubyEntries.olean", "RubyEntries.lean", chdir: dir)
+      raise Error, output unless status.success?
+      File.write(script, (["import RubyEntries"] + parts).join("\n"), encoding: "UTF-8")
       search = paths.map { |path| File.expand_path(path) }
       # ローダー用の検索先は補助プログラム自身の import には使わない。
-      env = { "RUBY_LEAN_PATH" => search.uniq.join(File::PATH_SEPARATOR) }
+      env = { "RUBY_LEAN_PATH" => search.uniq.join(File::PATH_SEPARATOR),
+              "LEAN_PATH" => [dir, ENV["LEAN_PATH"]].compact.join(File::PATH_SEPARATOR) }
       output, status = Open3.capture2e(env, "lean", "--run", script, *args)
       raise Error, output unless status.success?
     end

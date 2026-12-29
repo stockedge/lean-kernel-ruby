@@ -69,6 +69,10 @@ module MiniLean
   end
 
   module Extensions
+    def persistent_extensions
+      @extensions.keys.grep(PersistentEnvExtension)
+    end
+
     def async_environment(module_mode: false) = AsyncEnvironment.new(self, module_mode: module_mode)
 
     def extension_entry(extension, mode: :local, async_decl: nil)
@@ -146,6 +150,8 @@ module MiniLean
 
     def register_extensions(extensions)
       @extensions = extensions.to_h { |extension| [extension, extension.initial_entry] }.freeze
+      names = persistent_extensions.map(&:name)
+      raise ArgumentError, "duplicate persistent extension name" unless names.uniq.size == names.size
       @checked_extensions = @extensions
       @worker_states = {}.freeze
     end

@@ -156,7 +156,7 @@ class ModuleReplay
   end
 
   def initialize(entries, steps: DEFAULT_STEPS, module_names: [], origins: {}, extra_origins: {}, import_header: nil,
-                 nat_max_bytes: MiniLean::NatSize.configured_bytes, preserve_levels: false, module_imports: {})
+                 nat_max_bytes: MiniLean::NatSize.configured_bytes, preserve_levels: false, module_imports: {}, extensions: [])
     raise ArgumentError, "expected a positive step limit" unless steps.is_a?(Integer) && steps.positive?
     @steps = steps
     @preserve_levels = preserve_levels
@@ -166,7 +166,7 @@ class ModuleReplay
     @origins = origins
     @import_header = import_header
     @checker = MiniLean::Checker.new(lean_nat: true, module_names: module_names, module_imports: module_imports,
-                                     nat_max_bytes: nat_max_bytes)
+                                     nat_max_bytes: nat_max_bytes, extensions: extensions)
     extra_origins.each { |name, index| @checker.record_extra_origin(name, index) }
     @results = {}
     @active = {}

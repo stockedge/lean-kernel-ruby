@@ -141,15 +141,21 @@ def save (source target moduleName : String) : IO Unit := do
     unless base.header.moduleNames.contains name.toName do
       throw <| IO.userError s!"missing module in import closure: {name}"
   let env ← checkRows (base.setMainModule moduleName.toName) source
+  let entries ← IO.ofExcept (Json.parse (← IO.FS.readFile (source ++ ".entries")))
+  let rows := fun level => IO.ofExcept (entries.getObjValAs? (Array String) level)
+  let env := attachRubyEntries env (← rows "private")
   unless split do
     return ← writeModule env target false
   -- 公開する本体が非公開の宣言に依存していれば、ここで検査に失敗する。
   let visible ← loadImports (publicRoots roots) .exported
   let exposed ← checkRows (visible.setMainModule moduleName.toName) surface
-  let pub := { (← mkModuleData exposed) with isModule := true, imports := roots }
+  let pubEnv := attachRubyEntries exposed (← rows "exported")
+  let serverEnv := attachRubyEntries exposed (← rows "server")
+  let pub := { (← mkModuleData pubEnv) with isModule := true, imports := roots }
+  let server := { (← mkModuleData serverEnv) with isModule := true, imports := roots }
   let priv := { (← mkModuleData env) with isModule := true, imports := roots }
   saveModuleDataParts moduleName.toName #[
-    (target, pub), (OLeanLevel.server.adjustFileName target, pub),
+    (target, pub), (OLeanLevel.server.adjustFileName target, server),
     (OLeanLevel.private.adjustFileName target, priv)]
 
 private def visibility (pub : ModuleData) : NameMap String := Id.run do
@@ -169,7 +175,8 @@ private unsafe def dump (target : String) (names : Array Name) (parts : Array Mo
   IO.FS.withFile target .write fun out => do
     let edges := parts.map fun part => part.imports.map fun i =>
       Json.arr #[toJson (exportName i.module), toJson i.isExported, toJson i.importAll, toJson i.isMeta]
-    out.putStrLn (toJson (names.map exportName, edges)).compress
+    let entries := parts.map readRubyEntries
+    out.putStrLn (toJson (names.map exportName, (edges, entries))).compress
     for part in parts, name in names, idx in [:names.size] do
       let mut access : NameMap String := {}
       if part.isModule then

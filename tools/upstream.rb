@@ -215,3 +215,6 @@ OleanProbe.compare
 
 require_relative "split_module_probe"
 SplitModuleProbe.compare
+
+require_relative "persistent_extension_probe"
+PersistentExtensionProbe.compare
