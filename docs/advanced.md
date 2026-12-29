@@ -5663,3 +5663,47 @@ Ruby の `filter_map` でデータを表す変数を集め、続く `any?` で�
 この六つの宣言自体には宇宙パラメータがありません。表の 1 は除去先を選ぶために追加されたものです。
 [公式版の試験](../tools/Limits.lean) と [Ruby 版の試験](../tools/limit_probe.rb) は、
 生成後の再帰子の情報を読み、計算予算とは独立にこの数を照合します。
+
+## 161. 登録後に Ruby の配列を書き換えるとどうなるか
+
+Ruby では配列をメソッドに渡しても、中身は自動的にコピーされません。
+次の例で、もし環境が入力の配列をそのまま保存していたら、
+型検査を通った自然数 7 を後から `Sort 1` に差し替えられてしまいます。
+
+```ruby
+require_relative "lib/prelude"
+include MiniLean::Terms
+
+base = MiniLean::Prelude.new
+body = nat(7)
+env = base.add_decl_core(:definition, name: "answer", type: const("Nat"), value: body)
+body.replace(sort(1))
+p body                       # ["sort", 1]
+p env.whnf(const("answer"))  # ["nat", 7]
+p base.find_constant("answer") # nil
+```
+
+リポジトリのルートで実行できます。呼び出し元の配列は自由に編集できます。
+[declaration_snapshot](../lib/environment.rb) は登録する宣言を複製し、
+複製した配列・ハッシュ・文字列にだけ `freeze` を適用します。
+
+```mermaid
+flowchart TD
+  A["入力の宣言"] --> B["配列や文字列を複製"]
+  B --> C["複製を固定"]
+  C --> D["add_decl_core で検査"]
+  D -->|成功| E["新しい環境"]
+  D -->|失敗| F["例外を返す"]
+  E --> G["次の環境も登録済みの項を共有"]
+  E --> H["find_constant は編集用のコピーを返す"]
+  A --> I["入力は後から編集できる"]
+```
+
+たとえば `pi(t, t)` で同じ配列 t を二度参照しているとき、コピー先でも参照先は一つです。
+その対応を Ruby の `Hash#compare_by_identity` で記録します。深い項を再帰呼び出しで
+たどる代わりに、未処理の配列を `pending` に積み、取り出しながらコピーを埋めます。
+これにより、共有された部分式を参照のたびに複製せずに済みます。
+
+[信頼済み入力の登録](../lib/trusted_import.rb) にも同じ複製処理を使います。
+ここでは通常の定義の型検査を省略するため、入力自体の正しさは呼び出し元が保証します。
+直接環境を変更する `declare` などの教材用メソッドには、この複製処理はありません。

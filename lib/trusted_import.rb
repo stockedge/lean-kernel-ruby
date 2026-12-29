@@ -5,6 +5,7 @@ module MiniLean
   # 型の合わない証明も入る。通常の登録や公式モジュールの再検査からは呼ばない。
   module TrustedImport
     def add_decl_without_checking(kind, **data)
+      data = declaration_snapshot(data)
       extend_environment do |branch|
         branch.send(:import_declaration, kind, data)
       rescue Error => error

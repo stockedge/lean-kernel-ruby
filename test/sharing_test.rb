@@ -7,6 +7,39 @@ require "tempfile"
 class SharingTest < Minitest::Test
   include MiniLean::Terms
 
+  def test_declaration_inputs_cannot_rewrite_a_checked_environment
+    base = MiniLean::Checker.new(lean_nat: true)
+    base.polymorphic("Nat", [], sort(1))
+    %i[add_decl_core add_decl_without_checking].each do |operation|
+      name = +"answer"
+      type = const(+"Nat")
+      body = nat(7)
+      branch = base.public_send(operation, :definition, name: name, type: type, value: body)
+      child = branch.add_decl_core(:axiom, name: "P", type: sort(0))
+      name.replace("changed")
+      type[1].replace("Bool")
+      body.replace(sort(1))
+
+      [branch, child].each do |env|
+        assert_equal const("Nat"), env.infer(const("answer"))
+        assert_equal nat(7), env.whnf(const("answer"))
+        refute env.contains_constant?("changed")
+      end
+      refute base.contains_constant?("answer")
+    end
+  end
+
+  def test_registration_preserves_shared_subterms_and_detaches_query_results
+    k = MiniLean::Checker.new
+    shared = sort(1)
+    env = k.add_decl_core(:axiom, name: "F", type: pi(shared, shared))
+    shared.clear
+    result = env.find_constant("F").type
+    assert_same result[1], result[2]
+    result[1].clear
+    assert_equal pi(sort(1), sort(1)), env.find_constant("F").type
+  end
+
   def test_arguments_after_the_major_premise_reach_the_selected_branch
     k = MiniLean::Checker.new(lean_nat: true)
     bit = const("Bit")

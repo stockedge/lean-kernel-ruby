@@ -340,6 +340,15 @@ module MiniLean
       @hidden_values[name] = value
     end
 
+    # 登録後に呼び出し元が配列を編集しても、検査した時点の宣言を保持する。
+    # 元の入力には freeze をかけず、共有を保って複製した側だけを固定する。
+    def declaration_snapshot(data)
+      memo = {}.compare_by_identity
+      snapshot = copy_expression(data, memo)
+      memo.each_value(&:freeze)
+      snapshot
+    end
+
     # 同じ部分式を参照ごとに複製すると、大きな証明でサイズが急増する。
     def copy_expression(node, memo)
       pending = []
@@ -350,7 +359,7 @@ module MiniLean
             pending << item
             item.is_a?(Array) ? [] : {}
           end
-        when String then item.dup
+        when String then memo[item] ||= item.dup
         else item
         end
       end

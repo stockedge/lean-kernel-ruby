@@ -4,6 +4,7 @@ module MiniLean
   # Lean.Kernel.Environment.addDeclCore と同様、成功したときだけ新しい環境を返す。
   module Declaration
     def add_decl_core(kind, max_heartbeats: 0, max_rec_depth: 0, cancelled: nil, **data)
+      data = declaration_snapshot(data)
       extend_environment do |branch|
         branch.with_limits(max_heartbeats: max_heartbeats, max_rec_depth: max_rec_depth,
                            cancelled: cancelled, counter: Budget.kernel_counter) do
