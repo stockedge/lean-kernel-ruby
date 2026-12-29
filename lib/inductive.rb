@@ -3,8 +3,22 @@
 module MiniLean
   module Inductive
     Family = Struct.new(:name, :indices, :level, :motive, :cases, :specialization)
+
+    # Name.anonymous は成分のない根。文字列 "[anonymous]" は «[anonymous]» として届く。
+    def self.append_name(parent, child)
+      return child if parent == "[anonymous]"
+
+      # 後ろに rec や mk が続くと、スコープの印も通常の文字列成分として出力される。
+      prefix = parent
+      if parent.include?("_@")
+        parts = parent.scan(/«[^»]*»|[^.]+/)
+        prefix = parts.map { |part| part == "_@" ? "«_@»" : part }.join(".")
+      end
+      "#{prefix}.#{child}"
+    end
+
     def recursor_name(family)
-      family.specialization ? family.name : "#{family.name}.rec"
+      family.specialization ? family.name : Inductive.append_name(family.name, "rec")
     end
 
     Container = Struct.new(:arity, :constructors, :siblings)
@@ -249,7 +263,7 @@ module MiniLean
       result_level = nil
       families.each_with_index.map do |(name, (type, _)), index|
         check_name(name)
-        check_name("#{name}.rec")
+        check_name(Inductive.append_name(name, "rec"))
         with_comparisons { infer(type) } # 相互参照はコンストラクタからのみ許す
         # 型の照合時には、共通パラメータを含む各 Π を弱頭簡約で見つける。
         # 最初の型がパラメータの基準を定める。二つ目からその基準と比較する。

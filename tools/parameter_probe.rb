@@ -296,6 +296,35 @@ module ParameterProbe
     end
   end
 
+  def scoped_family
+    tree = "Tree._@.Demo._hyg.42"
+    family = { tree => [sort(1), { "Tree.«_@».Demo._hyg.42.mk" => const(tree) }] }
+    child = MiniLean::Prelude.new.add_decl_core(:inductive, families: family)
+    rec = child.constant_info("Tree.«_@».Demo._hyg.42.rec")
+    "PARAM scoped #{tree} #{rec.name} #{rec.type[2][3]}"
+  end
+
+  def root_cases
+    parent = MiniLean::Prelude.new
+    busy = parent.add_decl_core(:axiom, name: "rec", type: sort(1))
+    root = "[anonymous]"
+    tree = const(root)
+    nested = pi(app(const("List", 0), tree), tree)
+    cases = { plain: [parent, "child", tree], nested: [parent, "node", nested],
+              ctor: [parent, "rec", tree], same: [parent, root, tree],
+              reserved: [busy, "child", tree], quoted: [parent, "«[anonymous]»", tree] }
+    cases.map do |label, (env, name, signature)|
+      group = { root => [sort(1), { name => signature }] }
+      child = env.add_decl_core(:inductive, families: group)
+      rec = child.constant_info("rec")
+      "PARAM root #{label} #{rec.name} #{rec.details[:motives]} #{child.contains_constant?('rec_1')}"
+    rescue MiniLean::Error => e
+      raise unless e.kind == :alreadyDeclared
+      partial, duplicate = e.kernel_arguments
+      "PARAM root #{label} duplicate #{duplicate} #{partial.contains_constant?(root)}"
+    end
+  end
+
   def hypothesis_cases
     parent = MiniLean::Prelude.new
     tree = const("NameTree")
@@ -447,6 +476,8 @@ module ParameterProbe
     expected.concat(snapshot_cases)
     expected.concat(index_box_cases)
     expected.concat(hypothesis_cases)
+    expected.concat(root_cases)
+    expected << scoped_family
     expected << nested_universe_error
     expected.concat(queue_cases)
     expected.concat(queue_cases(occupied: true))

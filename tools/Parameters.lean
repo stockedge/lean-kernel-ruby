@@ -6,6 +6,36 @@ open Lean
 private def bindParam (domain body : Expr) : Expr :=
   mkForall `x .default domain body
 
+-- 無名の根には名前の成分がない。通常の再帰子も補助再帰子も直接そこに置く。
+#eval show CoreM Unit from do
+  let env := (← getEnv).toKernelEnv
+  let root := Name.anonymous
+  let t := mkConst root
+  let nested := bindParam (mkApp (mkConst ``List [.zero]) t) t
+  let occupied := Declaration.axiomDecl { name := `rec, levelParams := [], type := mkSort .one, isUnsafe := false }
+  let .ok busy := env.addDeclCore 1000000 10000 occupied none | throwError "failed to reserve rec"
+  for (label, parent, name, type) in [
+      ("plain", env, `child, t), ("nested", env, `node, nested),
+      ("ctor", env, `rec, t), ("same", env, root, t),
+      ("reserved", busy, `child, t), ("quoted", env, .str .anonymous "[anonymous]", t)] do
+    let decl := Declaration.inductDecl [] 0 [⟨root, mkSort .one, [⟨name, type⟩]⟩] false
+    match parent.addDeclCore 1000000 10000 decl none with
+    | .ok child =>
+      let some (.recInfo info) := child.find? `rec | throwError "missing recursor"
+      IO.println s!"PARAM root {label} {info.name} {info.numMotives} {(child.find? `rec_1).isSome}"
+    | .error (.alreadyDeclared partialEnv n) =>
+      IO.println s!"PARAM root {label} duplicate {n} {(partialEnv.find? root).isSome}"
+    | .error _ => throwError "unexpected root result for {label}"
+
+-- スコープ付きの型名に成分を足したとき、宣言名と分岐名の両方を確認する。
+#eval show CoreM Unit from do
+  let tree := addMacroScope `Demo `Tree 42
+  let ctor := Name.str tree "mk"
+  let decl := Declaration.inductDecl [] 0 [⟨tree, mkSort .one, [⟨ctor, mkConst tree⟩]⟩] false
+  let .ok env := (← getEnv).toKernelEnv.addDeclCore 1000000 10000 decl none | throwError "scoped family"
+  let some (.recInfo info) := env.find? (.str tree "rec") | throwError "missing scoped recursor"
+  IO.println s!"PARAM scoped {exportName tree} {exportName info.name} {exportName info.type.bindingBody!.bindingName!}"
+
 private def identityApp (type value : Expr) : Expr :=
   mkApp (mkLambda `z .default type (mkBVar 0)) value
 

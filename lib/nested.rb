@@ -40,7 +40,8 @@ module MiniLean
       containers.each_with_index.map do |term, i|
         signature = infer(close(params, term, "lam"))
         indices, level = family_indices(open_params(signature, params), first.level)
-        Family.new("#{first.name}.rec_#{i + 1}", indices, level, local, [], term)
+        name = Inductive.append_name(first.name, "rec_#{i + 1}")
+        Family.new(name, indices, level, local, [], term)
       end
     end
 

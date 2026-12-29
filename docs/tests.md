@@ -481,6 +481,14 @@ Ruby だけで確認するには `ruby test/parameter_test.rb -n /nested_index_a
 元の引数の型が注釈を外した `NameTree` に一致することを表す。
 Ruby 単独では `ruby test/parameter_test.rb -n /hypotheses_keep_name_components/` を実行する。
 
+### 無名の型とマクロスコープ付きの型（発展編第184節）
+
+`ruby tools/parameter_probe.rb` の `PARAM root` では、通常の登録、入れ子、
+コンストラクタ名の衝突2例、既存の公理との衝突、引用された名前を照合する。
+成功行の末尾は補助再帰子 `rec_1` の有無、重複行の末尾は例外の環境に無名の型が
+あるかを示す。`PARAM scoped` では型名、再帰子名、分岐名を照合する。
+`ruby test/parameter_test.rb -n /family/` は Ruby だけで再帰子の適用まで確認する。
+
 ### 深く入れ子になった通常の定義（発展編第73節）
 
 `ruby tools/regular_probe.rb` は [Regular.lean](../tools/Regular.lean) の

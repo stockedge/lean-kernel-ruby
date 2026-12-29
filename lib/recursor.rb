@@ -61,7 +61,7 @@ module MiniLean
           branches[family.name] ||= {}
           branches[family.name][branch.name] = [prefix.size, branch]
           parent = family.specialization ? spine(family.specialization).first[1] : family.name
-          label = branch.name.delete_prefix("#{parent}.")
+          label = branch.name.delete_prefix(Inductive.append_name(parent, ""))
           branch = recursor_branch(branch, group, params, levels)
           prefix << [local, branch_type(branch, family, levels, arguments, motives), label]
         end

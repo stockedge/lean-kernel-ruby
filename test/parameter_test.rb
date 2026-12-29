@@ -6,6 +6,34 @@ require_relative "../tools/parameter_probe"
 class ParameterTest < Minitest::Test
   include MiniLean::Terms
 
+  def test_scoped_family_preserves_the_minor_name
+    assert_equal "«x._@.y».rec", MiniLean::Inductive.append_name("«x._@.y»", "rec")
+    assert_equal "PARAM scoped Tree._@.Demo._hyg.42 Tree.«_@».Demo._hyg.42.rec mk",
+                 ParameterProbe.scoped_family
+  end
+
+  def test_anonymous_family_registers_and_reduces_the_root_recursor
+    assert_equal [
+      "PARAM root plain rec 1 false",
+      "PARAM root nested rec 2 true",
+      "PARAM root ctor duplicate rec true",
+      "PARAM root same duplicate [anonymous] true",
+      "PARAM root reserved duplicate rec false",
+      "PARAM root quoted rec 1 false"
+    ], ParameterProbe.root_cases
+
+    parent = MiniLean::Prelude.new
+    tree = const("[anonymous]")
+    family = { "[anonymous]" => [sort(1), { "child" => tree }] }
+    child = parent.add_decl_core(:inductive, families: family)
+    refute parent.contains_constant?("rec")
+    refute child.contains_constant?("[anonymous].rec")
+    motive = lam(tree, const("Nat"))
+    term = app(const("rec", 1), motive, nat(7), const("child"))
+    assert_equal const("Nat"), child.kernel_whnf(child.infer(term))
+    assert_equal nat(7), child.kernel_whnf(term)
+  end
+
   def test_hypotheses_keep_name_components_and_drop_field_annotations
     rows = ParameterProbe.hypothesis_cases
     assert_equal 26, rows.size
