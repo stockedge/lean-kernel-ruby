@@ -10,8 +10,7 @@ module MiniLean
       @known = {}
       @heads = {}
       @unfolded = {}
-      @head_depth = 0
-      @defer_head = Object.new
+      @active_heads = {}
       @success = {}
       @failed_arguments = {}
     end
@@ -40,23 +39,22 @@ module MiniLean
       @unfolded[@index.id(constant)] ||= yield
     end
 
-    # 深い再帰では未計算の子を先に解く。親を再実行するとき、子は表から読める。
-    HEAD_BATCH = 64
-    HeadTask = Data.define(:key, :compute, :depth)
+    # 深い再帰では親の呼び出し位置を残し、別の Ruby スタックで子を解く。
+    HEAD_BATCH = 12
 
-    def reduced_head(term, context, budget = nil)
+    def reduced_head(term, context)
       key = term_key(term, context)
       return @heads[key] if @heads.key?(key)
-      if @head_depth >= HEAD_BATCH
-        throw @defer_head, HeadTask.new(key, proc { yield }, budget&.depth)
-      end
-      return solve_heads(HeadTask.new(key, proc { yield }, budget&.depth), budget) if @head_depth.zero?
+      raise DepthExceeded, "cyclic head reduction" if @active_heads.key?(key)
 
+      depth = @active_heads.size
+      @active_heads[key] = true
       begin
-        @head_depth += 1
-        @heads[key] = yield
+        # 同じスレッドで実行するので、予算も局所文脈も親から引き継ぐ。
+        split = depth.positive? && (depth % HEAD_BATCH).zero?
+        @heads[key] = split ? Fiber.new { yield }.resume : yield
       ensure
-        @head_depth -= 1
+        @active_heads.delete(key)
       end
     end
 
@@ -86,31 +84,6 @@ module MiniLean
     end
 
     private
-
-    def solve_heads(root, budget)
-      pending = [root]
-      active = { root.key => true }
-      @head_depth = 1
-      until pending.empty?
-        task = pending.last
-        budget&.restore(task.depth)
-        child = catch(@defer_head) do
-          @heads[task.key] = task.compute.call
-          active.delete(task.key)
-          pending.pop
-          nil
-        end
-        next unless child
-
-        raise DepthExceeded, "cyclic head reduction" if active.key?(child.key)
-        active[child.key] = true
-        pending << child
-      end
-      @heads.fetch(root.key)
-    ensure
-      @head_depth = 0
-      budget&.restore(root.depth)
-    end
 
     def term_key(term, context)
       id = @index.id(term)

@@ -23,7 +23,7 @@ module MiniLean
                                          (term.first == "const" && @comparisons)
 
       with_comparisons do |cache|
-        cache.reduced_head(term, ctx, @budget) { whnf_core(term, ctx) }
+        cache.reduced_head(term, ctx) { whnf_core(term, ctx) }
       end
     end
 

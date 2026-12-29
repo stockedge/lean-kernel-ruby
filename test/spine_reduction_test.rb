@@ -27,6 +27,30 @@ class SpineReductionTest < Minitest::Test
     end
   end
 
+  def test_deep_successors_do_not_restart_parent_reductions
+    [11, 12, 13, 64, 65, 128, 1024].each do |size|
+      term = size.times.reduce(nat(0)) { |arg, _| app(const("Nat.succ"), arg) }
+      @kernel.with_limits(max_heartbeats: 2 * size) do |budget|
+        assert_equal nat(size), @kernel.whnf(term)
+        assert_equal 2 * size, budget.steps
+        assert_equal 0, budget.depth
+      end
+    end
+  end
+
+  def test_nested_reduction_preserves_limits_and_unwinds_after_failure
+    term = 65.times.reduce(nat(0)) { |arg, _| app(const("Nat.succ"), arg) }
+    @kernel.with_limits(max_rec_depth: 4) do |budget|
+      assert_raises(MiniLean::DepthExceeded) { @kernel.whnf(term) }
+      assert_equal 0, budget.depth
+    end
+    @kernel.with_limits(max_heartbeats: 129) do |budget|
+      assert_raises(MiniLean::HeartbeatExceeded) { @kernel.whnf(term) }
+      assert_equal 0, budget.depth
+    end
+    assert_equal nat(65), @kernel.whnf(term)
+  end
+
   def test_function_projection_keeps_both_arguments
     record = const("Operation")
     @kernel.inductive({ "Operation" => [sort(1), { "Operation.mk" => pi(@binary, record) }] })
