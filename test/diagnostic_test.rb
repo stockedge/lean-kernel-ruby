@@ -10,6 +10,20 @@ require_relative "../tools/nat_size_probe"
 class DiagnosticTest < Minitest::Test
   include MiniLean::Terms
 
+  def test_scope_is_checked_when_conversion_needs_a_type
+    loose = MiniLean::Diagnostics::LOOSE_VARIABLE
+    assert_equal [
+      "SCOPEEQ left #{loose}", "SCOPEEQ right true", "SCOPEEQ same true",
+      "SCOPEEQ missing #{loose}", "SCOPEEQ let #{loose}",
+      "SCOPEEQ bound true", "SCOPEEQ outside #{loose}"
+    ], DiagnosticProbe.scope_cases
+
+    n = const("Nat")
+    term = app(lam(n, nat(0)), var(0))
+    refute @k.kernel_is_def_eq_guarded?(term, nat(0))
+    assert @k.kernel_is_def_eq?(term, nat(0), [n])
+  end
+
   def test_reflection_recognizes_bool_true_before_inference
     extra = const("Bool.true", 0)
     same = app(const("Nat.beq"), nat(0), nat(0))

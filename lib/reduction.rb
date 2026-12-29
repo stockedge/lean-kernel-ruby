@@ -271,6 +271,11 @@ module MiniLean
 
     # 検査し直す必要はない。公開の infer とはキャッシュを共有しない。
     def known_type(term, ctx)
+      # 型だけを求める経路では適用の引数を読み飛ばす。その前に式全体の
+      # 束縛を調べる。比較だけで決着する場合はこの検査に入らない。
+      if @comparisons.loose_variable?(term, ctx.size)
+        reject(:other, Diagnostics::LOOSE_VARIABLE, term: term)
+      end
       @comparisons.known_type(term, ctx) { known_type_core(term, ctx) }
     end
 

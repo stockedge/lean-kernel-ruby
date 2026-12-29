@@ -272,6 +272,10 @@ module DiagnosticProbe
     actual = raw_cases
     abort "raw terms: #{raw} vs #{actual}" unless raw == actual
     puts raw
+    scope = out.lines.grep(/^SCOPEEQ /).map(&:strip)
+    actual = scope_cases
+    abort "scope: #{scope} vs #{actual}" unless scope == actual
+    puts scope
     bare = out.lines.grep(/^BARE /).map(&:strip)
     abort "empty environment mismatch: #{bare}" unless bare == bare_cases
     puts bare
@@ -292,6 +296,25 @@ module DiagnosticProbe
     actual = eager_cases
     abort "eager reduction: #{eager} vs #{actual}" unless eager.size == 3 && eager == actual
     puts eager
+  end
+
+  def scope_cases
+    k = MiniLean::Prelude.new
+    n = const("Nat")
+    z = nat(0)
+    drop = lam(n, z)
+    bad = app(drop, var(0))
+    cases = { left: [bad, z], right: [z, bad], same: [bad, bad],
+              missing: [app(const("Absent"), var(0)), z], let: [bind(n, var(0), z), z],
+              bound: [lam(n, bad), drop], outside: [lam(n, app(drop, var(1))), drop] }
+    cases.map do |label, (a, b)|
+      result = begin
+        k.kernel_is_def_eq?(a, b)
+      rescue MiniLean::Error => e
+        e.kind == :other ? e.message : e.kind
+      end
+      "SCOPEEQ #{label} #{result}"
+    end
   end
 
   def raw_cases

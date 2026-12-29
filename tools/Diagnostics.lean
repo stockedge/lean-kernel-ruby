@@ -222,6 +222,24 @@ def CountOuter := CountAlias
     IO.println s!"RAW {label} {(Kernel.check env {} e).isOk} {result}"
 
 #eval show CoreM Unit from do
+  let env ← getEnv
+  let n := mkConst ``Nat
+  let z := mkRawNatLit 0
+  let drop := mkLambda `x .default n z
+  let bad := mkApp drop (mkBVar 0)
+  let wrap := fun e => mkLambda `y .default n e
+  let missing := mkApp (mkConst `Absent) (mkBVar 0)
+  let unused := mkLet `x n (mkBVar 0) z
+  for (label, a, b) in [("left", bad, z), ("right", z, bad), ("same", bad, bad),
+      ("missing", missing, z), ("let", unused, z), ("bound", wrap bad, drop),
+      ("outside", wrap (mkApp drop (mkBVar 1)), drop)] do
+    let result := match Kernel.isDefEq env {} a b with
+      | .ok v => toString v
+      | .error (.other msg) => msg
+      | .error err => category err
+    IO.println s!"SCOPEEQ {label} {result}"
+
+#eval show CoreM Unit from do
   let base := (← getEnv).toKernelEnv
   let add := fun (env : Kernel.Environment) name type ↦
     let d := Declaration.defnDecl {

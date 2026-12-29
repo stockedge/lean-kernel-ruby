@@ -3014,6 +3014,42 @@ flowchart TD
 `ruby tools/diagnostic_probe.rb` の ORDER 行で [公式版](../tools/Diagnostics.lean)
 と照合できる。`unknownConstant` は種類と名前を、`other` は文字列全体を比較する。
 
+### 等価性の判定中に型が必要になるとき
+
+`#0` はいちばん近い束縛を指す番号です。式
+`e = (fun x : Nat => 0) #0` では、引数の `#0` はラムダの外にあります。
+外側に別の束縛がなければ、この番号には参照先がありません。
+Ruby でこの不正な式を作り、比較する順序を変えてみましょう。
+
+```ruby
+require_relative "lib/prelude"
+include MiniLean::Terms
+k = MiniLean::Prelude.new
+zero = nat(0)
+e = app(lam(const("Nat"), zero), var(0))
+p k.kernel_is_def_eq?(zero, e)          # true
+p k.kernel_is_def_eq_guarded?(e, zero)  # 例外を false に変換
+p k.kernel_is_def_eq?(e, zero, [const("Nat")])  # true。外側に変数が一つある
+```
+
+```mermaid
+flowchart TD
+  A["等価性を調べる"] --> B{"同じ式か"}
+  B -->|"e と e"| C["true"]
+  B -->|異なる| D["左辺が証明かを調べるため、左辺の型を求める"]
+  D -->|"左辺が e"| E["未束縛の #0 を見つけて例外"]
+  D -->|"左辺が 0"| F["0 の型は Nat"]
+  F --> G["右辺 e を簡約すると引数が消えて 0 になる"]
+  G --> C
+```
+
+この違いは不正な入力で観察できます。比較が成功しても、入力の型が正しいとは
+限りません。外部から受け取った式の検査には `kernel_check` を使います。
+[known_type](../lib/reduction.rb) は型を求める時点で、式が必要とする束縛の数と
+局所文脈の長さを比較します。関数の結果の型が引数に依存しない場合にも、
+引数の中にある範囲外の番号を見逃さないためです。
+[公式版との比較試験](../tools/Diagnostics.lean) の `SCOPEEQ` で結果を追えます。
+
 ## 90. 注釈は式の形に含め、変数は本体だけで数える
 
 公式モジュールから読み込んだ `Nat.add` の引数には `borrowed` 注釈が付く。
