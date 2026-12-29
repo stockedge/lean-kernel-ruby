@@ -123,29 +123,63 @@ module MiniLean
       parts
     end
 
-    def order(level)
-      base, k = offset(level)
+    def kind_rank(base)
       case base
-      in 0 then [0, k]
-      in Symbol then [4, base.to_s, k]
-      in [:mvar, name] then [5, name.to_s, k]
-      in [op, a, b] then [op == :max ? 2 : 3, order(a), order(b), k]
+      in 0 then 0
+      in [:max, _, _] then 2
+      in [:imax, _, _] then 3
+      in Symbol then 4
+      in [:mvar, _] then 5
       end
+    end
+
+    # 公式の is_norm_lt と同じく、外側の加算分は左右の子が一致した後に比べる。
+    def compare_levels(left, right)
+      stack = [[left, right]]
+      seen = {}
+      until stack.empty?
+        a, b = stack.pop
+        next if a.equal?(b)
+        x, i = offset(a)
+        y, j = offset(b)
+        rank = kind_rank(x)
+        difference = rank <=> kind_rank(y)
+        return difference unless difference.zero?
+
+        if maximum?(x) || imax?(x)
+          stack << [i, j] unless i == j
+          pair = [x.object_id, y.object_id]
+          next if seen[pair]
+          seen[pair] = true
+          stack << [x[2], y[2]] << [x[1], y[1]]
+        else
+          x, y = x[1], y[1] if rank == 5
+          name_order = x.to_s <=> y.to_s
+          return name_order unless name_order.zero?
+          return i <=> j unless i == j
+        end
+      end
+      0
     end
 
     # max は同じ基底ごとに最大の加算分を残し、外側の succ を各項に配る。
     def normalize_max(parts, extra)
-      amounts = {}
-      parts.each do |part|
-        components(part).each do |term|
-          base, k = offset(term)
-          amounts[base] = [amounts.fetch(base, 0), k].max
+      sorted = parts.flat_map { |part| components(part) }
+      sorted.sort! { |a, b| compare_levels(a, b) }
+      amounts = []
+      sorted.each do |term|
+        base, k = offset(term)
+        if !amounts.empty? && same_tree?(amounts.last.first, base)
+          amounts.last[1] = k
+        else
+          amounts << [base, k]
         end
       end
-      if amounts.key?(0) && amounts.any? { |base, k| base != 0 && k >= amounts[0] }
-        amounts.delete(0)
+      first, number = amounts.first
+      if first == 0 && amounts.any? { |base, k| base != 0 && k >= number }
+        amounts.shift
       end
-      terms = amounts.keys.sort_by { |base| order(base) }.map { |base| plus(base, amounts[base] + extra) }
+      terms = amounts.map { |base, k| plus(base, k + extra) }
       # 公式の mk_max(buffer) は末尾の二項から始めて右結合で組み立てる。
       terms.reverse_each.reduce { |right, left| make_max(left, right) }
     end

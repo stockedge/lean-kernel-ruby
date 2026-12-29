@@ -17,6 +17,10 @@ private def acceptsField (env : Kernel.Environment) (a b : Level) : Bool := Id.r
   let mut nested := Level.param `v
   for _ in [:2048] do nested := .imax (.param `u) nested
   IO.println s!"IMAX {nested.normalize == nested}"
+  let mut other := Level.param `w
+  for _ in [:2048] do other := .imax (.param `u) other
+  let candidates := Level.max other (.max nested (.succ nested))
+  IO.println s!"ORDER {candidates.normalize == .max (.succ nested) other}"
   let bare := (← mkEmptyEnvironment).toKernelEnv
   let fits := acceptsField bare (.param `v) nested
   let fails := acceptsField bare (.param `u) nested

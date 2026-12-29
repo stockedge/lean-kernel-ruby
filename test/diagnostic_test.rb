@@ -24,6 +24,9 @@ class DiagnosticTest < Minitest::Test
     assert MiniLean::Levels.leq?(:v, level)
     refute MiniLean::Levels.leq?(:u, level)
     other = 20_000.times.reduce(:w) { |right, _| [:imax, :u, right] }
+    candidates = [:max, other, [:max, level, [:succ, copy]]]
+    expected = [:max, [:succ, level], other]
+    assert MiniLean::Levels.same_tree?(expected, MiniLean::Levels.normal(candidates))
     refute MiniLean::Levels.equal?(level, other)
     20_000.times { result = result.fetch(2) }
     assert_equal :v, result

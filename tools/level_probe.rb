@@ -36,6 +36,11 @@ module LevelProbe
     bounds = %i[v u].map { |u| MiniLean::Levels.leq?(u, nested) }
     abort "deep bound mismatch" unless out.lines.map(&:strip).include?("BOUND #{bounds.join(' ')}")
     normalized = MiniLean::Levels.normal(nested)
+    other = 2048.times.reduce(:w) { |right, _| [:imax, :u, right] }
+    ordered = MiniLean::Levels.normal([:max, other, [:max, nested, [:succ, nested]]])
+    expected_order = [:max, [:succ, nested], other]
+    abort "deep order mismatch" unless out.lines.map(&:strip).include?("ORDER true") &&
+                                       MiniLean::Levels.same_tree?(ordered, expected_order)
     abort "deep structural comparison failed" unless MiniLean::Levels.same_tree?(normalized, nested)
     2048.times do
       abort "unexpected imax layer" unless normalized in [:imax, :u, _]
