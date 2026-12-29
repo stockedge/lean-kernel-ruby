@@ -4,6 +4,9 @@ module MiniLean
   module Quotient
     KINDS = { "Quot" => :type, "Quot.mk" => :ctor, "Quot.lift" => :lift, "Quot.ind" => :ind }.freeze
 
+    # 同名の公理を登録しても、商型の計算規則は有効にならない。
+    def quotient_initialized? = !!@quotient_initialized
+
     # 公式の quotDecl は四つの定数を一度だけ登録する。
     # 教材用 Prelude では、別の公理 Quot.sound も同時に用意する。
     def install_quotient(include_sound: true)

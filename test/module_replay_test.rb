@@ -21,6 +21,45 @@ class ModuleReplayTest < Minitest::Test
       "body" => body, "deps" => deps, "hint" => 0 }
   end
 
+  def test_checked_branch_reuses_dependencies_without_leaking_changes
+    metadata = { "unsafe" => false, "partial" => false, "details" => {} }
+    base = row("A", "axiom", sort(1)).merge(metadata)
+    good = row("B", "definition", sort(1), const("A"), ["A"]).merge(metadata, "group" => ["B"])
+    bad = row("C", "definition", sort(1), sort(1), ["B"]).merge(metadata, "group" => ["C"])
+    rows = [base, good, bad].map { |entry| ["Sample", entry] }
+    source = ModuleReplay.from_export(rows)
+    parent = source.checked_branch(roots: ["A"], allowed_axioms: ["A"])
+    assert_empty source.checker.constant_names
+    assert_raises(RuntimeError) { parent.checked_branch(roots: ["B"]) }
+    assert_raises(RuntimeError) { parent.checked_branch(roots: ["C"], allowed_axioms: ["A"]) }
+    visited = []
+    child = parent.checked_branch(roots: ["B"], allowed_axioms: ["A"]) do |_, _, name, _|
+      visited << name
+    end
+    assert_equal ["B"], visited
+    assert_equal ["A"], parent.checker.constant_names
+    assert_equal %w[A B], child.checker.constant_names.sort
+    assert_equal const("A"), child.checker.kernel_whnf(const("B"))
+  end
+
+  def test_constant_enumeration_keeps_auxiliary_names_out_and_returns_copies
+    k = MiniLean::Checker.new(module_names: ["Sample"])
+    k.declare("Local", sort(1))
+    k.polymorphic("Family", [:u], sort(:u))
+    k.record_extra_origin("Local._boxed", 0)
+    refute k.quotient_initialized?
+    child = k.extend_environment { |branch| branch.declare("Quot", sort(1)) }
+    refute child.quotient_initialized?
+    assert_equal %w[Family Local], k.constant_names.sort
+    assert_equal %w[Family Local Quot], child.constant_names.sort
+    child.each_constant do |name, info|
+      assert_equal name, info.name
+      info.type.clear
+    end
+    assert_equal sort(1), child.kernel_check(const("Local"))
+    assert_equal sort(2), child.kernel_check(const("Family", 2))
+  end
+
   def test_checked_environment_requires_explicit_permission_for_transitive_axioms
     metadata = { "unsafe" => false, "partial" => false, "details" => {} }
     base = row("A", "axiom", sort(1)).merge(metadata)

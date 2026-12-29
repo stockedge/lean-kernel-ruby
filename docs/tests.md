@@ -100,6 +100,14 @@ Lean 4.37.1 の `Init.Data.Nat` から必要な宣言を取り込む。
 `tmp/Nat.mul-nz.json` などに公式版、Ruby 版の順で両方の木を保存する。
 [第144章](advanced.md) では変数を含む掛け算を例に解説する。
 
+## 親と子の定数を照合する
+
+`ruby tools/quotient_probe.rb` の `QENV` 行では、空の環境に等式を登録した親と、
+そこに商型を登録した子を比較する。公式の定数表から名前を列挙し、Ruby の
+`each_constant` が返した名前を並べ替えて照合する。親の3定数、子の7定数に加え、
+両方の商型初期化フラグを検査する。[第146章](advanced.md) では Nat も含めて
+別々の枝を作る例を示す。
+
 ## 相互定義と安全性区分
 
 `ruby tools/safety_probe.rb` で86件を比較する。[Lean 側](../tools/Safety.lean) では Environment.addDeclCore で宣言を登録し、射影には Kernel.check を使う。[Ruby 側](../tools/safety_probe.rb) でも同じ型と本体を組み立てる。射影の6件は[第139章](advanced.md)を参照。

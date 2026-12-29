@@ -43,6 +43,10 @@ private def reportQuot (mode : String) (result : Except Kernel.Exception Kernel.
     reportQuot mode result
     if mode == "valid" then
       let .ok ready := result | throw (IO.userError "missing quotient")
+      -- 空の環境から始めたので、ここにある定数はすべて今回追加したもの。
+      for (label, branch) in [("parent", env), ("child", ready)] do
+        let names := branch.constants.foldStage2 (fun acc name _ => acc.push name.toString) #[]
+        IO.println s!"QENV {label} {branch.quotInit} {(toJson names).compress}"
       reportQuot "repeat" (add ready .quotDecl)
       for name in [`Quot, `Quot.mk, `Quot.lift, `Quot.ind, `Quot.sound] do
         let .ok occupied := add env (.axiomDecl ⟨⟨name, [], mkSort .zero⟩, false⟩)

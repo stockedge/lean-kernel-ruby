@@ -39,12 +39,20 @@ class ModuleReplay
 
   attr_reader :checker
 
-  # 選択した宣言から再帰的に環境を作る。途中まで登録できた環境は返さない。
-  # 公理を使う場合は、呼び出し元が名前を明示する。
-  def self.checked_environment(rows, roots:, allowed_axioms: [], **options)
+  def self.from_export(rows, **options)
     options = rows.environment_options.merge(options) if rows.is_a?(ModuleExport)
-    replay = new(merge_modules(rows), **options)
-    results = replay.run(roots: roots, compare_metadata: true)
+    new(merge_modules(rows), **options)
+  end
+
+  def self.checked_environment(rows, roots:, allowed_axioms: [], **options)
+    from_export(rows, **options).checked_branch(roots: roots, allowed_axioms: allowed_axioms).checker
+  end
+
+  # 同じ出力の別の宣言を調べる。既存の検査結果を引き継ぎ、新しい宣言は
+  # 子の環境にだけ登録する。公理の許可は親から継承した依存先も含めて確認する。
+  def checked_branch(roots:, allowed_axioms: [], &progress)
+    branch = dup
+    results = branch.run(roots: roots, compare_metadata: true, &progress)
     results.each do |name, (status, detail)|
       case status
       when "checked", "generated", "primitive" then next
@@ -54,7 +62,16 @@ class ModuleReplay
         raise "#{name}: #{status} #{detail}"
       end
     end
-    replay.checker
+    branch
+  end
+
+  private def initialize_copy(source)
+    super
+    @checker = source.checker.dup
+    @results = @results.dup
+    @atoms = @atoms.dup
+    @active = {}
+    @files = @progress = nil
   end
 
   # 計算規則の右辺は Signature が比較する。ここでは宣言全体の付加情報を照合する。

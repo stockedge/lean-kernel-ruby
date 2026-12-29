@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "open3"
+require "json"
 require_relative "../lib/checker"
 
 module QuotientProbe
@@ -85,9 +86,24 @@ module QuotientProbe
     rows
   end
 
+  def compare_environments(out)
+    parent = prepare("valid")
+    child = parent.extend_environment { |k| k.install_quotient(include_sound: false) }
+    rows = out.lines.grep(/^QENV /)
+    abort "missing quotient environments" unless rows.map { |line| line.split[1] } == %w[parent child]
+    rows.zip([parent, child]).each do |line, checker|
+      _, label, initialized, names = line.split(" ", 4)
+      abort "wrong quotient flag: #{label}" unless initialized == checker.quotient_initialized?.to_s
+      actual = checker.each_constant.map { |_, info| info.name }
+      abort "wrong constants: #{label}" unless JSON.parse(names).sort == actual.sort
+      puts line
+    end
+  end
+
   def compare
     out, status = Open3.capture2e("lean", "tools/Quotient.lean")
     abort out unless status.success?
+    compare_environments(out)
     rows = out.lines.grep(/^QUOT /)
     modes = %w[missing axiom empty two extra mono type beta valid repeat Quot Quot.mk Quot.lift Quot.ind Quot.sound]
     abort "missing quotient probes" unless rows.map { |line| line.split[1] } == modes

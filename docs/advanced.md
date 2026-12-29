@@ -4915,3 +4915,52 @@ flowchart TD
 `rows = ModuleExport.read("tmp/Init.Prelude/modules.jsonl")` に替えて試せる。
 `modules.jsonl.header` に記録した SHA-256 と宣言ファイルの照合は、
 別の実行結果との取り違えを検出するためのものだ。ファイルの提供元は保証しない。
+
+## 146. 同じ環境から掛け算と商型を別々に検査する
+
+`Eq` と `Nat` が使える環境を作り、そこから二つの実験を始めよう。
+第145章の例を実行した後なら、保存した宣言をそのまま使える。
+
+```ruby
+require_relative "tools/module_replay"
+rows = ModuleExport.read("tmp/Init.Prelude/modules.jsonl")
+source = ModuleReplay.from_export(rows)
+base = source.checked_branch(roots: ["Eq", "Nat"])
+math = base.checked_branch(roots: ["Nat.mul"])
+quot = base.checked_branch(roots: ["Quot"])
+[base, math, quot].each do |branch|
+  k = branch.checker
+  p [k.constant_names.size, k.contains_constant?("Nat.mul"), k.quotient_initialized?]
+end
+p (quot.checker.constant_names - base.checker.constant_names).sort
+```
+
+```mermaid
+flowchart TD
+  A["source　宣言の読み込み元"] --> B["base　Eq と Nat から7定数"]
+  B --> C["math　Nat.mul と依存先を加え28定数"]
+  B --> D["quot　商型の4定数を加え11定数"]
+  B --> E["追加検査が失敗"]
+  E --> F["例外を返す。base は7定数のまま"]
+```
+
+| 環境 | 定数の数 | Nat.mul があるか | 商型が初期化済みか |
+| --- | ---: | --- | --- |
+| base | 7 | false | false |
+| math | 28 | true | false |
+| quot | 11 | false | true |
+
+`quot` で増えるのは `Quot`、`Quot.mk`、`Quot.lift`、`Quot.ind`。
+`Quot.sound` は別の公理なので、ここには含まれない。単に同名の定数を
+登録しても `quotient_initialized?` は真にならない。
+
+[checked_branch](../tools/module_replay.rb) は読み込んだ宣言の表を共有し、
+検査結果の表と[環境](../lib/environment.rb)を枝ごとに複製する。
+すでに検査した依存先の本体は再検査しない。新しい枝でも、親が使った
+公理を含めて `allowed_axioms` の許可を確認する。検査中に例外が出たら
+子を返さないので、親から別の実験を始められる。
+
+名前だけを知るには `constant_names` を使う。型や本体も読む場合は
+`each_constant` が名前と定数情報のコピーを順に返す。たとえば
+`math.checker.each_constant.to_h.fetch("Nat.mul").type` で掛け算の型を取得できる。
+順序には依存せず、二つの環境を比べるときは名前をキーにする。

@@ -4,6 +4,18 @@ module MiniLean
   module Environment
     attr_reader :module_names
 
+    # Kernel.Environment.constants に対応する名前の一覧。コード生成用の補助名は
+    # 含めない。固定した宇宙引数ごとに登録された定数も、名前は一度だけ返す。
+    def constant_names
+      @schemes.keys | @types.each_key.map { |key| key[1].dup }
+    end
+
+    def each_constant
+      return enum_for(__method__) unless block_given?
+
+      constant_names.each { |name| yield name, find_constant(name) }
+    end
+
     # 型や本体のコピーを作らず、登録の有無だけを調べる。
     def contains_constant?(name)
       @schemes.key?(name) || @types.each_key.any? { |key| key[1] == name }
