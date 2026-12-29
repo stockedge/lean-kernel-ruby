@@ -358,6 +358,16 @@ module LimitProbe
     k.definition("pairAlias", pair, value)
     n = const("Nat")
     k.definition("concretePair", pair, app(const("ProbeTypes.mk"), n, n))
+    k.definition("ProbeNat", sort(1), n)
+    named = const("ProbeNat")
+    k.definition("namedPair", pair, app(const("ProbeTypes.mk"), named, named))
+    k.definition("mixedPair", pair, app(const("ProbeTypes.mk"), named, n))
+    arrow = lambda do |name, result|
+      pi(proj("ProbeTypes", 0, const(name)), result || proj("ProbeTypes", 1, const(name)))
+    end
+    compare_pair = lambda do |name, result = nil, expected = nil|
+      [pi(arrow.call(name, result), n), lam(arrow.call("concretePair", expected), nat(0))]
+    end
     first = proj("ProbeTypes", 0, value)
     k.definition("ProbeTypes.first", pi(pair, sort(1)), lam(pair, proj("ProbeTypes", 0, var(0))))
     k.polymorphic("firstWitness", [], app(const("ProbeTypes.first"), value))
@@ -366,6 +376,9 @@ module LimitProbe
               pairAlias: [app(index, const("pairAlias")), const("pairWitness")],
               fieldAlias: [proj("ProbeTypes", 0, const("pairAlias")), const("firstWitness")],
               fieldNat: [proj("ProbeTypes", 0, const("concretePair")), nat(0)],
+              pairRepeat: compare_pair.call("namedPair"),
+              pairMixed: compare_pair.call("mixedPair"),
+              fieldThenDirect: compare_pair.call("namedPair", named, n),
               otherPair: [proj("ProbeTypes", 0, const("otherPair")), const("firstWitness")],
               otherField: [proj("ProbeTypes", 1, value), const("firstWitness")],
               unknownFieldType: [first, nat(0)] }

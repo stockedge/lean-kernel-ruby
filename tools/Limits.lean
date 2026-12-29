@@ -49,6 +49,8 @@ axiom pairWitness : IndexedByPair probePair
 axiom firstWitness : probePair.first
 noncomputable def pairAlias := probePair
 def concretePair : ProbeTypes := ⟨Nat, Nat⟩
+def namedPair : ProbeTypes := ⟨ProbeNat, ProbeNat⟩
+def mixedPair : ProbeTypes := ⟨ProbeNat, Nat⟩
 
 inductive ProbeK : Nat → Prop where
   | intro : ProbeK Nat.zero
@@ -123,6 +125,12 @@ axiom probeBox : ProbeBox
   let rebuild := mkApp2 (mkConst ``ProbeTypes.mk) (field 0 pair) (field 1 pair)
   let indexed := fun arg => mkApp (mkConst ``IndexedByPair) arg
   let shared := mkForall `a .default (field 0 item) (field 1 item)
+  let pairArrow := fun name result =>
+    mkForall `x .default (field 0 (mkConst name)) result
+  let comparePair := fun label name result expected =>
+    (label, mkForall `f .default (pairArrow name result) n,
+      mkLambda `f .default (pairArrow ``concretePair expected) z)
+  let second := fun name => field 1 (mkConst name)
   let cases := [
     callFn "letFn" letFn, callFn "betaFn" betaFn,
     callFn "nestedLetFn" (mkLet `T (mkSort .one) letFn x),
@@ -185,6 +193,9 @@ axiom probeBox : ProbeBox
     ("pairAlias", indexed (mkConst ``pairAlias), mkConst ``pairWitness),
     ("fieldAlias", field 0 (mkConst ``pairAlias), mkConst ``firstWitness),
     ("fieldNat", field 0 (mkConst ``concretePair), z),
+    comparePair "pairRepeat" ``namedPair (second ``namedPair) (second ``concretePair),
+    comparePair "pairMixed" ``mixedPair (second ``mixedPair) (second ``concretePair),
+    comparePair "fieldThenDirect" ``namedPair (mkConst ``ProbeNat) n,
     ("otherPair", field 0 (mkConst ``otherPair), mkConst ``firstWitness),
     ("otherField", field 1 pair, mkConst ``firstWitness),
     ("unknownFieldType", field 0 pair, z),

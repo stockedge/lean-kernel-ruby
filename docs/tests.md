@@ -486,3 +486,14 @@ Ruby 単独では `ruby test/parameter_test.rb -n /hypotheses_keep_name_componen
 引数を返す関数と無視する関数をそれぞれ16、256、512、1,024回重ねる。
 最も内側を `0` と `Nat.zero` にした組、`0` と `1` にした組の合計16例を調べる。
 深さ制限と中断の確認には `ruby test/delta_test.rb -n /nested_regular/` を使う。
+
+### 射影の比較と計算予算
+
+[射影の図解](advanced.md#178-射影を比べたあと何を覚えておくか) の例は
+`ruby test/resource_test.rb` で再現できる。公式版との照合には `ruby tools/upstream.rb` を使う。
+
+| ケース | 戻り値の比較 | 宣言が通る最小予算 |
+|---|---|---:|
+| pairRepeat | 二番目の射影を通して別名と本名を比較 | 60 |
+| pairMixed | 二番目の射影から両方とも Nat が得られる | 55 |
+| fieldThenDirect | 別名と本名を直接比較 | 43 |

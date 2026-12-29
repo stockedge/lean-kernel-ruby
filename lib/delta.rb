@@ -82,9 +82,15 @@ module MiniLean
       a, b = subjects
       field_a = constructor_field(name, index, a)
       field_b = constructor_field(name, index, b)
-      return equal_terms?(field_a, field_b, ctx) if field_a && field_b
+      return compare_projection_parts(field_a, field_b, ctx) if field_a && field_b
 
-      equal_terms?(a, b, ctx)
+      compare_projection_parts(a, b, ctx)
+    end
+
+    # 公式の is_def_eq_core と同様、既知の一致は使うが、ここでの一致は
+    # 登録しない。呼び出し元が射影全体の比較結果を登録する。
+    def compare_projection_parts(left, right, ctx)
+      @comparisons.known_equal?(left, right, ctx) || compare_terms(left, right, ctx)
     end
 
     # 同じ文脈の簡約ループで、引数まで同じ状態に戻ったときだけ循環と判断する。

@@ -264,6 +264,7 @@ class ResourceTest < Minitest::Test
                  kCtor: 52, kProof: 52, kUnused: 36, boxEta: 47, boxCtor: 50,
                  projFirst: 26, projLet: 50, projTagged: 27, projNested: 35, projShared: 29,
                  pairEta: 44, pairAlias: 24, fieldAlias: 21, fieldNat: 18,
+                 pairRepeat: 60, pairMixed: 55, fieldThenDirect: 43,
                  deltaOne: 18, deltaTwo: 22, deltaAlias: 24, deltaConstant: 19,
                  compareArrow: 12, compareAlias: 24, compareConstant: 19,
                  namedArrow: 19, betaNamedArrow: 27,

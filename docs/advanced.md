@@ -6492,3 +6492,38 @@ Ruby で `IndexBox IndexTree` の型を調べた時点では、目の前にあ�
 [family_indices](../lib/inductive.rb) は `whnf` で別名を開き、現れた Π を一つ数えます。
 さらにその本体を簡約し、最後の `Sort` が木と同じ宇宙にあることを確認します。
 [補助型の組み立て](../lib/nested.rb) でもこの手順を使うので、通常の帰納型と同じ条件で検査できます。
+
+## 178. 射影を比べたあと、何を覚えておくか
+
+`ProbeNat` は `Nat` の別名です。型を二つ持つレコードを作り、
+`namedPair = ⟨ProbeNat, ProbeNat⟩` と `concretePair = ⟨Nat, Nat⟩` とします。
+次の二つの関数型を、まず引数、次に戻り値の順で比べてみましょう。
+
+```text
+namedPair.first    → namedPair.second
+concretePair.first → concretePair.second
+```
+
+```mermaid
+flowchart TD
+  A["first 同士を比較"] --> B["レコードを展開し、先頭の型を取り出す"]
+  B --> C["ProbeNat を展開すると Nat"]
+  C --> D["first 同士の一致を記録"]
+  D --> E["second 同士を比較"]
+  E --> F{"取り出した型は同じ表記か"}
+  F -->|"ProbeNat と Nat"| G["もう一度別名を展開"]
+  F -->|"Nat と Nat"| H["そのまま一致"]
+  G --> I["関数型が一致"]
+  H --> I
+```
+
+Ruby の Hash に保存するキーを考えると、二度目の展開が必要な理由が分かります。
+最初のキーは、同じ文脈にある `namedPair.first` と `concretePair.first` の組です。
+途中で取り出した `ProbeNat` と `Nat` の組はキーに追加しません。
+[compare_projection_parts](../lib/delta.rb) は既知の一致を読み、
+見つからなければ [compare_terms](../lib/reduction.rb) で比較します。
+外側の `equal_terms?` に戻ったときに射影の組を記録します。
+
+二番目の型だけを `Nat` に変えた `mixedPair` でも同じ実験ができます。
+公式版で宣言全体が通る最小予算は `namedPair` で60、`mixedPair` で55です。
+この差はこの例での実測値です。一般に別名一つの展開が常に5を消費するわけではありません。
