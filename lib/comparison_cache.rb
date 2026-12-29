@@ -142,19 +142,41 @@ module MiniLean
 
     private
 
-    # 外側の x は、内側の y を開くと #0 から #1 になる。y を参照しない
-    # 式は親の文脈で保存し、読み出すときには型の変数番号も戻す。
+    FirstType = Data.define(:term, :context, :type)
+
+    # 違う高さの式は変数番号をずらしても一致しない。各高さの最初の一件は
+    # そのまま保存し、二件目の照会が来てから共通の文脈に移す。
     def lookup_type(cache, term, context)
       unless @index.loose_variable?(term, 0)
         key = @alpha_index.id(term)
         return cache[key] unless block_given?
         return cache[key] ||= yield
       end
+      slot = [:height, @alpha_index.alpha_height(term)]
+      first = cache[slot]
+      unless first
+        return unless block_given?
+        type = yield
+        # 推論中に同じ高さの別の式が登録された場合も、その結果を残す。
+        unless cache.key?(slot)
+          cache[slot] = FirstType.new(term, context, type)
+          return type
+        end
+        first = cache[slot]
+      end
+      if first.is_a?(FirstType)
+        if context.equal?(first.context) && alpha_equal?(term, first.term)
+          return first.type
+        end
+        old_key, old_skip = term_key(first.term, first.context)
+        cache[old_key] = shift(first.type, -old_skip)
+        cache[slot] = :indexed
+      end
       key, skip = term_key(term, context)
       return shift(cache[key], skip) if cache.key?(key)
       return unless block_given?
 
-      type = yield
+      type ||= yield
       cache[key] = shift(type, -skip)
       type
     end

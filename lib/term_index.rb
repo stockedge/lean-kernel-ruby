@@ -15,6 +15,7 @@ module MiniLean
       @next_context = 0
       @by_shape = {}
       @ranges = []
+      @heights = []
       @has_fvar = []
     end
 
@@ -41,6 +42,15 @@ module MiniLean
         @by_object[current] = @by_shape[key] ||= @by_shape.length
         index = @by_object[current]
         unless @ranges[index]
+          # 変数番号をずらしても式の高さは変わらない。型の再利用候補を絞るために使う。
+          if @ignore_binder_names
+            height = 1
+            children.each do |child|
+              next unless composite?(child)
+              height = [height, 1 + @heights.fetch(@by_object[child])].max
+            end
+            @heights[index] = height
+          end
           if children.first == "mdata" && composite?(children[2])
             # 注釈の内容は形の識別にだけ使い、変数の情報は本体から受け継ぐ。
             body = @by_object[children[2]]
@@ -87,6 +97,10 @@ module MiniLean
     # 番号をまだ振っていない中間式でも、shift で確認した深さを使える。
     def remember_closed(term, depth)
       @closed_depth[term] = depth
+    end
+
+    def alpha_height(term)
+      @heights.fetch(id(term))
     end
 
     def loose_variable?(term, depth)

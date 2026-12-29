@@ -33,6 +33,49 @@ class ComparisonCacheTest < Minitest::Test
     assert_equal nat(1), cache.reduced_head(term, []) { nat(1) }
   end
 
+  def test_first_entry_at_each_height_needs_no_variable_renumbering
+    cache = MiniLean::ComparisonCache.new
+    def cache.shift(*) = raise("unexpected renumbering")
+    n = const("Nat")
+    outer = cache.extend_context([], n)
+    inner = cache.extend_context(outer, n)
+    term = var(1)
+    64.times do
+      assert_nil cache.cached_type(term, inner)
+      cache.remember_type(term, inner, n)
+      assert_equal n, cache.cached_type(term, inner)
+      term = app(const("Nat.succ"), term)
+    end
+  end
+
+  def test_same_height_registered_during_inference_keeps_both_results
+    cache = MiniLean::ComparisonCache.new
+    n = const("Nat")
+    ctx = cache.extend_context(cache.extend_context([], n), sort(1))
+    visits = 0
+    result = cache.inferred_type(var(1), ctx) do
+      visits += 1
+      cache.inferred_type(var(0), ctx) { sort(1) }
+      n
+    end
+    assert_equal 1, visits
+    assert_equal n, result
+    assert_equal n, cache.cached_type(var(1), ctx)
+    assert_equal sort(1), cache.cached_type(var(0), ctx)
+  end
+
+  def test_height_does_not_conflate_distinct_free_variables_in_a_lambda
+    cache = MiniLean::ComparisonCache.new
+    n = const("Nat")
+    ctx = cache.extend_context(cache.extend_context([], n), n)
+    outer = lam(n, var(2))
+    inner = lam(n, var(1))
+    cache.remember_type(outer, ctx, pi(n, n))
+    assert_nil cache.cached_type(inner, ctx)
+    nested = cache.extend_context(ctx, n)
+    assert_equal pi(n, n), cache.cached_type(shift(outer, 1), nested)
+  end
+
   def test_same_index_can_reach_different_parents
     cache = MiniLean::ComparisonCache.new
     n = const("Nat")
