@@ -20,8 +20,14 @@ module DefEqProbe
     x = const("Absent")
     zero = nat(0)
     identity = lam(sort(:u), lam(var(0), var(0)))
-    pairs = { same: [x, x], unknown: [x, zero], reverse: [zero, x], natural: [zero, nat(1)],
-              strings: [["str", "a"], ["str", "b"]], mixed: [["str", "a"], zero],
+    yes = const("Bool.true")
+    extra = const("Bool.true", 0)
+    same_nat = app(const("Nat.beq"), zero, zero)
+    pairs = { same: [x, x], unknown: [x, zero], reverse: [zero, x],
+              boolLeft: [extra, yes], boolRight: [yes, extra],
+              boolReduce: [same_nat, extra], boolReverse: [extra, same_nat],
+              boolFalse: [const("Bool.false", 0), const("Bool.false")],
+              natural: [zero, nat(1)], strings: [["str", "a"], ["str", "b"]], mixed: [["str", "a"], zero],
               level: [const("eagerReduce", :u), identity], constructor: [zero, const("Nat.zero")] }
     pairs.map { |name, (a, b)| row(k, "#{label}.#{name}", a, b) }
   end

@@ -43,11 +43,14 @@ module MiniLean
     end
 
     def congruent_calls?(left, right, xs, ys, ctx)
-      return false if xs.empty? || xs.size != ys.size
+      return false if xs.empty? || ys.empty?
       # ここで失敗しても、引数を捨てる関数なら展開後に一致し得る。
       @comparisons.arguments_match?(left, right, ctx) do
         # 同じ定義を展開する直前は、外側の app（最後の引数）から調べる。
-        (xs.size - 1).downto(0).all? { |i| equal_terms?(xs[i], ys[i], ctx) }
+        # 引数の数が異なっても、片側が尽きるまでは比較中に例外が起こり得る。
+        shared = [xs.size, ys.size].min
+        matched = 1.upto(shared).all? { |i| equal_terms?(xs[-i], ys[-i], ctx) }
+        matched && xs.size == ys.size
       end
     end
 

@@ -113,12 +113,18 @@ module MiniLean
       end
     end
 
+    # 反射による証明では Bool.true の名前だけを見る。通常の定数比較や
+    # 型検査では引き続き宇宙引数も調べる。
+    def bool_true_constant?(term)
+      term in ["const", "Bool.true", _]
+    end
+
     def compare_once(left, right, ctx)
       quick = quick_compare(left, right, ctx)
       return quick unless quick.nil?
 
-      if right == const("Bool.true") && (@eager_reduce || !@comparisons.has_local?(left))
-        return true if whnf(left, ctx) == right
+      if bool_true_constant?(right) && (@eager_reduce || !@comparisons.has_local?(left))
+        return true if bool_true_constant?(whnf(left, ctx))
       end
       proof_result = compare_proofs(left, right, ctx)
       return proof_result unless proof_result.nil?

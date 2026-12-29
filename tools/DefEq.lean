@@ -100,7 +100,13 @@ private def compare (env : Environment) (label : String) (a b : Expr) : IO Unit 
     let id := mkConst ``eagerReduce [u]
     let identity := mkLambda `α .implicit (mkSort u) (mkLambda `x .default (mkBVar 0) (mkBVar 0))
     let zero := mkRawNatLit 0
+    let yes := mkConst ``Bool.true
+    let extra := mkConst ``Bool.true [.zero]
+    let sameNat := mkApp2 (mkConst ``Nat.beq) zero zero
     for (kind, a, b) in [("same", x, x), ("unknown", x, zero), ("reverse", zero, x),
+        ("boolLeft", extra, yes), ("boolRight", yes, extra),
+        ("boolReduce", sameNat, extra), ("boolReverse", extra, sameNat),
+        ("boolFalse", mkConst ``Bool.false [.zero], mkConst ``Bool.false),
         ("natural", zero, mkRawNatLit 1), ("strings", mkStrLit "a", mkStrLit "b"),
         ("mixed", mkStrLit "a", zero), ("level", id, identity), ("constructor", zero, mkConst ``Nat.zero)] do
       compare env s!"{label}.{kind}" a b

@@ -21,7 +21,7 @@ module NatSizeProbe
       puts actual
 
       checker = MiniLean::Prelude.new(nat_max_bytes: bytes)
-      order = output.lines.grep(/^(ORDER|STUCK) /).map(&:strip)
+      order = output.lines.grep(/^(ORDER|ARITY|STUCK) /).map(&:strip)
       abort "comparison order mismatch: #{order}" unless order == comparison_order(checker)
       puts order
       projection = output.lines.grep(/^PROJ /).map(&:strip)
@@ -55,7 +55,15 @@ module NatSizeProbe
     major = app(lam(n, var(0)), k.declare("UnknownNat", n))
     step = lam(n, lam(n, var(0)))
     stuck = app(const("Nat.rec", 1), lam(n, n), zero, step, major)
-    ["ORDER #{same} #{forced}", "STUCK #{k.whnf(stuck) == stuck}"]
+    partial = app(ignore, big)
+    full = app(ignore, zero, zero)
+    arities = [[partial, full], [full, partial]].map do |a, b|
+      k.kernel_is_def_eq?(a, b)
+      "ARITY ok"
+    rescue MiniLean::Error => e
+      "ARITY #{e.kind} #{e.message}"
+    end
+    ["ORDER #{same} #{forced}", *arities, "STUCK #{k.whnf(stuck) == stuck}"]
   end
 
   # 数値演算が止まった後の挙動は、公式の再帰定義も読み込んで比較する。

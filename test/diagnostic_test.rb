@@ -10,6 +10,18 @@ require_relative "../tools/nat_size_probe"
 class DiagnosticTest < Minitest::Test
   include MiniLean::Terms
 
+  def test_reflection_recognizes_bool_true_before_inference
+    extra = const("Bool.true", 0)
+    same = app(const("Nat.beq"), nat(0), nat(0))
+    [MiniLean::Checker.new(lean_nat: true), @k].each do |kernel|
+      assert kernel.kernel_is_def_eq?(same, extra)
+      assert kernel.kernel_is_def_eq?(extra, const("Bool.true"))
+      refute kernel.kernel_is_def_eq_guarded?(extra, same)
+      refute kernel.kernel_is_def_eq_guarded?(const("Bool.false", 0), const("Bool.false"))
+      assert_raises(MiniLean::Error) { kernel.kernel_check(extra) }
+    end
+  end
+
   def setup
     @k = MiniLean::Prelude.new
     @n = const("Nat")
@@ -441,7 +453,11 @@ class DiagnosticTest < Minitest::Test
 
   def test_last_argument_first_and_stuck_recursion
     k = MiniLean::Prelude.new(nat_max_bytes: 8)
-    assert_equal ["ORDER true false", "STUCK true"], NatSizeProbe.comparison_order(k)
+    order, forward, reverse, stuck = NatSizeProbe.comparison_order(k)
+    assert_equal "ORDER true false", order
+    assert_match(/\AARITY other .*Nat\.pow.*LEAN_NAT_MAX_SIZE/, forward)
+    assert_equal forward, reverse
+    assert_equal "STUCK true", stuck
   end
 
   def test_guarded_equality_keeps_kernel_errors_separate_from_ruby_errors

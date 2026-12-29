@@ -42,6 +42,9 @@ private def outcome {α : Type} : Except Kernel.Exception α → String
     (Kernel.isDefEq env {} (ignore big zero) (ignore zero (mkRawNatLit 1)))
   let forced := Kernel.isDefEq env {} (ignore zero big) (ignore (mkRawNatLit 1) zero)
   IO.println s!"ORDER {same} {forced.isOk}"
+  let partialCall := mkApp (mkConst ``ignoreBoth) big
+  for (a, b) in [(partialCall, ignore zero zero), (ignore zero zero, partialCall)] do
+    IO.println s!"ARITY {outcome (Kernel.isDefEq env {} a b)}"
   let major := mkApp (mkLambda `x .default n (mkBVar 0)) (mkConst ``UnknownNat)
   let next := mkLambda `i .default n (mkLambda `acc .default n (mkBVar 0))
   let stuck := mkApp4 (mkConst ``Nat.rec [.one]) (mkLambda `i .default n n) zero next major
