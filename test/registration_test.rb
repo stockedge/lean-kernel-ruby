@@ -12,6 +12,22 @@ class RegistrationTest < Minitest::Test
     assert_equal :unknownConstant, error.kind
   end
 
+  def test_field_type_can_reduce_by_recursion_on_a_parameter
+    k = MiniLean::Prelude.new
+    n = const("Nat")
+    # F 0 = Nat, F (i+1) = F i。未知の i では Nat.rec のまま止まる。
+    motive = lam(n, sort(1))
+    step = lam(n, lam(sort(1), var(0)))
+    field = app(const("Nat.rec", 2), motive, n, step, var(0))
+    header = pi(n, sort(1))
+    ctor = pi(n, pi(field, app(const("Packet"), var(1))))
+    k.inductive({ "Packet" => [header, { "Packet.mk" => ctor }] }, parameters: 1)
+
+    packet = app(const("Packet.mk"), nat(0), nat(7))
+    assert_equal app(const("Packet"), nat(0)), k.infer(packet)
+    assert_raises(MiniLean::Error) { k.infer(local) }
+  end
+
   def test_generated_rule_must_preserve_the_type_of_the_recursor_call
     k = MiniLean::Prelude.new
     # 故障を模擬する。分岐の結果を無視し、どの motive に対しても 0 を返す。

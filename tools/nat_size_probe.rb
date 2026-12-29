@@ -71,7 +71,11 @@ module NatSizeProbe
     ops = %w[Nat.add Nat.mul Nat.beq Nat.ble Nat.sub Nat.mod Nat.div Nat.pow]
     replay = ModuleReplay.new(entries, nat_max_bytes: bytes)
     results = replay.run(roots: ops)
-    abort "missing Nat operations" unless ops.all? { |op| results.fetch(op).first == "checked" }
+    missing = ops.reject { |op| results.fetch(op).first == "checked" }
+    unless missing.empty?
+      failure = results.find { |_, (status, _)| status == "failed" }
+      abort "missing Nat operations #{missing.join(', ')}; first failure #{failure.inspect}"
+    end
     k = replay.checker
     n = const("Nat")
     x = k.declare("UnknownNat", n)

@@ -150,6 +150,7 @@ module MiniLean
 
     def infer_core(term, context)
       case term
+      in ["local", _] if @binder_types&.key?(term) then @binder_types.fetch(term)
       in ["fvar", _] then local_entry(term).first
       in ["mvar", _] then raise Error, "kernel type checker does not support meta variables"
       in ["mdata", _, body] then infer_metadata(body, context)

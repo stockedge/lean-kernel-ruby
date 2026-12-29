@@ -15,6 +15,8 @@ module MiniLean
     # 重複名も検査できるように、どちらの Hash もペアの配列で渡せる。
     # 共通の先頭引数だけをパラメータとして扱う。
     def inductive(families, parameters: 0, levels: [], container: nil, unsafe: false)
+      previous_types = @binder_types
+      @binder_types = {}
       previous = [@safety, @remaining_delta, @container_index]
       @container_index = nil
       if unsafe
@@ -59,6 +61,7 @@ module MiniLean
       @family_details.merge!(details)
       committed = true
     ensure
+      @binder_types = previous_types
       @safety, @remaining_delta, @container_index = previous
       @schemes, @recursors, @records, @containers, @projections = saved if saved && !committed
     end

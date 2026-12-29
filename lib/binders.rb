@@ -38,7 +38,10 @@ module MiniLean
         type = yield(type) if block_given?
         break unless type.first == "pi"
         x = local
-        fields << [x, consume_type_annotations(type[1]), *type.drop(3)]
+        domain = consume_type_annotations(type[1])
+        # 帰納型の検査中は、後続の型を簡約する再帰子が x の型を参照する。
+        @binder_types[x] = domain if @binder_types
+        fields << [x, domain, *type.drop(3)]
         type = substitute(type[2], x)
       end
       [fields, type]
