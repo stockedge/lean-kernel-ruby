@@ -124,12 +124,20 @@ module MiniLean
 
     def unsafe_mutual(definitions) = mutual(definitions, safety: :unsafe)
 
+    # 公式の add_mutual は検査を省略する経路でも、この二条件を先に確認する。
+    private def validate_mutual_group(entries, safety)
+      raise Error, "invalid empty mutual definition" if entries.empty?
+      return if %i[unsafe partial].include?(safety)
+
+      raise Error, "invalid mutual definition, declaration is not tagged as unsafe/partial"
+    end
+
     # 型は旧環境で検査し、本体は全員を仮登録した環境で検査する。
     # 名前の重複を検出できるように、Hash のほかにペアの配列も受け取る。
     def mutual(definitions, safety:, levels: [], delta_limit: 10_000)
       closed_declaration!
       entries = definitions.to_a
-      raise Error, "invalid mutual group" if entries.empty? || !%i[unsafe partial].include?(safety)
+      validate_mutual_group(entries, safety)
       raise Error, "invalid delta limit" unless delta_limit.is_a?(Integer) && delta_limit.positive?
 
       previous = [@safety, @remaining_delta]
@@ -142,7 +150,9 @@ module MiniLean
         entries = entries.map do |entry|
           name, fields = mutual_entry(entry, safety, levels)
           type = fields.first
-          raise Error, "duplicate mutual name" if seen.key?(name)
+          if seen.key?(name)
+            raise Error, "invalid mutual definition, duplicate declaration name '#{name}'"
+          end
           seen[name] = true
           check_name(name)
           validate_parameters(levels)
@@ -176,8 +186,12 @@ module MiniLean
     private def mutual_entry(entry, safety, levels)
       return entry unless entry.is_a?(Hash)
 
-      raise Error, "mixed safety" unless entry.fetch(:safety, :safe) == safety
-      raise Error, "mixed universe parameters" unless entry.fetch(:levels, []) == levels
+      unless entry.fetch(:safety, :safe) == safety
+        raise Error, "invalid mutual definition, declarations must have the same safety annotation"
+      end
+      unless entry.fetch(:levels, []) == levels
+        raise Error, "invalid mutual definition, declarations must have the same universe level parameters"
+      end
       [entry.fetch(:name), [entry.fetch(:type), entry.fetch(:value), entry.fetch(:hint, 0), entry[:all]]]
     end
 

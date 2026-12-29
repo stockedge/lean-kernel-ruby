@@ -22,8 +22,7 @@ module MiniLean
         check_declaration(kind, data)
       when :mutual
         members = data.fetch(:members)
-        raise Error, "empty mutual definition" if members.empty?
-        raise Error, "safe mutual definition" if members.first.fetch(:safety, :safe) == :safe
+        validate_mutual_group(members, members.first&.fetch(:safety, :safe))
 
         members.each { |member| import_constant(:definition, **member) }
       when :axiom, :definition, :opaque, :theorem

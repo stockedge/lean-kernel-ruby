@@ -15,6 +15,23 @@ class DiagnosticTest < Minitest::Test
     @n = const("Nat")
   end
 
+  def test_mutual_header_errors_precede_body_checks
+    member = { name: "Group.a", safety: :unsafe, type: @n, value: const("Missing") }
+    error = assert_raises(MiniLean::Error) { @k.add_decl_core(:mutual, members: [member, member]) }
+    assert_equal :other, error.kind
+    assert_equal "invalid mutual definition, duplicate declaration name 'Group.a'", error.message
+    assert_nil @k.find_constant("Group.a")
+
+    %i[add_decl_core add_decl_without_checking].each do |operation|
+      empty = assert_raises(MiniLean::Error) { @k.public_send(operation, :mutual, members: []) }
+      assert_equal "invalid empty mutual definition", empty.message
+      safe = assert_raises(MiniLean::Error) do
+        @k.public_send(operation, :mutual, members: [member.merge(safety: :safe)])
+      end
+      assert_equal "invalid mutual definition, declaration is not tagged as unsafe/partial", safe.message
+    end
+  end
+
   def test_let_dependencies_across_unused_definitions
     body = lam(var(0), var(0))
     term = bind(sort(1), @n, bind(@n, nat(0), bind(sort(1), var(1), body)))

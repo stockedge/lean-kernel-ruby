@@ -4,6 +4,18 @@ open Lean
 private def member (name : Name) (safety : DefinitionSafety) (type value : Expr) : DefinitionVal :=
   { name, levelParams := [], type, value, safety, hints := .regular 1 }
 
+#eval show CoreM Unit from do
+  let env ← getEnv
+  let a := member `Group.a .unsafe (mkConst ``Nat) (mkRawNatLit 0)
+  let safe := { a with safety := .safe }
+  let levels := { a with levelParams := [`u] }
+  for (label, entries) in [("empty", []), ("safe", [safe]), ("duplicate", [a, a]),
+      ("levels", [a, levels]), ("safety", [a, { levels with safety := .partial }]),
+      ("bodyLast", [{ a with value := mkConst `Missing }, a])] do
+    let .error (.other text) := env.addDeclCore 1000000 1000 (.mutualDefnDecl entries) none
+      | throwError "expected mutual error {label}"
+    IO.println s!"SAFETY mutual {label} {text}"
+
 private def probe (label : String) (s : DefinitionSafety) : CoreM Unit := do
   let nat := mkConst ``Nat
   let ty := member `ProbeTy s (mkSort .one) nat

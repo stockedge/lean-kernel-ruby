@@ -54,9 +54,8 @@ module MiniLean
 
     # リストを Hash にすると重複名が消えるため、名前と宣言のペアのまま渡す。
     def check_mutual_members(members)
-      raise Error, "empty mutual definition" if members.empty?
-      safety = members.first.fetch(:safety, :safe)
-      levels = members.first.fetch(:levels, [])
+      safety = members.first&.fetch(:safety, :safe)
+      levels = members.first&.fetch(:levels, []) || []
       mutual(members, safety: safety, levels: levels)
     end
   end

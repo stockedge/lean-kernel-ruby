@@ -89,16 +89,36 @@ module SafetyProbe
     results
   end
 
+  def mutual_errors
+    k = MiniLean::Prelude.new
+    a = { name: "Group.a", safety: :unsafe, type: const("Nat"), value: nat(0) }
+    levels = a.merge(levels: [:u])
+    groups = {
+      empty: [], safe: [a.merge(safety: :safe)], duplicate: [a, a],
+      levels: [a, levels], safety: [a, levels.merge(safety: :partial)],
+      bodyLast: [a.merge(value: const("Missing")), a]
+    }
+    groups.map do |label, members|
+      k.add_decl_core(:mutual, members: members)
+      raise "unexpected mutual success: #{label}"
+    rescue MiniLean::Error => error
+      raise unless error.kind == :other
+      "SAFETY mutual #{label} #{error.message}"
+    end
+  end
+
   def compare
     out, status = Open3.capture2e("lean", File.join(__dir__, "Safety.lean"))
     abort out unless status.success?
     official = out.lines.grep(/^SAFETY /).map(&:strip)
+    abort "missing mutual diagnostics" unless official.grep(/^SAFETY mutual /).size == 6
     ruby = %i[safe partial unsafe].flat_map do |safety|
       cases(safety).map { |name, result| "SAFETY #{safety} #{name} #{result}" }
     end
     %i[safe unsafe].each do |mode|
       family_cases(mode == :unsafe).each { |name, result| ruby << "SAFETY #{mode} #{name} #{result}" }
     end
+    ruby.concat(mutual_errors)
     abort "Lean only: #{official - ruby}, Ruby only: #{ruby - official}" unless official.sort == ruby.sort
     puts official
   end
