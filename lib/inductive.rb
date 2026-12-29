@@ -161,7 +161,7 @@ module MiniLean
         head, args = spine(term)
         if head.first == "const" && names.key?(head[1])
           # 先頭の共通引数は外側の束縛を順に指す。残る添字の中も調べる。
-          valid = head[2] == levels && depth >= count && args.size >= count &&
+          valid = Levels.match_parameters?(head[2], levels) && depth >= count && args.size >= count &&
                   count.times.all? { |i| args[i] == var(depth - 1 - i) }
           unless valid
             raise Error, "invalid occurrence of datatype '#{head[1]}' being declared: " \
@@ -359,7 +359,8 @@ module MiniLean
         return nil if indices.any? { |index| occurs?(index, group) }
         return [family, indices]
       end
-      target = group.find { |f| head == const(f.name, *levels) }
+      return nil unless head.first == "const" && Levels.match_parameters?(head[2], levels)
+      target = group.find { |f| head[1] == f.name }
       return nil unless target && args.size == params.size + target.indices.size
       # 戻り値では型の比較と異なり、同じ変数そのものを要求する。
       return nil unless args.take(params.size) == params.map(&:first)

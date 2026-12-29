@@ -55,20 +55,33 @@ module LevelProbe
 
   def compare_substitution(out)
     checker = MiniLean::Checker.new
-    raw = [:max, :u, 0]
-    checker.polymorphic("RawLevel", %i[u v], sort([:imax, raw, :v]))
-    cases = [[:u, :v], [:u, :w], [:w, :v], [1, 0], [:u, :v, :fresh]]
-    rows = cases.map do |a, b, scope|
-      term = const("RawLevel", a, b)
-      type = if scope == :fresh
-               checker.with_levels(%i[u v]) { checker.infer(term) }
-             else
-               checker.kernel_check(term)
-             end
+    parameter = MiniLean::Levels::Parameter
+    u = parameter.new(:u)
+    v = parameter.new(:v)
+    raw = [:max, u, 0]
+    checker.polymorphic("RawLevel", %i[u v], sort([:imax, raw, v]))
+    cases = [[u, v], [u, :w], [:w, v], [1, 0], [parameter.new(:u), parameter.new(:v)]]
+    rows = cases.map do |a, b|
+      type = checker.kernel_check(const("RawLevel", a, b))
       "SUBST #{type == sort([:imax, raw, b])} #{type == sort([:imax, a, b])} #{type == sort(0)}"
     end
     expected = out.lines.grep(/^SUBST /).map(&:strip)
     abort "universe substitution: #{rows} vs #{expected}" unless rows == expected
+    puts rows
+  end
+
+  def compare_parameter_nodes(out)
+    u = MiniLean::Levels::Parameter.new(:u)
+    other = MiniLean::Levels::Parameter.new(:u)
+    type = pi(sort([:max, u, 0]), sort([:max, other, 0]))
+    base = MiniLean::Checker.new.add_decl_core(:axiom, name: "TwoNodes", levels: [:u], type: type)
+    rows = [u, other, 1].map do |arg|
+      _, a, b = base.kernel_check(const("TwoNodes", arg))
+      raw = sort([:max, arg, 0])
+      "NODES #{a == raw} #{b == raw} #{a == sort(arg)} #{b == sort(arg)}"
+    end
+    expected = out.lines.grep(/^NODES /).map(&:strip)
+    abort "parameter nodes: #{rows} vs #{expected}" unless rows == expected
     puts rows
   end
 
@@ -80,6 +93,7 @@ module LevelProbe
     abort out.lines.first(6).join unless status.success?
     compare_names(out)
     compare_substitution(out)
+    compare_parameter_nodes(out)
     compare_collision(out)
     deep = 2048.times.reduce(:u) { |level, _| [:succ, level] }
     replaced = MiniLean::Levels.replace(sort(deep), u: 1)

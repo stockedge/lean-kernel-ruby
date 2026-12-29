@@ -6986,7 +6986,40 @@ Ruby では `assert_same` を使うと、左の配列をそのまま再利用し
 Ruby の `Symbol` だけでは、同じ名前の変数を別々に作ったかどうかを記録できません。
 そこで、単独の `kernel_check` では同名のシンボルを再利用し、別の宣言が
 `with_levels` で束縛した同名の変数には、置換表の中だけで `FreshParameter` の印を付けます。
-これは Ruby 側での表現上の取り決めです。Lean での任意のオブジェクト共有を復元することはできません。
+共有関係を明示したいときは `Levels::Parameter` を使います。
+次の例はリポジトリのルートで `ruby -r./lib/checker` に渡せます。
+
+```ruby
+include MiniLean::Terms
+u = MiniLean::Levels::Parameter.new(:u)
+other = MiniLean::Levels::Parameter.new(:u)
+p u == other     # true  同じ名前
+p u.equal?(other) # false 別のオブジェクト
+
+left = sort([:max, u, 0])
+right = sort([:max, other, 0])
+env = MiniLean::Checker.new.add_decl_core(
+  :axiom, name: "TwoNodes", levels: [:u], type: pi(left, right)
+)
+p env.kernel_check(const("TwoNodes", u)) == pi(left, sort(u))         # true
+p env.kernel_check(const("TwoNodes", other)) == pi(sort(other), right) # true
+```
+
+宣言が束縛する名前は `:u` 一つです。型の左と右にある二つの出現を区別するために、
+同じ名前を持つオブジェクトを二つ作りました。
+
+```mermaid
+flowchart TD
+  P["TwoNodes に左の u を渡す"] --> L["引数型の max u 0"]
+  P --> R["結果型の max u 0"]
+  L --> S["同一のオブジェクトなので元の枝を使う"]
+  R --> D["別のオブジェクトなので組み直す"]
+  S --> A["Sort (max u 0)"]
+  D --> B["Sort u"]
+```
+
+右の `other` を渡すと、組み直す側も逆になります。型の等価性だけを見ると、この違いを見落とします。
+なお、名前だけを保存した外部データからは、元の共有関係を復元できません。
 
 `ruby tools/level_probe.rb` は [Lean の例](../tools/Levels.lean) と
 [Ruby の推論結果](../tools/level_probe.rb) の構文を照合した後、宇宙レベルの等価性と

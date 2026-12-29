@@ -15,6 +15,21 @@
       | throw <| IO.userError "RawLevel check"
     IO.println s!"SUBST {ty == mkSort (.imax raw b)} {ty == mkSort (.imax a b)} {ty == mkSort .zero}"
 
+-- 同じ宣言の中に、同名で別々に作った二つの宇宙変数を置く。
+#eval show IO Unit from do
+  let env ← mkEmptyEnvironment
+  let u := Level.param `u
+  let other := freshLevelParam `u
+  let raw := fun x => mkSort (.max x .zero)
+  let arrow := fun a b => mkForall `x .default a b
+  let d := Declaration.axiomDecl {
+    name := `TwoNodes, levelParams := [`u], type := arrow (raw u) (raw other), isUnsafe := false }
+  let .ok base := env.addDeclCore 0 10000 d none | throw <| IO.userError "TwoNodes"
+  for arg in [u, other, .one] do
+    let .ok (.forallE _ a b _) := Kernel.check base {} (mkConst `TwoNodes [arg])
+      | throw <| IO.userError "TwoNodes check"
+    IO.println s!"NODES {a == raw arg} {b == raw arg} {a == mkSort arg} {b == mkSort arg}"
+
 -- 抽象的な宇宙レベルのまま比較する。具体的な自然数には代入しない。
 -- フィールドの宇宙が許されるかは、実際の帰納型宣言で調べる。
 private def acceptsField (env : Kernel.Environment) (a b : Level) : Bool := Id.run do

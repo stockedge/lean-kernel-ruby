@@ -5,6 +5,23 @@ module MiniLean
   module Levels
     module_function
 
+    # 同名の宇宙変数を別々に作る場合だけ使う。通常は :u で十分。
+    Parameter = Data.define(:name) do
+      def initialize(name:)
+        raise ArgumentError, "expected a Symbol" unless name.is_a?(Symbol)
+        super
+      end
+    end
+
+    def parameter_name(level)
+      level.is_a?(Parameter) ? level.name : level
+    end
+
+    def match_parameters?(arguments, names)
+      arguments.length == names.length &&
+        names.each_index.all? { |i| parameter_name(arguments[i]) == names[i] }
+    end
+
     def succ(u) = u.is_a?(Integer) ? u + 1 : [:succ, u]
     def imax(u, v)
       return make_max(u, v) if positive?(v)
@@ -32,7 +49,7 @@ module MiniLean
         in [:max | :imax, a, b]
           stack << b unless seen.key?(b)
           stack << a unless seen.key?(a)
-        in [:mvar, String | Symbol] | Symbol
+        in [:mvar, String | Symbol] | Symbol | Parameter
           # 変数名は子のレベルではない。
         in Integer if level >= 0
           # 数値は葉。
@@ -49,9 +66,13 @@ module MiniLean
     def params(level)
       return [] if level.is_a?(Integer) && level >= 0
       return [level] if level.is_a?(Symbol)
+      return [level.name] if level.is_a?(Parameter)
 
       names = []
-      each_level(level) { |part| names << part if part.is_a?(Symbol) }
+      each_level(level) do |part|
+        name = parameter_name(part)
+        names << name if name.is_a?(Symbol)
+      end
       names
     end
 
@@ -141,7 +162,7 @@ module MiniLean
       in 0 then 0
       in [:max, _, _] then 2
       in [:imax, _, _] then 3
-      in Symbol then 4
+      in Symbol | Parameter then 4
       in [:mvar, _] then 5
       end
     end
@@ -204,7 +225,7 @@ module MiniLean
           stack << [x[2], y[2]] << [x[1], y[1]]
         else
           x, y = x[1], y[1] if rank == 5
-          name_order = compare_names(x, y)
+          name_order = compare_names(parameter_name(x), parameter_name(y))
           return name_order unless name_order.zero?
           return i <=> j unless i == j
         end
@@ -291,7 +312,9 @@ module MiniLean
     # Array#== は深い配列でネイティブスタックを使い切るため、対応する節を一組ずつ比較する。
     def same_tree?(left, right)
       return true if left.equal?(right)
-      return left == right unless left.is_a?(Array) && right.is_a?(Array)
+      unless left.is_a?(Array) && right.is_a?(Array)
+        return parameter_name(left) == parameter_name(right)
+      end
 
       seen = {}
       stack = [[left, right]]
@@ -299,7 +322,7 @@ module MiniLean
         a, b = stack.pop
         next if a.equal?(b)
         unless a.is_a?(Array) && b.is_a?(Array)
-          return false unless a == b
+          return false unless parameter_name(a) == parameter_name(b)
           next
         end
         return false unless a.length == b.length && a.first == b.first
@@ -407,7 +430,7 @@ module MiniLean
 
     def replace_level(level, mapping)
       unless level.is_a?(Array)
-        value = mapping.fetch(level, level)
+        value = mapping.fetch(parameter_name(level), level)
         return value.is_a?(FreshParameter) ? value.name : value
       end
 
@@ -415,8 +438,8 @@ module MiniLean
       # 同じ :u を代入するだけで max u 0 が u に縮むのを防ぐ。
       changed = {}.compare_by_identity
       each_level(level) do |part|
-        if part.is_a?(Symbol)
-          replacement = mapping.fetch(part, part)
+        if part.is_a?(Symbol) || part.is_a?(Parameter)
+          replacement = mapping.fetch(parameter_name(part), part)
           next if replacement.equal?(part)
           changed[part] = replacement.is_a?(FreshParameter) ? replacement.name : replacement
           next

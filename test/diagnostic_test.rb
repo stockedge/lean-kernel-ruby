@@ -176,6 +176,36 @@ class DiagnosticTest < Minitest::Test
     refute MiniLean::Levels.leq?(field, [:max, :u, :w])
   end
 
+  def test_parameter_identity_is_explicit_even_within_one_term
+    levels = MiniLean::Levels
+    u = levels::Parameter.new(:u)
+    other = levels::Parameter.new(:u)
+    assert_equal u, other
+    refute_same u, other
+    assert levels.equal?(u, :u)
+    assert levels.same_tree?([:succ, :u], [:succ, other])
+    assert_equal 0, levels.compare_levels(u, :u)
+    assert_equal :u, levels.params(u).first
+    assert_raises(ArgumentError) { levels::Parameter.new("u") }
+
+    # 同じ宣言内でも、一方の max だけを再構築する。
+    left = [:max, u, 0]
+    right = [:max, other, 0]
+    type = pi(sort(left), sort(right))
+    env = @k.add_decl_core(:axiom, name: "TwoNodes", levels: [:u], type: type)
+    assert_equal pi(sort(left), sort(u)), env.kernel_check(const("TwoNodes", u))
+    assert_equal pi(sort(other), sort(right)), env.kernel_check(const("TwoNodes", other))
+    assert_equal pi(sort(1), sort(1)), env.kernel_check(const("TwoNodes", 1))
+    assert_raises(MiniLean::Error) { @k.polymorphic("Missing", [], sort(u)) }
+  end
+
+  def test_inductive_uses_parameter_names_for_uniformity
+    u = MiniLean::Levels::Parameter.new(:u)
+    result = const("Marker", MiniLean::Levels::Parameter.new(:u))
+    @k.inductive({ "Marker" => [sort([:succ, u]), { "Marker.mk" => result }] }, levels: [:u])
+    assert_equal const("Marker", 1), @k.kernel_check(const("Marker.mk", 1))
+  end
+
   def test_universe_substitution_preserves_unchanged_branches
     left = [:max, :u, 0]
     level = [:imax, left, :v]
