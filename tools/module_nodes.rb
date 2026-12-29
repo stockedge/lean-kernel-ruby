@@ -5,9 +5,9 @@ require "json"
 
 # 全宣言の依存関係を先に読み、式の表は検査する宣言の分だけ開く。
 class ModuleNodes
-  def self.read_rows(path)
-    offset = 0
+  def self.read_rows(path, offset: 0)
     File.open(path, "rb") do |file|
+      file.seek(offset)
       file.each_line.map do |line|
         # 定数名と式のタグは宣言をまたいで何度も現れる。凍結して同じ文字列を共有する。
         source, entry = JSON.parse(line, max_nesting: false, freeze: true)

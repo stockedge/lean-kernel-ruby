@@ -1,7 +1,7 @@
 # Ruby で作った宣言を Lean で使う
 
 Lean 4.37.1 と Ruby が入った環境で、リポジトリのルートから試せる。
-依存先をすべて含むカーネル宣言を一つの通常の `.olean` にまとめる。
+宣言を一つの通常の `.olean` にまとめる方法と、依存先を別ファイルに残す方法を紹介する。
 ファイル形式の読み書きには公式ランタイムを使う。
 
 ## 小さな環境を保存する
@@ -38,6 +38,62 @@ import Sample
 PowerShell では `$env:LEAN_PATH = (Get-Location).Path`、bash では
 `export LEAN_PATH="$PWD"` を実行し、`lean Consumer.lean` を実行する。
 出力は `Sample.copy : Sample.A` になる。
+
+## 公式の自然数を使って一つだけ定義を追加する
+
+次の例では `Init.Prelude` の宣言を Ruby で再検査する。
+保存するのは追加した定義と、その定義が依存するモジュールの名前だ。
+
+```ruby
+require_relative "tools/olean"
+include MiniLean::Terms
+
+roots = ["Init.Prelude"]
+base = MiniLean::Olean.import_modules(roots)
+child = base.add_decl_core(:definition, name: "sumFromRuby", type: const("Nat"),
+                           value: app(const("Nat.add"), nat(10), nat(12)))
+MiniLean::Olean.write(child, "Arithmetic.olean", module_name: "Arithmetic", imports: roots)
+copy = MiniLean::Olean.read("Arithmetic.olean")
+p copy.module_name_for("Nat")          # "Init.Prelude"
+p copy.module_name_for("sumFromRuby")  # "Arithmetic"
+p copy.kernel_whnf(const("sumFromRuby"))  # ["nat", 22]
+```
+
+同じ検索パスを使えば、Lean からもこの計算を確かめられる。
+
+```lean
+prelude
+import Arithmetic
+theorem sumCorrect : Eq sumFromRuby 22 := Eq.refl 22
+```
+
+`imports:` を省くと、読み込んだ宣言も含めて一つのファイルにまとめる。
+指定した場合は、読み込み元を持つ定数を保存対象から除き、
+新しいモジュールから元のモジュールをすべてたどれることを確認する。
+同じ名前のファイルの内容が途中で変わらないように、実験中は依存先を固定する。
+
+## 二つの経路で同じモジュールを読み込む
+
+矢印は import する側から依存先を指す。
+
+```mermaid
+flowchart TD
+  T["Top で topCopy を定義"] --> D["Derived で derived を定義"]
+  T --> S["Side で sideCopy を定義"]
+  D --> E["External で ExternalX を宣言"]
+  S --> E
+```
+
+`MiniLean::Olean.import_modules(%w[Derived Side], search_paths: [dir1, dir2])`
+は Lean のローダーが返した順に External、Derived、Side を読む。
+External の読み込みは一回で済む。Ruby は出所をモジュール番号で記録し、
+各宣言を検査する段階で必要な式だけを一時ファイルから取り出す。
+Top の保存時に Side だけを指定すると、Derived をたどれないため拒否する。
+
+ファイルを指定する `read` と `write` は、そのファイルのディレクトリ、
+`search_paths:`、既存の `LEAN_PATH` の順で検索先を子プロセスに渡す。
+`read("Example/Part.olean", module_name: "Example.Part", search_paths: ["."])`
+のように、階層を持つ場合は完全なモジュール名と検索の起点を渡す。
 
 ## 宣言が通る二つの検査
 
@@ -79,9 +135,10 @@ Ruby から保存した22宣言の読み戻し、Lean 側での二つの定理�
 
 - 読み込みは信頼できる、同じバージョンとプラットフォームのファイルに限る。
   ネイティブ形式をランタイムで開いた後に Ruby の再検査が始まる。
-- 保存対象は自己完結した宣言群。復元時に外部 import があるファイルは拒否する。
-  複数モジュールの依存関係を追う試験には [既存の再検査手順](tests.md) を使う。
-- 元のモジュール境界、公開範囲、拡張の状態、実行用 IR、
+- 外部 import も含めて信頼できる検索先だけを使う。通常の import を対象にし、
+  `public`、`meta`、`import all` の指定や分割された公開・非公開ファイルの
+  再現は扱わない。公開範囲の比較には [既存の再検査手順](tests.md) を使う。
+- 拡張の状態、実行用 IR、
   診断カウンタは保存しない。補助的な Ruby の状態も引き継がない。
 - Ruby で組み立てた無名の束縛には表示名 `_` を使う。
   相互再帰する定義にはメンバー全員を `all` に指定する。

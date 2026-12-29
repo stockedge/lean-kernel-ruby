@@ -101,9 +101,25 @@ private def declarationOf (row : Json) : Decode Declaration := do
     return .inductDecl h.levelParams (← row.getObjValAs? Nat "params") types restricted
   | _ => throw "invalid declaration"
 
+private def loadImports (imports : Array Import) : IO Environment := do
+  if imports.isEmpty then return ← mkEmptyEnvironment
+  initSearchPath (← findSysroot)
+  importModules imports {}
+
+private def loadRoots (roots : List String) : IO Environment :=
+  loadImports (roots.toArray.map fun n => {module := n.toName : Import})
+
 -- 保存時にも公式カーネルを通す。構成子と再帰子は帰納型から再生成する。
-def save (source target moduleName : String) : IO Unit := do
-  let mut env := (← mkEmptyEnvironment).setMainModule moduleName.toName
+def save (source target moduleName : String) (roots : List String) : IO Unit := do
+  let base ← loadRoots roots
+  if base.header.moduleNames.contains moduleName.toName then
+    throw <| IO.userError "cyclic module import"
+  let expected ← IO.ofExcept (Json.parse (← IO.FS.readFile (source ++ ".imports")) >>=
+    fromJson? (α := List String))
+  for name in expected do
+    unless base.header.moduleNames.contains name.toName do
+      throw <| IO.userError s!"missing module in import closure: {name}"
+  let mut env := base.setMainModule moduleName.toName
   for line in ← IO.FS.lines source do
     let decl ← IO.ofExcept (Json.parse line >>= declarationOf)
     match env.addDeclCore 0 0 decl none with
@@ -111,17 +127,31 @@ def save (source target moduleName : String) : IO Unit := do
     | .error _ => throw <| IO.userError s!"kernel rejected {decl.getTopLevelNames}"
   writeModule env target false
 
-unsafe def read (source target : String) : IO Unit := do
-  let (data, _) ← readModuleData source
-  unless data.imports.isEmpty do throw <| IO.userError "expected a self-contained module"
+-- 公式のローダーで推移的な依存先を一度ずつ読み、空のモジュールも表に残す。
+private unsafe def dump (target : String) (names : Array String) (parts : Array ModuleData) : IO Unit := do
+  unless names.size == parts.size do throw <| IO.userError "module table size mismatch"
   IO.FS.withFile target .write fun out => do
-    for c in data.constants do
-      out.putStrLn (exportEntry c).compress
+    out.putStrLn (toJson names).compress
+    for part in parts, idx in [:names.size] do
+      for c in part.constants do
+        out.putStrLn (Json.arr #[toJson idx, exportEntry c]).compress
+
+unsafe def load (target : String) (roots : List String) : IO Unit := do
+  let env ← loadRoots roots
+  dump target (env.header.moduleNames.map exportName) env.header.moduleData
+
+unsafe def read (source target moduleName : String) : IO Unit := do
+  let (data, _) ← readModuleData source
+  let deps ← loadImports data.imports
+  let names := deps.header.moduleNames.map exportName
+  if names.contains moduleName then throw <| IO.userError "cyclic module import"
+  dump target (names.push moduleName) (deps.header.moduleData.push data)
 
 end RubyModule
 
 unsafe def main (args : List String) : IO Unit := do
   match args with
-  | ["save", source, target, mod] => RubyModule.save source target mod
-  | ["read", source, target] => RubyModule.read source target
+  | "save" :: source :: target :: mod :: roots => RubyModule.save source target mod roots
+  | ["read", source, target, mod] => RubyModule.read source target mod
+  | "import" :: target :: roots => RubyModule.load target roots
   | _ => throw <| IO.userError "invalid module arguments"

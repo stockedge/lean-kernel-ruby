@@ -1,36 +1,61 @@
 # frozen_string_literal: true
 
 require "tmpdir"
+require "set"
 require "tsort"
 require_relative "module_replay"
 
 module MiniLean
-  # 依存先をすべて含むカーネル環境を、一つの通常の .olean として交換する。
+  # 通常の .olean とカーネル環境を交換する。import の解決は公式ローダーに任せる。
   module Olean
     module_function
 
-    def write(checker, path, module_name:)
-      raise ArgumentError, "invalid module name" unless /\A[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*\z/.match?(module_name)
+    def validate_name(name)
+      raise ArgumentError, "invalid module name" unless /\A[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*\z/.match?(name)
+    end
+
+    def write(checker, path, module_name:, imports: [], search_paths: [])
+      validate_name(module_name)
+      imports.each { |name| validate_name(name) }
+      raise ArgumentError, "self import" if imports.include?(module_name)
       target = File.expand_path(path)
       Dir.mktmpdir("olean-", File.dirname(target)) do |dir|
         source = File.join(dir, "declarations.jsonl")
+        expected = imports.empty? ? [] : checker.module_names
+        File.binwrite("#{source}.imports", JSON.generate(expected))
         File.open(source, "wb") do |out|
-          Declarations.new(checker).each { |row| out.puts JSON.generate(row, max_nesting: false) }
+          Declarations.new(checker, local_only: !imports.empty?).each do |row|
+            out.puts JSON.generate(row, max_nesting: false)
+          end
         end
         image = File.join(dir, "checked.olean")
-        bridge(dir, "save", source, image, module_name)
+        bridge(dir, "save", source, image, module_name, *imports, paths: [File.dirname(target), *search_paths])
         File.rename(image, target)
       end
       target
     end
 
     # readModuleData はネイティブ形式を開く。信頼できるファイルだけを渡すこと。
-    def read(path)
+    def read(path, module_name: File.basename(path, ".olean"), search_paths: [])
+      validate_name(module_name)
+      replay_modules do |dir, target|
+        source = File.expand_path(path)
+        bridge(dir, "read", source, target, module_name, paths: [File.dirname(source), *search_paths])
+      end
+    end
+
+    def import_modules(roots, search_paths: [])
+      roots.each { |name| validate_name(name) }
+      replay_modules do |dir, target|
+        bridge(dir, "import", target, *roots, paths: search_paths)
+      end
+    end
+
+    def replay_modules
       Dir.mktmpdir("olean-") do |dir|
         target = File.join(dir, "constants.jsonl")
-        bridge(dir, "read", File.expand_path(path), target)
-        entries = File.foreach(target, encoding: "UTF-8").map { |line| JSON.parse(line, max_nesting: false) }
-        replay = ModuleReplay.new(entries, preserve_levels: true)
+        yield dir, target
+        replay = read_declarations(target)
         replay.run(compare_metadata: true).each do |name, (status, reason)|
           next if %w[checked assumed generated primitive].include?(status)
           raise Error, "#{name}: #{status} #{reason}"
@@ -39,13 +64,29 @@ module MiniLean
       end
     end
 
-    def bridge(dir, *args)
+    def read_declarations(target)
+      origins = {}
+      header = File.open(target, "rb", &:readline)
+      names = JSON.parse(header)
+      rows = ModuleNodes.read_rows(target, offset: header.bytesize)
+      rows.map! do |index, entry|
+        origins[entry.fetch("name")] ||= index
+        [names.fetch(index), entry]
+      end
+      entries = ModuleReplay.merge_modules(rows)
+      ModuleReplay.new(entries, module_names: names, origins: origins, preserve_levels: true)
+    end
+
+    def bridge(dir, *args, paths:)
       script = File.join(dir, "Bridge.lean")
       parts = %w[Export TermTable ModuleEntry Olean].map do |file|
         File.read(File.join(__dir__, "#{file}.lean"), encoding: "UTF-8")
       end
       File.write(script, (["import Lean.CoreM"] + parts).join("\n"), encoding: "UTF-8")
-      output, status = Open3.capture2e("lean", "--run", script, *args)
+      search = paths.map { |path| File.expand_path(path) }
+      search.concat(ENV.fetch("LEAN_PATH", "").split(File::PATH_SEPARATOR))
+      env = { "LEAN_PATH" => search.uniq.join(File::PATH_SEPARATOR) }
+      output, status = Open3.capture2e(env, "lean", "--run", script, *args)
       raise Error, output unless status.success?
     end
 
@@ -54,15 +95,19 @@ module MiniLean
     class Declarations
       include TSort
 
-      def initialize(checker)
-        @info = checker.constant_names.to_h { |n| [n, checker.constant_info(n, include_opaque: true)] }
+      def initialize(checker, local_only: false)
+        names = checker.constant_names
+        # import した定数は依存先に残す。再宣言すると Lean が重複として拒否する。
+        @external = local_only ? names.select { |n| checker.module_index_for(n) }.to_set : Set.new
+        @info = (names - @external.to_a).to_h { |n| [n, checker.constant_info(n, include_opaque: true)] }
         @rows = {}
         @edges = {}
         @info.each_value do |info|
           next unless owner(info) == info.name
           @dependencies = []
           @rows[info.name] = declaration(info)
-          @edges[info.name] = @dependencies.map { |n| owner(@info.fetch(n)) }.uniq - [info.name]
+          local = @dependencies.reject { |n| @external.include?(n) }
+          @edges[info.name] = local.map { |n| owner(@info.fetch(n)) }.uniq - [info.name]
         end
       end
 

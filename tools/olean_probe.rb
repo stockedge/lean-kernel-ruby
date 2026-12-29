@@ -45,10 +45,78 @@ module OleanProbe
     raise "missing official declaration" unless restored.constant_names.size == 3
     raise "lost definition" unless restored.kernel_whnf(const("externalCopy")) == const("ExternalX")
     puts "OLEAN external definition reduced in Ruby"
+    restored.declare("derived", const("ExternalA"), const("externalCopy"))
+    MiniLean::Olean.write(restored, File.join(dir, "Derived.olean"), module_name: "Derived", imports: ["External"])
+    File.write(File.join(dir, "Final.lean"), <<~LEAN)
+      prelude
+      import Derived
+      noncomputable def finalCopy : ExternalA := derived
+    LEAN
+    output, status = Open3.capture2e({ "LEAN_PATH" => dir }, "lean", "-o", "Final.olean", "Final.lean", chdir: dir)
+    raise output unless status.success?
+    result = MiniLean::Olean.read(File.join(dir, "Final.olean"))
+    raise "wrong order: #{result.module_names}" unless result.module_names == %w[External Derived Final]
+    raise "missing imported declarations" unless result.constant_names.size == 5
+    raise "lost imported definition" unless result.kernel_whnf(const("finalCopy")) == const("ExternalX")
+    %w[ExternalX derived finalCopy].zip(result.module_names).each do |name, origin|
+      raise "wrong origin: #{name}" unless result.module_name_for(name) == origin
+    end
+    puts "OLEAN transitive #{result.module_names.join(' ')}"
+    diamond(dir)
+  end
+
+  def diamond(dir)
+    # 同じ External を別々の枝から参照する。新しい枝は別のディレクトリに置く。
+    Dir.mktmpdir("branch-") do |branch|
+      side = MiniLean::Olean.import_modules(["External"], search_paths: [dir])
+      side.declare("sideCopy", const("ExternalA"), const("ExternalX"))
+      MiniLean::Olean.write(side, File.join(branch, "Side.olean"), module_name: "Side",
+                            imports: ["External"], search_paths: [dir])
+      roots = %w[Derived Side]
+      joined = MiniLean::Olean.import_modules(roots, search_paths: [dir, branch])
+      raise "duplicate dependency" unless joined.module_names == %w[External Derived Side]
+      raise "different values" unless joined.kernel_is_def_eq?(const("derived"), const("sideCopy"))
+      joined.declare("topCopy", const("ExternalA"), const("sideCopy"))
+      path = File.join(dir, "Top.olean")
+      MiniLean::Olean.write(joined, path, module_name: "Top", imports: roots, search_paths: [branch])
+      top = MiniLean::Olean.read(path, search_paths: [branch])
+      raise "wrong diamond" unless top.module_names == %w[External Derived Side Top]
+      raise "wrong origin" unless top.module_name_for("sideCopy") == "Side"
+      raise "wrong result" unless top.kernel_whnf(const("topCopy")) == const("ExternalX")
+      begin
+        MiniLean::Olean.write(joined, path, module_name: "Top", imports: ["Side"], search_paths: [branch])
+        raise "lost a dependency"
+      rescue MiniLean::Error => error
+        raise unless error.message.include?("missing module in import closure: Derived")
+      end
+      puts "OLEAN diamond #{top.module_names.join(' ')}"
+    end
+  end
+
+  def standard_library(dir)
+    roots = ["Init.Prelude"]
+    base = MiniLean::Olean.import_modules(roots)
+    raise "wrong Nat origin" unless base.module_name_for("Nat") == roots.first
+    child = base.add_decl_core(:definition, name: "sumFromRuby", type: const("Nat"),
+                               value: app(const("Nat.add"), nat(10), nat(12)))
+    path = File.join(dir, "Arithmetic.olean")
+    MiniLean::Olean.write(child, path, module_name: "Arithmetic", imports: roots)
+    File.write(File.join(dir, "CheckArithmetic.lean"), <<~LEAN)
+      prelude
+      import Arithmetic
+      theorem sumCorrect : Eq sumFromRuby 22 := Eq.refl 22
+    LEAN
+    output, status = Open3.capture2e({ "LEAN_PATH" => dir }, "lean", "CheckArithmetic.lean", chdir: dir)
+    raise output unless status.success?
+    copy = MiniLean::Olean.read(path)
+    raise "wrong constant count" unless copy.constant_names.size == base.constant_names.size + 1
+    raise "wrong result" unless copy.kernel_whnf(const("sumFromRuby")) == nat(22)
+    puts "OLEAN Init.Prelude #{base.constant_names.size} declarations plus sumFromRuby"
   end
 
   def compare
     Dir.mktmpdir("ruby-module-") do |dir|
+      standard_library(dir)
       read_official(dir)
       original = example
       image = MiniLean::Olean.write(original, File.join(dir, "Sample.olean"), module_name: "Sample")
