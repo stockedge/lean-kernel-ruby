@@ -408,3 +408,10 @@ bool で始まる 5 例を空の環境と通常の環境で実行する。
 `ruby -r./tools/nat_size_probe -e "NatSizeProbe.compare"` の ARITY 行では、
 部分適用と完全適用を左右両方向に比較し、上限 8、16 バイトでそれぞれ例外の種類と本文を照合する。
 二つの判定手順は発展編第150節を参照。
+
+### 関数の引数型を比較する（発展編第170節）
+
+`ruby tools/upstream.rb` の DOMEQ 行は、引数型の入れ子を 14、15、16、30、31、32、1,024 段とし、
+各段数で深さ上限 1、2、256 を指定して公式版と照合する。
+`ruby test/resource_test.rb -n /deep_domain_equality/` では、最も内側の戻り値だけが
+異なる場合も調べる。こちらは Ruby 単独で実行できる。

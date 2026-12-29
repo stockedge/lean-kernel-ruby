@@ -393,6 +393,18 @@ axiom probeBox : ProbeBox
       for depth in [1, 2, 256] do
         IO.println s!"PI {label} {count} {depth} {outcome (env.addDeclCore 0 depth decl none)}"
   for count in [14, 15, 16, 30, 31, 32, 1024] do
+    let mut lhs := n
+    let mut rhs := mkConst ``ProbeNat
+    for _ in [:count] do
+      lhs := mkForall .anonymous .default lhs n
+      rhs := mkForall .anonymous .default rhs n
+    let decl := Declaration.defnDecl {
+      name := `domainEq, levelParams := [], type := mkForall `x .default lhs n,
+      value := mkLambda `x .default rhs (mkRawNatLit 0),
+      hints := .opaque, safety := .safe }
+    for depth in [1, 2, 256] do
+      IO.println s!"DOMEQ {count} {depth} {outcome (env.addDeclCore 0 depth decl none)}"
+  for count in [14, 15, 16, 30, 31, 32, 1024] do
     let mut value := mkRawNatLit 0
     let mut type := n
     for _ in [:count] do

@@ -509,6 +509,23 @@ module LimitProbe
     end
   end
 
+  def domain_equality_depths
+    k = MiniLean::Prelude.new
+    n = const("Nat")
+    k.definition("ProbeNat", sort(1), n)
+    [14, 15, 16, 30, 31, 32, 1024].flat_map do |count|
+      lhs = count.times.reduce(n) { |d, _| pi(d, n) }
+      rhs = count.times.reduce(const("ProbeNat")) { |d, _| pi(d, n) }
+      [1, 2, 256].map do |depth|
+        status = outcome do
+          k.add_decl_core(:definition, name: "domainEq", type: pi(lhs, n),
+                          value: lam(rhs, nat(0)), hint: :opaque, max_rec_depth: depth)
+        end
+        "DOMEQ #{count} #{depth} #{status}"
+      end
+    end
+  end
+
   def nested_let_depths
     k = MiniLean::Prelude.new
     n = const("Nat")
@@ -600,6 +617,10 @@ module LimitProbe
     parts = ["import Lean.CoreM", "open Lean", generator, File.read("tools/Limits.lean", encoding: "UTF-8")]
     File.write("tmp/RunLimits.lean", parts.join("\n"), encoding: "UTF-8")
     lines = run("tmp/RunLimits.lean").lines
+    domains = lines.grep(/^DOMEQ /).map(&:strip)
+    actual = domain_equality_depths
+    abort "domain Lean #{domains - actual} Ruby #{actual - domains}" unless domains == actual
+    puts domains
     nested = lines.grep(/^LETNEST /).map(&:strip)
     actual = nested_let_depths
     abort "nested let Lean #{nested - actual} Ruby #{actual - nested}" unless nested == actual

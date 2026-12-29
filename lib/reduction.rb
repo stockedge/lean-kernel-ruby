@@ -190,14 +190,40 @@ module MiniLean
     end
 
     def compare_binders(left, right, ctx)
+      initial_depth = @budget&.depth
+      pending = []
       tag = left.first
-      while [left, right] in [[^tag, d, x, *], [^tag, e, y, *]]
-        # 同じ構文なら比較器に再入しない。局所変数には右辺の型を使う。
-        return false unless @comparisons.alpha_equal?(d, e) || equal_terms?(d, e, ctx)
+      loop do
+        while [left, right] in [[^tag, d, x, *], [^tag, e, y, *]]
+          unless @comparisons.alpha_equal?(d, e)
+            if d.first == e.first && %w[pi lam].include?(d.first)
+              # 引数型も束縛なら、外側の本体を保留して同じループで比較する。
+              depth = @budget&.depth
+              @budget&.enter
+              unless @comparisons.known_equal?(d, e, ctx)
+                pending << [tag, d, e, x, y, ctx, depth]
+                tag, left, right = d.first, d, e
+                next
+              end
+              @budget.restore(depth) if depth
+            else
+              return false unless equal_terms?(d, e, ctx)
+            end
+          end
+          ctx = @comparisons.extend_context(ctx, e)
+          left, right = x, y
+        end
+        return false unless equal_terms?(left, right, ctx)
+        return true if pending.empty?
+
+        # 本体まで一致した段だけを記録し、右辺の型で外側の文脈を延ばす。
+        tag, d, e, left, right, ctx, depth = pending.pop
+        @comparisons.remember_equal(d, e, ctx)
+        @budget.restore(depth) if depth
         ctx = @comparisons.extend_context(ctx, e)
-        left, right = x, y
       end
-      equal_terms?(left, right, ctx)
+    ensure
+      @budget.restore(initial_depth) if initial_depth
     end
 
     # 検査し直す必要はない。公開の infer とはキャッシュを共有しない。

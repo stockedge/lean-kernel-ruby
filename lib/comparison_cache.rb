@@ -122,6 +122,10 @@ module MiniLean
       alpha_equal?(left, right) || @success.key?(pair(left, right, context))
     end
 
+    def remember_equal(left, right, context)
+      @success[pair(left, right, context)] = true
+    end
+
     def equivalent?(left, right, context)
       return true if alpha_equal?(left, right)
       key = pair(left, right, context)

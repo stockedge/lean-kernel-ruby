@@ -7,6 +7,22 @@ require_relative "../tools/limit_probe"
 class ResourceTest < Minitest::Test
   include MiniLean::Terms
 
+  def test_deep_domain_equality
+    rows = LimitProbe.domain_equality_depths
+    assert_includes rows, "DOMEQ 1024 2 depth"
+    assert_includes rows, "DOMEQ 1024 256 ok"
+
+    n = const("Nat")
+    @k.definition("AliasNat", sort(1), n)
+    left = pi(n, n)
+    right = pi(const("AliasNat"), const("Bool"))
+    1024.times do
+      left = pi(left, n)
+      right = pi(right, n)
+    end
+    refute @k.kernel_is_def_eq?(left, right)
+  end
+
   def test_elimination_depends_on_whether_data_is_an_index
     assert_equal [
       "ELIM propHidden 0", "ELIM propHiddenPair 0", "ELIM propProof 1",
