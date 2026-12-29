@@ -4,6 +4,7 @@ require "open3"
 require "json"
 require_relative "../lib/prelude"
 require_relative "module_replay"
+require_relative "checked_bitvec"
 
 module Utf8Probe
   extend MiniLean::Terms
@@ -69,6 +70,7 @@ module Utf8Probe
       raise unless out.lines.map(&:strip).include?("BARESTR #{name}")
     end
     rows_core, = ModuleReplay.export("Init.Core")
+    CheckedBitVec.compare(rows_core)
     replay = ModuleReplay.new(ModuleReplay.merge_modules(rows_core))
     roots = %w[String.ofList Char.ofNat rfl]
     result = replay.run(roots: roots)

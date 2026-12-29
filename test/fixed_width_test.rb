@@ -10,6 +10,14 @@ class FixedWidthTest < Minitest::Test
     @k = MiniLean::Prelude.new
   end
 
+  def test_minimal_environment_exposes_which_lemma_it_assumes
+    terms = MiniLean::BitVecTerms
+    info = @k.constant_info("MiniLean.modPowBound")
+    assert_equal :axiom, info.kind
+    assert_equal terms.bound, info.type
+    assert_equal terms.of_nat(const("MiniLean.modPowBound")), @k.constant_info("BitVec.ofNat").value
+  end
+
   def test_wrap_and_bound
     [8, 16, 32, 64].each do |width|
       type = "UInt#{width}"

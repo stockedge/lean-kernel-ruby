@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "bitvec_terms"
+
 module MiniLean
   module FixedWidth
     private
@@ -36,7 +38,7 @@ module MiniLean
       declare("Fin.isLt", proof, lambda_of(n) { |b| lam(app(fin, b), proj("Fin", 1, var(0))) })
     end
 
-    def capacity(width) = app(const("Nat.pow"), nat(2), width)
+    def capacity(width) = BitVecTerms.capacity(width)
 
     def install_bitvec
       n = const("Nat")
@@ -49,18 +51,9 @@ module MiniLean
       declare("BitVec.toNat", forall(n) { |w| pi(app(bv, w), n) },
               lambda_of(n) { |w| lam(app(bv, w), proj("Fin", 0, proj("BitVec", 0, var(0)))) })
 
-      # この補題は標準ライブラリの証明を省いて型だけを信頼する。
-      bound = forall(n) do |w|
-        forall(n) { |x| app(const("Nat.lt"), app(const("Nat.mod"), x, capacity(w)), capacity(w)) }
-      end
-      lemma = declare("MiniLean.modPowBound", bound)
-      body = lambda_of(n) do |w|
-        lambda_of(n) do |x|
-          remainder = app(const("Nat.mod"), x, capacity(w))
-          f = app(const("Fin.mk"), capacity(w), remainder, app(lemma, w, x))
-          app(const("BitVec.ofFin"), w, f)
-        end
-      end
+      # 最小環境では補題を仮定する。公式定義からの検査は tools/checked_bitvec.rb を参照。
+      lemma = declare("MiniLean.modPowBound", BitVecTerms.bound)
+      body = BitVecTerms.of_nat(lemma)
       declare("BitVec.ofNat", forall(n) { |w| pi(n, app(bv, w)) }, body)
     end
 
