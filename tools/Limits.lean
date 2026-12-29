@@ -392,19 +392,20 @@ axiom probeBox : ProbeBox
       let decl := Declaration.axiomDecl ⟨⟨`deepPi, [], ty⟩, false⟩
       for depth in [1, 2, 256] do
         IO.println s!"PI {label} {count} {depth} {outcome (env.addDeclCore 0 depth decl none)}"
-  for count in [8, 12, 14, 16, 30, 512, 1024] do
-    let mut lhs := mkRawNatLit 0
-    let mut rhs := mkConst ``Nat.zero
-    for _ in [:count] do
-      lhs := mkApp (mkConst ``probeMap) lhs
-      rhs := mkApp (mkConst ``probeMap) rhs
-    let atType := mkApp (mkConst ``ProbeAt [.zero])
-    let decl := Declaration.defnDecl {
-      name := `appEq, levelParams := [], type := mkForall `x .default (atType lhs) n,
-      value := mkLambda `x .default (atType rhs) (mkRawNatLit 0),
-      hints := .opaque, safety := .safe }
-    for depth in [1, 2, 256] do
-      IO.println s!"APPEQ {count} {depth} {outcome (env.addDeclCore 0 depth decl none)}"
+  for (label, wrap) in [("APPEQ", id), ("TAGAPP", tag)] do
+    for count in [8, 12, 14, 16, 30, 512, 1024] do
+      let mut lhs := mkRawNatLit 0
+      let mut rhs := mkConst ``Nat.zero
+      for _ in [:count] do
+        lhs := mkApp (mkConst ``probeMap) (wrap lhs)
+        rhs := mkApp (mkConst ``probeMap) (wrap rhs)
+      let atType := mkApp (mkConst ``ProbeAt [.zero])
+      let decl := Declaration.defnDecl {
+        name := `appEq, levelParams := [], type := mkForall `x .default (atType lhs) n,
+        value := mkLambda `x .default (atType rhs) (mkRawNatLit 0),
+        hints := .opaque, safety := .safe }
+      for depth in [1, 2, 256] do
+        IO.println s!"{label} {count} {depth} {outcome (env.addDeclCore 0 depth decl none)}"
   for count in [6, 7, 8, 14, 15, 16, 1024] do
     for label in ["domain", "body"] do
       let wrap := fun t => if label == "domain" then mkForall .anonymous .default (tag t) n

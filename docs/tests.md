@@ -427,3 +427,8 @@ bool で始まる 5 例を空の環境と通常の環境で実行する。
 8、12、14、16、30、512、1,024回適用し、深さ上限1、2、256で照合する。
 各式を型族 `ProbeAt` の添字に使い、宣言の引数型とラムダ式の引数型で
 出発点だけを `0` と `Nat.zero` に変えて定義的等価性の検査を起こす。
+
+TAGAPP 行では同じ21通りについて、各適用の引数を `Expr.mdata` で包む。
+上限256で1,024段を受理するか、上限2では同じ入力を深さ超過として扱うかを確認する。
+第173節の不一致例は `ruby test/resource_test.rb -n /alternating_metadata/` と
+`ruby test/delta_test.rb -n /metadata_on_projection/` で再現できる。

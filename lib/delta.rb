@@ -67,12 +67,16 @@ module MiniLean
       reduced unless @comparisons.same_syntax?(term, reduced)
     end
 
+    MetadataPair = Data.define(:left, :right)
+
     # x.i と y.i の比較。x と y を別々に最後まで計算する前に共通の定義を探す。
     def matching_projections?(left, right, ctx)
       return false unless [left, right] in [["proj", name, index, x], ["proj", ^name, ^index, y]]
 
       # 射影の対象は、まず定義の展開だけを一段ずつ試す。
       subjects = unfold_pair(x, y, ctx, projection: true)
+      # 射影の比較は真偽値を返す。注釈の中身が不一致なら射影自体の簡約も試す。
+      return equal_terms?(subjects.left, subjects.right, ctx) if subjects.is_a?(MetadataPair)
       return subjects unless subjects.is_a?(Array)
 
       a, b = subjects

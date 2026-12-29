@@ -55,16 +55,13 @@ module MiniLean
     private
 
     # 最初の注釈は呼び出し元で開いた。続く注釈は Ruby のスタックを使わずにたどる。
-    # 二項比較では両側に注釈がある間だけ進み、片側だけになったら通常の比較に戻す。
-    def under_metadata(left, right = nil)
+    def under_metadata(term)
       depth = @budget&.depth
-      while left in ["mdata", _, _]
-        break if right && !(right in ["mdata", _, _])
+      while term in ["mdata", _, _]
         @budget&.enter
-        left = left[2]
-        right = right[2] if right
+        term = term[2]
       end
-      yield left, right
+      yield term
     ensure
       @budget.restore(depth) if depth
     end
@@ -89,7 +86,7 @@ module MiniLean
 
     # 引数が一致しなかった場合、元の適用式に戻って構造体の η などを試す。
     ApplicationPair = Data.define(:left, :right, :arguments)
-    ArgumentFrame = Data.define(:application, :left, :right, :depth)
+    ComparisonFrame = Data.define(:application, :left, :right, :depth)
 
     def compare_terms(left, right, ctx)
       initial_depth = @budget&.depth
@@ -101,7 +98,11 @@ module MiniLean
           left, right = result.left, result.right
         when ApplicationPair
           left, right = result.arguments.pop
-          pending << ArgumentFrame.new(result, left, right, @budget&.depth)
+          pending << ComparisonFrame.new(result, left, right, @budget&.depth)
+        when MetadataPair
+          # 注釈では中身の判定がそのまま答えになる。次の引数はない。
+          left, right = result.left, result.right
+          pending << ComparisonFrame.new(nil, left, right, @budget&.depth)
         else
           return result if pending.empty?
 
@@ -112,8 +113,8 @@ module MiniLean
             unless @comparisons.alpha_equal?(frame.left, frame.right)
               @comparisons.remember_equal(frame.left, frame.right, ctx)
             end
-            result = application unless application.arguments.empty?
-          else
+            result = application if application && !application.arguments.empty?
+          elsif application
             result = compare_remaining(application.left, application.right, ctx)
           end
           next
@@ -138,7 +139,7 @@ module MiniLean
       in [[tag, d, x, *], [^tag, e, y, *]] if %w[lam pi].include?(tag)
         return compare_binders(left, right, ctx)
       in [["mdata", _, x], ["mdata", _, y]]
-        return under_metadata(x, y) { |a, b| equal_terms?(a, b, ctx) }
+        return MetadataPair.new(x, y)
       else nil
       end
     end

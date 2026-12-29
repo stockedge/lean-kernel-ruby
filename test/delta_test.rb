@@ -54,6 +54,24 @@ class DeltaTest < Minitest::Test
     end
   end
 
+  def test_metadata_on_projection_subjects
+    pair = const("TwoNats")
+    @k.inductive({ "TwoNats" => [sort(1), { "two" => pi(@n, pi(@n, pair)) }] })
+    first = lambda do |x, y|
+      subject = app(const("two"), nat(x), nat(y))
+      proj("TwoNats", 0, ["mdata", { flag: true }, subject])
+    end
+    assert @k.kernel_is_def_eq?(first.call(1, 2), first.call(1, 3))
+    refute @k.kernel_is_def_eq?(first.call(1, 2), first.call(3, 2))
+
+    # 中身が未知のペアでは、コンストラクタから直接フィールドを取り出せない。
+    x = @k.declare("unknownPair", pair)
+    y = @k.declare("otherPair", pair)
+    field = ->(t, flag) { proj("TwoNats", 0, ["mdata", { flag: flag }, t]) }
+    assert @k.kernel_is_def_eq?(field.call(x, true), field.call(x, false))
+    refute @k.kernel_is_def_eq?(field.call(x, true), field.call(y, true))
+  end
+
   def test_projection_on_checked_data_does_not_recheck_every_inner_constructor
     box = const("WrappedNat")
     @k.inductive({ "WrappedNat" => [sort(1), { "wrap" => pi(@n, box) }] })

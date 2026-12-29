@@ -7,6 +7,19 @@ require_relative "../tools/limit_probe"
 class ResourceTest < Minitest::Test
   include MiniLean::Terms
 
+  def test_alternating_metadata_and_applications
+    rows = LimitProbe.application_equality_depths(tagged: true)
+    assert_includes rows, "TAGAPP 1024 2 depth"
+    assert_includes rows, "TAGAPP 1024 256 ok"
+
+    n = const("Nat")
+    f = @k.declare("opaqueMap", pi(n, n))
+    nested = lambda do |base|
+      1024.times.reduce(base) { |term, _| app(f, ["mdata", { flag: true }, term]) }
+    end
+    refute @k.kernel_is_def_eq?(nested.call(nat(0)), nested.call(nat(1)))
+  end
+
   def test_application_equality_returns_to_the_next_argument
     rows = LimitProbe.application_equality_depths
     assert_includes rows, "APPEQ 1024 2 depth"
