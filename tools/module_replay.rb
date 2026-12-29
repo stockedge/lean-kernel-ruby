@@ -14,24 +14,25 @@ class ModuleReplay
   TARGET = /\A(?:Init|Std|Lean)(?:\.[A-Za-z0-9_]+)*\z/
   # 同じ命題に複数の証明が付く場合は、登録前にすべての証明を検査する。
   def self.merge_modules(rows)
-    names = {}
-    rows.each do |source, entry|
-      name = entry.fetch("name")
-      sources, first, alternatives = names[name] ||= [[], entry, []]
-      raise "duplicate in #{source}: #{name}" if sources.include?(source)
-      unless first == entry
-        metadata = %w[type body nodes deps]
-        compatible = first["kind"] == "theorem" && first.except(*metadata) == entry.except(*metadata)
-        raise "conflicting declaration: #{name}" unless compatible
-        alternatives << entry unless alternatives.include?(entry)
-      end
-      sources << source
-    end
-    names.values.map do |_, first, alternatives|
-      next first if alternatives.empty?
+    groups = rows.group_by { |_, entry| entry.fetch("name") }
+    groups.map do |name, candidates|
+      source = rows.proof_source(name) if rows.is_a?(ModuleExport)
+      by_source = candidates.to_h
+      raise "duplicate declaration in one module: #{name}" unless by_source.size == candidates.size
 
-      deps = [first, *alternatives].flat_map { |entry| entry.fetch("deps") }.uniq
-      first.merge("deps" => deps, "alternatives" => alternatives)
+      selected = source ? by_source.fetch(source) : candidates.last.last
+      raise "wrong imported proof: #{name}" if selected["differentProof"]
+      alternatives = by_source.values.reject { |entry| entry == selected }.uniq
+      next selected if alternatives.empty?
+
+      metadata = %w[type body nodes deps differentProof]
+      alternatives.each do |entry|
+        compatible = selected["kind"] == "theorem" && selected.except(*metadata) == entry.except(*metadata)
+        raise "conflicting declaration: #{name}" unless compatible
+      end
+
+      deps = [selected, *alternatives].flat_map { |entry| entry.fetch("deps") }.uniq
+      selected.merge("deps" => deps, "alternatives" => alternatives)
     end
   end
 

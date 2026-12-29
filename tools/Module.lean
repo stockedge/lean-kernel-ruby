@@ -141,20 +141,30 @@ set_option maxHeartbeats 0 in
       let entry := (exportEntry c).setObjVal! "origin" (toJson origin)
       let importedOrigin := (imported.toKernelEnv.getModuleIdxFor? c.name).map ModuleIdx.toNat
       let entry := entry.setObjVal! "importedOrigin" (toJson importedOrigin)
-      let visibilityOf := fun (view : Environment) => show CoreM String from do
+      -- 同名の定理は証明が異なることがある。採用された証明との一致は
+      -- Ruby がモジュール順に候補を選んだ後で確認する。
+      let visibilityOf := fun (view : Environment) => show CoreM (String × Bool) from do
         match view.find? c.name with
-        | none => pure "hidden"
+        | none => pure ("hidden", true)
         | some p =>
           unless p.type == c.type && p.levelParams == c.levelParams do
             throwError "unexpected public signature for {c.name}"
-          match p with
-          | .axiomInfo a => pure (if a.isUnsafe then "unsafe_axiom" else "axiom")
-          | _ =>
+          match p, c with
+          | .axiomInfo a, _ => pure ((if a.isUnsafe then "unsafe_axiom" else "axiom"), true)
+          | .thmInfo selected, .thmInfo candidate =>
+            unless selected.all == candidate.all do
+              throwError "unexpected theorem group for {c.name}"
+            pure ("full", selected.value == candidate.value)
+          | _, _ =>
             unless p.ctorIdx == c.ctorIdx && p.value? (allowOpaque := true) == c.value? (allowOpaque := true) do
               throwError "unexpected public declaration for {c.name}"
-            pure "full"
-      let entry := entry.setObjVal! "visibility" (toJson (← visibilityOf exported))
-      let entry := entry.setObjVal! "internal" (toJson (← visibilityOf (imported.setExporting false)))
+            pure ("full", true)
+      let (visibility, publicMatch) ← visibilityOf exported
+      let (internal, internalMatch) ← visibilityOf (imported.setExporting false)
+      let entry := entry.setObjVal! "visibility" (toJson visibility)
+      let entry := entry.setObjVal! "internal" (toJson internal)
+      let entry := if publicMatch && internalMatch then entry else
+        entry.setObjVal! "differentProof" (toJson true)
       file.putStrLn (Json.arr #[toJson (exportName name), entry]).compress
     count := count + entries.size
   file.flush

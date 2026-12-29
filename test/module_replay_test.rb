@@ -328,6 +328,35 @@ class ModuleReplayTest < Minitest::Test
     assert_equal "invalid declaration, it uses unsafe declaration 'U'", results["S"].last
   end
 
+  def test_last_visible_theorem_wins_but_every_proof_is_checked
+    header = <<~DATA
+      MODULES ["B","A"]
+      ROOTS [["A",[true,false]],["B",[true,false]]]
+      EFFECTIVE [["A",[true,false]],["B",[true,false]]]
+      IMODULES ["A","B"]
+      EDGES ["A",[]]
+      EDGES ["B",[]]
+      SURFACE ["A",[["t","full"]]]
+      SURFACE ["B",[["t","full"]]]
+    DATA
+    type = pi(sort(0), pi(var(0), var(1)))
+    proof = lam(sort(0), lam(var(0), var(0)))
+    b = row("t", "theorem", type, proof).merge("visibility" => "full", "internal" => "full")
+    a = b.merge("body" => ["mdata", [], proof], "differentProof" => true)
+    rows = ModuleExport.new([["B", b], ["A", a]], header)
+    entry = ModuleReplay.merge_modules(rows).first
+    assert_equal proof, entry["body"]
+    assert_equal [a], entry["alternatives"]
+    assert_equal 0, rows.environment_options.fetch(:import_header).origins.fetch("t")
+    assert_equal ["checked"], ModuleReplay.from_export(rows).run.fetch("t")
+
+    a["body"] = sort(0)
+    assert_equal "failed", ModuleReplay.from_export(rows).run.fetch("t").first
+    b["differentProof"] = true
+    error = assert_raises(RuntimeError) { ModuleReplay.merge_modules(rows) }
+    assert_equal "wrong imported proof: t", error.message
+  end
+
   def test_merge_only_identical_entries_from_distinct_modules
     entry = row("A", "axiom", sort(1))
     rows = [["First", entry], ["Second", entry.dup]]

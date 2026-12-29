@@ -269,6 +269,11 @@ QUOT の15件では Lean の空の環境を作り、Kernel.Environment.addDeclCo
 
 ## 配列の補助定理を検査する
 
+`ruby test/module_replay_test.rb -n /last_visible_theorem/` は、抽出順と利用側の
+モジュール順を逆にする。採用しなかった証明の型が誤っている場合と、
+採用した証明が Lean の選択と違う場合の両方で失敗を確認する。
+[第37節の図](advanced.md#同じ定理に二つの証明が届いたら)に実例を示す。
+
 ~~~sh
 ruby tools/module_replay.rb Init.Data.Array.Lemmas --variants
 ruby tools/module_replay.rb Init.Data.Array.Lemmas --steps=2000000
