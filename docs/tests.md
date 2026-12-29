@@ -1,5 +1,17 @@
 # 公式テストを Ruby で再検査する
 
+### 命題の判定を二方向から確かめる
+
+[Levels.lean](../tools/Levels.lean) と [level_probe.rb](../tools/level_probe.rb)
+は各ケースで空の環境に型 P と定数 p, q を登録する。
+`PROPSORT imaxZero true true` の最初の真偽値は p と q の定義的等価性、
+次は p を本体とする定理の受理を表す。7 ケースで両方を照合する。
+定理の拒否はエラーの種類まで調べる。
+
+結果が同じでも、不要な計算が紛れ込むことがある。
+`ruby test/diagnostic_test.rb -n /discarded/` は Ruby の TracePoint で
+この例の比較と登録中に宇宙レベルの正規化が呼ばれないことを確かめる。
+
 [実装ガイド](guide.md) ・ [実行スクリプト](../tools/upstream.rb) ・ [変換コード](../tools/Export.lean)
 
 Ruby、curl、elan で管理した Lean 4.37.1 を用意し、リポジトリ直下で実行します。

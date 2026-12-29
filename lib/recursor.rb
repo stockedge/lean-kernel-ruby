@@ -213,7 +213,7 @@ module MiniLean
       subject = k_constructor(subject, rec, ctx) || subject if rec.k
       type = known_type(subject, ctx)
       # 証明を展開せずに、構成子の形または構造体の η 規則を使う。
-      subject = whnf(subject, ctx) unless Levels.zero?(known_sort(type, ctx))
+      subject = whnf(subject, ctx) unless proposition?(type, ctx)
       # 公式版ではリテラル変換と構造体の η 展開は別々の分岐。
       # String.ofList が構成子まで簡約できなくても、続けて η 展開はしない。
       literal = %w[nat str].include?(subject.first)
@@ -285,11 +285,11 @@ module MiniLean
       end
       type = lookup(const(ctor, *head[2]), infer_only: true)
       args.take(count).each { |arg| type = substitute(next_binder.call(type)[2], arg) }
-      proof = Levels.zero?(known_sort(subject_type, ctx))
+      proof = proposition?(subject_type, ctx)
       (0..index).each do |i|
         _, field, rest = next_binder.call(type)
         # 後続の型が先行フィールドを使うとき、その射影も正当でなければならない。
-        if proof && (i == index || uses_binder?(rest)) && !Levels.zero?(known_sort(field, ctx))
+        if proof && (i == index || uses_binder?(rest)) && !proposition?(field, ctx)
           invalid.call("data projection from Prop")
         end
         return field if i == index

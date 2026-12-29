@@ -1,5 +1,30 @@
 # 帰納型と商型を Ruby で追う
 
+## 型 P は命題か
+
+たとえば `P : Sort (imax (max u v) 0)` とする。右端の 0 だけで
+`imax (max u v) 0 = 0` と分かる。つまり `P : Prop` だ。
+左側の `max u v` を計算する必要はない。
+
+```mermaid
+flowchart TD
+  P["proposition?(P, ctx)"] --> S["known_sort で Sort のレベルを取り出す"]
+  S --> Z{"Levels.zero? が見る節点"}
+  Z -->|0| Y["命題"]
+  Z -->|succ または変数| N["常に命題とは言えない"]
+  Z -->|imax| R["右だけを調べる"]
+  R --> Z
+  Z -->|max| B["左右がともにゼロか調べる"]
+```
+
+`p : P` と `q : P` があるとき、P が命題なら、証明の中身が違っても
+カーネルは p と q を等しいとみなす。これが proof irrelevance だ。
+一方、`imax 0 u` は u が 1 なら 1 になる。任意の u について
+この規則で p と q を同一視することはできない。
+
+[定理の登録](../lib/environment.rb)、[証明の比較](../lib/reduction.rb)、
+[射影の検査](../lib/recursor.rb) はこの判定を共有する。
+
 [入門編](guide.md) ｜ [実装と検査の対応表](coverage.md) ｜ [再現手順](tests.md)
 
 入門編では、関数の型が分かっている状態から始めた。ここでは型そのものを新しく定義する。次のコマンドで、この章に出てくる計算だけを試せる。

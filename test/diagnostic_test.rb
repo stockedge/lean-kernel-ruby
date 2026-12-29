@@ -10,6 +10,21 @@ require_relative "../tools/nat_size_probe"
 class DiagnosticTest < Minitest::Test
   include MiniLean::Terms
 
+  def test_prop_checks_skip_normalization_of_the_discarded_imax_branch
+    checker = MiniLean::Checker.new
+    checker.polymorphic("P", [], sort([:imax, [:max, 1, 2], 0]))
+    %w[p q].each { |name| checker.polymorphic(name, [], const("P")) }
+    calls = 0
+    trace = TracePoint.new(:call) do |event|
+      calls += 1 if event.method_id == :normal && event.self == MiniLean::Levels
+    end
+    trace.enable do
+      assert checker.kernel_is_def_eq?(const("p"), const("q"))
+      checker.theorem("t", const("P"), const("p"))
+    end
+    assert_equal 0, calls
+  end
+
   def test_sort_error_keeps_the_expression_supplied_to_ensure_sort
     assert_equal ["SORTERROR literal true true true", "SORTERROR alias true true true"],
                  DiagnosticProbe.sort_error_cases

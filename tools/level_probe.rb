@@ -154,6 +154,29 @@ module LevelProbe
     puts rows
   end
 
+  def proposition_cases
+    cases = { zero: 0, positive: 1, unknown: :u,
+              imaxZero: [:imax, :u, 0], maxZero: [:max, [:imax, :u, 0], 0],
+              unknownRight: [:imax, 0, :u], maxUnknown: [:max, :u, [:imax, :u, 0]] }
+    cases.map do |label, level|
+      checker = MiniLean::Checker.new
+      type = const("P", :u)
+      checker.polymorphic("P", [:u], sort(level))
+      %w[p q].each { |name| checker.polymorphic(name, [:u], type) }
+      equal = checker.kernel_is_def_eq?(const("p", :u), const("q", :u))
+      accepted = accepts_theorem?(checker, type)
+      "PROPSORT #{label} #{equal} #{accepted}"
+    end
+  end
+
+  def accepts_theorem?(checker, type)
+    checker.theorem("t", type, const("p", :u), levels: [:u])
+    true
+  rescue MiniLean::Error => error
+    raise unless error.kind == :thmTypeIsNotProp
+    false
+  end
+
   def compare
     FileUtils.mkdir_p("tmp")
     parts = %w[Export TermTable Levels].map { |file| File.read("tools/#{file}.lean", encoding: "UTF-8") }
@@ -161,6 +184,10 @@ module LevelProbe
     out, status = Open3.capture2e("lean", "tmp/RunLevels.lean")
     abort out.lines.first(6).join unless status.success?
     compare_names(out)
+    expected = out.lines.grep(/^PROPSORT /).map(&:strip)
+    actual = proposition_cases
+    abort "proposition sorts: #{actual} vs #{expected}" unless actual == expected
+    puts actual
     cached = out.lines.grep(/^LEVELCACHE /).map(&:strip)
     actual = cache_cases
     abort "universe cache: #{actual} vs #{cached}" unless actual == cached

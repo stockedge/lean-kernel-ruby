@@ -349,7 +349,7 @@ module MiniLean
           validate_closed(name, type)
           universe(type)
           # 公式の is_prop は検査後に推論専用の表で Sort を求め直す。
-          unless Levels.equal?(known_sort(type, []), 0)
+          unless proposition?(type, [])
             reject(:thmTypeIsNotProp, "expected proposition", name: name, term: type)
           end
           [proof, *alternatives].each do |candidate|

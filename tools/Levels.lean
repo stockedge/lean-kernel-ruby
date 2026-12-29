@@ -1,3 +1,28 @@
+-- PROPSORT
+#eval show IO Unit from do
+  let empty ← mkEmptyEnvironment
+  let u := Level.param `u
+  let cases : List (String × Level) := [
+    ("zero", .zero), ("positive", .succ .zero), ("unknown", u),
+    ("imaxZero", .imax u .zero), ("maxZero", .max (.imax u .zero) .zero),
+    ("unknownRight", .imax .zero u), ("maxUnknown", .max u (.imax u .zero))]
+  for (label, level) in cases do
+    let ax := fun n t => Declaration.axiomDecl ⟨⟨n, [`u], t⟩, false⟩
+    let prop := mkConst `P [u]
+    let mut env := empty
+    for decl in [ax `P (mkSort level), ax `p prop, ax `q prop] do
+      let .ok next := env.addDeclCore 0 1000 decl none | throw <| IO.userError label
+      env := next
+    let .ok equal := Kernel.isDefEq env {} (mkConst `p [u]) (mkConst `q [u])
+      | throw <| IO.userError label
+    let thm := Declaration.thmDecl {
+      name := `t, levelParams := [`u], type := prop, value := mkConst `p [u] }
+    let accepted ← match env.addDeclCore 0 1000 thm none with
+      | .ok _ => pure true
+      | .error (.thmTypeIsNotProp ..) => pure false
+      | _ => throw <| IO.userError label
+    IO.println s!"PROPSORT {label} {equal} {accepted}"
+
 @[noinline] private def freshLevelParam (n : Name) : Level := .param n
 
 -- 同じ照会内で、引数型を調べた結果が本体でも使われるかを確認する。

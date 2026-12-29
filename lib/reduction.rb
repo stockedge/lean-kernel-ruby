@@ -279,6 +279,11 @@ module MiniLean
       @comparisons.known_type(term, ctx) { known_type_core(term, ctx) }
     end
 
+    # imax u 0 は u に関係なく 0。Prop の判定では正規形を作らずに済む。
+    def proposition?(type, ctx)
+      Levels.zero?(known_sort(type, ctx))
+    end
+
     def known_sort(term, ctx)
       # is_prop は推論結果そのものを ensure_sort に渡す。検査のために
       # 別名を展開しても、例外には展開前の推論結果を残す。
@@ -376,7 +381,7 @@ module MiniLean
     # nil は通常の比較を続ける合図。証明なら命題の比較に答えを委ねる。
     def compare_proofs(a, b, ctx)
       type = known_type(a, ctx)
-      return nil unless Levels.equal?(known_sort(type, ctx), 0)
+      return nil unless proposition?(type, ctx)
 
       # 命題がさらに証明を引数に取っていても、同じ比較ループで処理する。
       Subcomparison.new(type, known_type(b, ctx))
