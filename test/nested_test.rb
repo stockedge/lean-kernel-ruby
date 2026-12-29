@@ -12,6 +12,15 @@ class NestedTest < Minitest::Test
     @n = const("Nat")
   end
 
+  def test_function_inside_list_is_reflexive_even_when_publication_fails
+    assert_equal [
+      "NESTNAME flags plain ok true false",
+      "NESTNAME flags plain collision true false",
+      "NESTNAME flags function ok true true",
+      "NESTNAME flags function collision true true"
+    ], NestedNamesProbe.flag_rows
+  end
+
   def test_first_public_recursor_collision_keeps_only_restored_declarations
     @k.declare("_nested.List_1", sort(1))
     @k.declare("Forest.rec_1", sort(1))

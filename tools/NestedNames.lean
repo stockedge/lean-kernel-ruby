@@ -42,3 +42,20 @@ private def arrow (a b : Expr) := mkForall `x .default a b
     let some (.inductInfo info) := env.find? name | throwError "missing {name}"
     let .forallE n _ _ bi := info.type | throwError "missing parameter"
     IO.println s!"NESTNAME snapshot {name} {n} {bi.isImplicit} {info.numNested} {info.isRec} {info.all} {info.ctors}"
+
+-- List の要素が関数の場合、展開して初めて cons の関数引数が見える。
+#eval show CoreM Unit from do
+  let base := (← getEnv).toKernelEnv
+  let u := mkSort .one
+  let tree := mkConst `FlagTree
+  let reserved := Declaration.axiomDecl ⟨⟨`FlagTree.rec_1, [], u⟩, false⟩
+  let .ok busy := base.addDeclCore 0 1000 reserved none | throwError "cannot reserve name"
+  for (label, elem) in [("plain", tree), ("function", arrow (mkConst ``Nat) tree)] do
+    let field := mkApp (mkConst ``List [.zero]) elem
+    let node := Constructor.mk `FlagTree.node (arrow field tree)
+    let decl := Declaration.inductDecl [] 0 [⟨`FlagTree, u, [node]⟩] false
+    let .ok child := base.addDeclCore 0 1000 decl none | throwError "invalid tree"
+    let .error (.alreadyDeclared snap _) := busy.addDeclCore 0 1000 decl none | throwError "expected collision"
+    for (stage, env) in [("ok", child), ("collision", snap)] do
+      let some (.inductInfo info) := env.find? `FlagTree | throwError "missing tree"
+      IO.println s!"NESTNAME flags {label} {stage} {info.isRec} {info.isReflexive}"

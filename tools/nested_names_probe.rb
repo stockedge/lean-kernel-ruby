@@ -46,6 +46,29 @@ module NestedNamesProbe
     end
   end
 
+  def flag_rows
+    base = MiniLean::Prelude.new
+    busy = base.dup
+    busy.declare("FlagTree.rec_1", sort(1))
+    tree = const("FlagTree")
+    { plain: tree, function: pi(const("Nat"), tree) }.flat_map do |label, element|
+      node = pi(app(const("List", 0), element), tree)
+      families = { "FlagTree" => [sort(1), { "FlagTree.node" => node }] }
+      child = base.add_decl_core(:inductive, families: families)
+      begin
+        busy.add_decl_core(:inductive, families: families)
+        raise "expected collision"
+      rescue MiniLean::Error => error
+        raise unless error.kind == :alreadyDeclared && error.details[:name] == "FlagTree.rec_1"
+        snapshot = error.environment
+      end
+      { ok: child, collision: snapshot }.map do |stage, env|
+        info = env.constant_info("FlagTree").details
+        "NESTNAME flags #{label} #{stage} #{info.fetch(:recursive)} #{info.fetch(:reflexive)}"
+      end
+    end
+  end
+
   def rows
     cases = { simple: "BagTest.mk", external: "makeBag", dotted: "«Bag.Test».mk", root: "UniqueMK", similar: "BagTestX.mk",
               deep: "BagTest.More.mk", quoted: "«BagTest.mk»", number: "BagTest.3.mk" }
@@ -69,7 +92,7 @@ module NestedNamesProbe
     output, status = Open3.capture2e("lean", File.join(__dir__, "NestedNames.lean"))
     abort output unless status.success?
     expected = output.lines.grep(/^NESTNAME /).map(&:strip)
-    actual = rows + snapshot_rows
+    actual = rows + snapshot_rows + flag_rows
     abort "Lean #{expected} Ruby #{actual}" unless expected == actual
     puts actual
   end

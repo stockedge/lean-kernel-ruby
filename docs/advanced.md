@@ -7709,6 +7709,31 @@ flowchart TD
 真偽値は暗黙引数かどうかを示します。両方の型に構成子の名前一覧がありますが、
 この段階ではまだ個々の構成子を定数として利用できません。
 
+### リストの中に関数があるときの再帰判定
+
+木の構成子 `FlagTree.node` が `List (Nat → FlagTree)` を受け取る例を考えます。
+リストの各要素は、自然数を渡すと子の木を返す関数です。
+型を展開すると、補助型の `cons` がその関数を直接受け取ります。
+
+```mermaid
+flowchart TD
+  A["node の引数 List (Nat → FlagTree)"] --> B["リストを補助型に展開"]
+  B --> C["cons の先頭引数 Nat → FlagTree"]
+  C --> D["isRec と isReflexive をともに true と記録"]
+  D --> E["登録成功時の型情報"]
+  D --> F["再帰子の名前が衝突したときの例外の型情報"]
+```
+
+[recursion_flags](../lib/inductive.rb) は、展開したグループの全構成子について、
+引数の型に同じグループの型が現れるかを調べます。現れれば `isRec` が真になります。
+さらにその引数の型が Π で始まる場合は `isReflexive` も真になります。
+普通の `List FlagTree` では `cons` の先頭引数が木そのものなので、後者は偽です。
+
+`ruby tools/nested_names_probe.rb` の `NESTNAME flags` 行では、
+`plain` と `function` のそれぞれについて、登録成功時の `ok` と
+名前が衝突したときの `collision` を比較できます。最後の 2 列が順に
+`isRec` と `isReflexive` です。
+
 ### 補助型の構成子名をどう決めるか
 
 `BagTest α` の構成子を `BagTest.mk` とします。これを `BagTest NameTree` として

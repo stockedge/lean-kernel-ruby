@@ -44,17 +44,18 @@ module MiniLean
         constructors.each { |ctor, signature| validate_closed(ctor, signature, inductive: true) }
       end
       check_uniform_occurrences(families, parameters, levels)
-      parents = group = expanded = nil
+      parents = group = expanded = flags = nil
       details = with_levels(levels) do
         params = common_parameters(families, parameters)
         containers = discover_containers(families, params, container)
         validate_parameters(levels)
         expanded, auxiliaries = expand_nested(families, containers, params, levels)
         group = prepare_families(expanded, params)
+        flags = recursion_flags(expanded)
+        recursive, reflexive = flags
         parents = group.take(families.size)
         register_family_headers(expanded, levels)
         check_constructors(expanded, group, params, levels)
-        recursive, reflexive = recursion_flags(group)
         install_recursors(group, params, levels, recursive)
         expanded = nil
         restore_nested(group, auxiliaries, params) unless auxiliaries.empty?
@@ -84,8 +85,8 @@ module MiniLean
       if parents
         error.capture_environment(self)
         # 復元前に失敗した場合、例外に残る環境には補助型も含まれる。
-        error.environment&.send(:describe_partial_group, expanded || families, parents, group || parents,
-                                 parameters, saved.first, unsafe)
+        error.environment&.send(:describe_partial_group, expanded || families, parents, group,
+                                 parameters, saved.first, unsafe, flags)
       end
       raise
     ensure
@@ -98,23 +99,11 @@ module MiniLean
 
     # 例外用の複製にだけ、登録済みの名前の種別と情報を補う。
     # 名前が衝突したら、先に登録できた宣言の情報を保持する。
-    def describe_partial_group(families, parents, group, count, previous_schemes, unsafe)
+    def describe_partial_group(families, parents, group, count, previous_schemes, unsafe, flags)
       @binder_types = @container_index = nil
       added = @schemes.keys - previous_schemes.keys
       names = families.map(&:first)
-      # 未検査の分岐も型の登録時点で再帰性に寄与する。
-      recursive = reflexive = false
-      families.each do |_, (_, constructors)|
-        constructors.each do |_, type|
-          while type.first == "pi"
-            if occurs?(type[1], group)
-              recursive = true
-              reflexive = true if type[1].first == "pi"
-            end
-            type = type[2]
-          end
-        end
-      end
+      recursive, reflexive = flags
       publish = lambda do |name, kind, details|
         next unless added.delete(name)
         @declaration_kinds[name] = kind
@@ -187,19 +176,23 @@ module MiniLean
     end
 
     # 相互宣言では一つでも再帰的なフィールドがあれば、全員が再帰的になる。
-    def recursion_flags(group)
-      recursive = reflexive = false
-      group.each do |family|
-        family.cases.each do |branch|
-          # isRec と isReflexive は、引数注釈や既定値を含む宣言時の形で決まる。
-          branch.declared_domains.each do |domain|
-            next unless occurs?(domain, group)
-            recursive = true
-            reflexive = true if domain.first == "pi"
+    # 展開直後なら、まだ検査していない構成子と復元時に消える補助型の両方が見える。
+    def recursion_flags(expanded)
+      names = expanded.map(&:first)
+      recursive = false
+      expanded.each do |_, (_, constructors)|
+        constructors.each do |_, type|
+          while type.first == "pi"
+            domain = type[1]
+            if mentions_family?(domain, names)
+              return [true, true] if domain.first == "pi"
+              recursive = true
+            end
+            type = type[2]
           end
         end
       end
-      [recursive, reflexive]
+      [recursive, false]
     end
 
     def family_details(group, parents, parameters, recursive, reflexive)
