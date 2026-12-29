@@ -14,6 +14,12 @@ module MiniLean
       @declaration = data.merge(kind: kind).freeze if @kind == :declTypeMismatch
     end
 
+    # 失敗時にも fun_type や actual から登録済みの型を書き換えられないようにする。
+    def detach_details
+      @details = yield @details
+      @scope = nil
+    end
+
     # 外側の infer に戻っても、失敗した最も内側の束縛を残す。
     # 項は共有し、スコープを抜けると変化する入れ物だけを複製する。
     def capture_context(context, locals)
@@ -138,6 +144,7 @@ module MiniLean
     rescue Error => error
       error.capture_context(context, @locals)
       error.capture_environment(self)
+      error.detach_details { |fields| copy_expression(fields, {}.compare_by_identity) }
       raise
     end
 

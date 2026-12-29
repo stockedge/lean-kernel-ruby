@@ -13,6 +13,7 @@ module MiniLean
       rescue Error => error
         error.capture_environment(branch)
         error.capture_declaration(kind, data)
+        error.detach_details { |fields| copy_expression(fields, {}.compare_by_identity) }
         raise
       end
     end

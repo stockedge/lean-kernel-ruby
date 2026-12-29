@@ -29,7 +29,9 @@ module MiniLean
 
     # 単独の式では宇宙パラメータの宣言を要求しない。例外は呼び出し側で扱える。
     def kernel_whnf(term, ctx = [])
-      reduction_query(ctx) { whnf(term, ctx) }
+      result = reduction_query(ctx) { whnf(term, ctx) }
+      # 簡約が進まなければ入力そのもの。展開で得た項には環境の内部配列が含まれ得る。
+      result.equal?(term) ? term : copy_expression(result, {}.compare_by_identity)
     end
 
     def kernel_is_def_eq?(left, right, ctx = [])

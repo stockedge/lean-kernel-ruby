@@ -5707,3 +5707,40 @@ flowchart TD
 [信頼済み入力の登録](../lib/trusted_import.rb) にも同じ複製処理を使います。
 ここでは通常の定義の型検査を省略するため、入力自体の正しさは呼び出し元が保証します。
 直接環境を変更する `declare` などの教材用メソッドには、この複製処理はありません。
+
+## 162. 型検査の結果を編集しても環境を変えない
+
+同じ型の定数を何度も使うとき、検査器の内部では型を共有できます。
+一方、Ruby の利用者が結果を調べるために配列の要素を取り出したり削ったりすると、
+その配列を共有するすべての定数に影響が及びます。
+
+```ruby
+require_relative "lib/prelude"
+include MiniLean::Terms
+
+k = MiniLean::Prelude.new
+succ = const("Nat.succ")
+result = k.kernel_check(succ)
+result.clear
+p k.kernel_check(succ) # Nat → Nat の式が残る
+```
+
+```mermaid
+flowchart LR
+  A["環境に保存した型や本体"] --> B["infer と whnf が内部で共有"]
+  B --> C["kernel_check が返す型"]
+  B --> D["kernel_whnf が展開した本体"]
+  B --> E["型エラーの詳細"]
+  C --> F["共有関係を保って複製"]
+  D --> F
+  E --> F
+  F --> G["呼び出し元で編集できる配列"]
+```
+
+[kernel_whnf](../lib/reduction.rb) が入力をそのまま返す場合は複製を省きます。
+`equal?` で同じオブジェクトかどうかを確認するので、深い式を比較する必要もありません。
+この場合、結果を編集すると呼び出し元の入力も変わります。
+
+[回帰テスト](../test/sharing_test.rb) では、分岐した環境で型と本体の一部を削り、
+型が合わない適用の例外からも関数の型を削ります。いずれの操作の後も、元の環境で
+恒等関数の型を再取得できます。内部処理を直接呼ぶ `infer` と `whnf` は引き続き共有を前提とします。

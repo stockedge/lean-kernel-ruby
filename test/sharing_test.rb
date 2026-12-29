@@ -7,6 +7,25 @@ require "tempfile"
 class SharingTest < Minitest::Test
   include MiniLean::Terms
 
+  def test_kernel_results_do_not_expose_the_registered_type_or_body
+    k = MiniLean::Checker.new
+    k.declare("A", sort(1))
+    a = const("A")
+    k.declare("idA", pi(a, a), lam(a, var(0)))
+    branch = k.dup
+    id = const("idA")
+    branch.kernel_check(id)[1].clear
+    branch.kernel_whnf(id)[2].clear
+    assert_equal const("A"), a
+    assert_equal pi(a, a), k.kernel_check(id)
+    assert_equal lam(a, var(0)), k.kernel_whnf(id)
+
+    error = assert_raises(MiniLean::Error) { branch.kernel_check(app(id, a)) }
+    assert_equal :appTypeMismatch, error.kind
+    error.details.fetch(:fun_type).clear
+    assert_equal pi(a, a), k.kernel_check(id)
+  end
+
   def test_declaration_inputs_cannot_rewrite_a_checked_environment
     base = MiniLean::Checker.new(lean_nat: true)
     base.polymorphic("Nat", [], sort(1))
