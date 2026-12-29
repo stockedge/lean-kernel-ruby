@@ -248,6 +248,14 @@ module LimitProbe
     universe = sort(MiniLean::Levels.succ(:u))
     k.polymorphic("Nat", [], sort(1))
     k.polymorphic("ProbeLevel", [:u], universe)
+    n = const("Nat")
+    k.definition("ProbeErase", pi(universe, sort(1)), lam(universe, n), levels: [:u], hint: 1)
+    k.definition("ProbeEraseAlias", pi(universe, sort(1)),
+                 lam(universe, app(const("ProbeErase", :u), var(0))), levels: [:u], hint: 2)
+    both = lambda do |a, b|
+      pi(app(const("ProbeErase", a), const("ProbeLevel", a)),
+         app(const("ProbeEraseAlias", b), const("ProbeLevel", b)))
+    end
     k.polymorphic("levelWitness", [:u], const("ProbeLevel", :u))
     k.polymorphic("ProbeAt", [:u], pi(const("Nat"), universe))
     zero = const("Nat.zero")
@@ -258,10 +266,13 @@ module LimitProbe
       cases = { Level: [const("ProbeLevel", level), "levelWitness"],
                 At: [app(const("ProbeAt", level), zero), "atWitness"],
                 Literal: [app(const("ProbeAt", level), nat(0)), "atWitness"] }
-      cases.map do |suffix, (type, witness)|
+      erase = { name: "beatProbe", levels: %i[u v], hint: :opaque,
+                type: pi(both.call(level, uv), n), value: lam(both.call(uv, level), nat(0)) }
+      rows = cases.map do |suffix, (type, witness)|
         decl = { name: "beatProbe", levels: %i[u v], type: type, hint: :opaque, value: const(witness, uv) }
         measure_cost(k, "#{label}#{suffix}", :definition, decl)
       end
+      rows << measure_cost(k, "#{label}Erase", :definition, erase)
     end
   end
 

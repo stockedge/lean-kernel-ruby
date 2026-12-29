@@ -42,20 +42,16 @@ module MiniLean
       @priorities[head[1]] if @values.key?(head)
     end
 
-    def congruent_calls?(left, right, xs, ys, ctx)
-      return false if xs.empty? || ys.empty?
-      # ここで失敗しても、引数を捨てる関数なら展開後に一致し得る。
-      @comparisons.arguments_match?(left, right, ctx) do
-        # 同じ定義を展開する直前は、外側の app（最後の引数）から調べる。
-        # 引数の数が異なっても、片側が尽きるまでは比較中に例外が起こり得る。
-        shared = [xs.size, ys.size].min
-        matched = 1.upto(shared).all? { |i| equal_terms?(xs[-i], ys[-i], ctx) }
-        matched && xs.size == ys.size
-      end
+    def same_arguments?(xs, ys, ctx)
+      # 同じ定義を展開する直前は、外側の app（最後の引数）から調べる。
+      # 引数の数が異なっても、片側が尽きるまでは比較中に例外が起こり得る。
+      shared = [xs.size, ys.size].min
+      matched = 1.upto(shared).all? { |i| equal_terms?(xs[-i], ys[-i], ctx) }
+      matched && xs.size == ys.size
     end
 
     def same_head?(f, g)
-      return true if f == g
+      return true if f.equal?(g)
       return false unless f[1] == g[1] && f[2].size == g[2].size
       f[2].zip(g[2]).all? { |u, v| Levels.equal?(u, v) }
     end
@@ -162,8 +158,12 @@ module MiniLean
         end
 
         regular = a && b && a.between?(0, 2**32 - 1)
-        if regular && same_head?(f, g) && congruent_calls?(left, right, xs, ys, ctx)
-          return true
+        if regular && f[1] == g[1] && !xs.empty? && !ys.empty?
+          # 宇宙引数の不一致も記録する。失敗したら両辺の本体を展開して比較を続ける。
+          matched = @comparisons.arguments_match?(left, right, ctx) do
+            same_head?(f, g) && same_arguments?(xs, ys, ctx)
+          end
+          return true if matched
         end
 
         if !@remaining_delta && ((a && @restrictions.key?(f[1])) || (b && @restrictions.key?(g[1])))

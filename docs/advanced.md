@@ -418,6 +418,39 @@ flowchart TD
 
 [テスト](../test/delta_test.rb) ではレコードから関数を取り出す場合も確認する。片方が射影で他方が定義なら、先に射影で関数を取り出す。最後に hint が :opaque の定義は必要なら展開できるが、opaque: true の宣言は展開できないことも確認する。
 
+### 宇宙レベルが違っても本体の展開で一致する例
+
+次の定義は、どの型を渡しても `Nat` を返します。
+
+```lean
+def ProbeErase.{u} (_ : Type u) : Type := Nat
+example : ProbeErase.{0} Nat = ProbeErase.{1} Type := rfl
+```
+
+左の `Nat` は `Type 0` に、右の `Type` は `Type 1` に属します。
+Ruby の [unfold_pair](../lib/delta.rb) は、同じ通常定義の呼び出しが二つ並ぶと、
+まず本体を展開せずに等しさを示せるか調べます。
+
+```mermaid
+flowchart TD
+  A["同じ通常定義の呼び出し"] --> B{"この組で引数比較が既に失敗したか"}
+  B -->|はい| G["両辺の定義を展開"]
+  B -->|いいえ| C{"宇宙レベルが等しいか"}
+  C -->|いいえ| D["呼び出しの組を失敗として記録"]
+  C -->|はい| E{"最後の引数から順にすべて一致するか"}
+  E -->|いいえ| D
+  E -->|はい| F["展開せずに一致"]
+  D --> G
+  G --> H["この例は Nat と Nat なので一致"]
+```
+
+失敗の記録と、式全体の一致の記録は別々です。
+[回帰テスト](../test/delta_test.rb) は両方が同時に成立し、左右を交換しても失敗の記録を
+再利用できることを確認します。[公式版との比較](../tools/Limits.lean) では、
+別名を経由して左右を入れ替えた組も同じ宣言に含めます。
+両側のレベルが同じ場合、`max u v` と `max v u` の場合、`max u v` と `u` の場合の順に、
+宣言の検査に必要な最小の heartbeat 上限は 15、47、55 です。
+
 ## 21　成功した比較を再利用する条件
 
 [公式の type_checker.cpp](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel/type_checker.cpp) の succeeded_before と cache_success は、判定に成功した項のペアを記録する。Ruby の [ComparisonCache](../lib/comparison_cache.rb) では、変数を番号で表すため、左右の項に加えて文脈もキーに含める。
@@ -2331,7 +2364,7 @@ flowchart TD
 ```
 
 `f (f (…))` では内側を比べ終えた後、外側の定義を開くか決める位置に戻る。
-[congruent_calls?](../lib/delta.rb) から呼ぶ
+[unfold_pair](../lib/delta.rb) が引数の比較で使う
 [with_comparison_branch](../lib/comparison_cache.rb) は、この戻り先を残したまま
 16段ごとに子の Fiber に処理を渡す。弱頭簡約の4段と同様、16段は Ruby 側の実装上の選択だ。
 途中で上限を超えたり中断されたりした場合も、`ensure` で比較前の段数に戻す。

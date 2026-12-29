@@ -16,6 +16,21 @@ class DeltaTest < Minitest::Test
     @call = app(@power, @big)
   end
 
+  def test_failed_universe_comparison_is_shared_without_rejecting_the_unfolded_calls
+    domain = sort(MiniLean::Levels.succ(:u))
+    @k.definition("erase", pi(domain, sort(1)), lam(domain, @n), levels: [:u], hint: 1)
+    left = app(const("erase", 0), @n)
+    right = app(const("erase", 1), sort(1))
+    @k.send(:with_comparisons) do |cache|
+      assert @k.equal_terms?(left, right)
+      refute cache.arguments_match?(right, left, []) { flunk "universe mismatch was not cached" }
+      assert cache.arguments_match?(left, left, []) { true }
+    end
+    @k.send(:with_comparisons) do |cache|
+      assert cache.arguments_match?(right, left, []) { true }
+    end
+  end
+
   def test_nested_regular_calls_share_limits_across_fibers
     @k.definition("keep", @fn, lam(@n, var(0)), hint: 1)
     @k.definition("discard", @fn, lam(@n, nat(0)), hint: 1)

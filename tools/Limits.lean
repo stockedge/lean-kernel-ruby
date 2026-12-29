@@ -27,6 +27,8 @@ structure OffsetNat where
 axiom combine : Nat → Nat → Nat
 axiom ProbeProp : Prop
 axiom ProbeLevel.{u} : Type u
+def ProbeErase.{u} (_ : Type u) : Type := Nat
+def ProbeEraseAlias.{u} (a : Type u) : Type := ProbeErase a
 axiom levelWitness.{u} : ProbeLevel.{u}
 axiom ProbeAt.{u} : Nat → Type u
 axiom atWitness.{u} : ProbeAt.{u} Nat.zero
@@ -276,6 +278,14 @@ axiom UnitIndex : UnitAlias → Type
      probe "At" (mkApp (mkConst ``ProbeAt [w]) (mkConst ``Nat.zero)) ``atWitness,
      probe "Literal" (mkApp (mkConst ``ProbeAt [w]) z) ``atWitness,
      probe "Numeral" (mkApp (mkConst ``ProbeAt [w]) z) ``numWitness]
+  let eraseLevels := levelCases.map fun (label, w) =>
+    let erase := fun f l => mkApp (mkConst f [l]) (mkConst ``ProbeLevel [l])
+    let arrow := fun a b => mkForall `x .default a b
+    let both := fun a b => arrow (erase ``ProbeErase a) (erase ``ProbeEraseAlias b)
+    let uv := Level.max u v
+    (label ++ "Erase", Declaration.defnDecl {
+      name := `beatProbe, levelParams := [`u, `v], type := arrow (both w uv) n,
+      value := mkLambda `f .default (both uv w) z, hints := .opaque, safety := .safe })
   let tree := mkConst `BeatTree
   let induct := fun (type : Expr) (ctors : List Constructor) =>
     Declaration.inductDecl [] 0 [⟨`BeatTree, type, ctors⟩] false
@@ -328,7 +338,7 @@ axiom UnitIndex : UnitAlias → Type
     ("indUnit", induct (mkSort .one) [⟨`BeatTree.mk, tree⟩]),
     ("indTrue", induct (mkSort .zero) [⟨`BeatTree.mk, tree⟩]),
     ("indBool", induct (mkSort .one) [⟨`BeatTree.a, tree⟩, ⟨`BeatTree.b, tree⟩])]
-  for (label, decl) in definitions ++ levels ++ families ++ [
+  for (label, decl) in definitions ++ levels ++ eraseLevels ++ families ++ [
       ("opaqueId", opq), ("proofId", thm p), ("taggedProof", thm (tag p)),
       ("singleUnsafe", group .unsafe [`probeA]),
       ("sharedUnsafe", group .unsafe [`probeA, `probeB]),

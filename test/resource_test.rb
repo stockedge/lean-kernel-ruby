@@ -287,6 +287,7 @@ class ResourceTest < Minitest::Test
                  sameOuter: 41, sameInner: 41, differentLocal: 52,
                  etaRight: 34, etaLeft: 31,
                  sameLevel: 3, sameAt: 6, sameLiteral: 23,
+                 sameErase: 15, flippedErase: 47, differentErase: 55,
                  flippedLevel: 7, flippedAt: 25, flippedLiteral: 29,
                  sameNumeral: 40, flippedNumeral: 46 }
     rows = expected.map { |name, beats| "COST #{name} #{beats} ok" }
