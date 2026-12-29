@@ -2797,6 +2797,36 @@ end
 比較用の [Lean](../tools/Diagnostics.lean) と [Ruby](../tools/diagnostic_probe.rb)
 は、変数の識別子の表現が異なるため、それぞれの環境で参照先と型を確かめる。
 
+### 型が必要な場所で、どの式を報告するか
+
+型の別名を二つ用意し、`a : CountOuter` とします。
+`CountOuter` を開くと `CountAlias`、さらに開くと `Nat` です。
+値 `a` を型として使うと、カーネルは `typeExpected` を返します。
+例外の最後の引数には、どの式が入るでしょうか。
+
+```mermaid
+flowchart TD
+  A["∀ x : a, Nat を検査"] --> B["a の型は CountOuter"]
+  C["Nat.rec の主引数の型が a と推論された"] --> D["a が命題か調べるため、その型を推論"]
+  B --> E["報告用に a を保持"]
+  D --> F["報告用に CountOuter を保持"]
+  E --> G["CountOuter → CountAlias → Nat"]
+  F --> G
+  G --> H["Nat は Sort の形にならない"]
+  H --> I["型検査では a を報告"]
+  H --> J["命題の判定では CountOuter を報告"]
+```
+
+[比較試験](../tools/Diagnostics.lean) では、通常の Lean の入力では型検査を通らない
+`(fun (A : Type) (x : A) => x) a 0` を式の部品から組み立てます。
+簡約器は検査済みの式を前提に、引数の型を再検査せず、戻り値の型に
+`a` を代入します。主引数が証明かどうかを調べる段階で、初めて矛盾が表面化します。
+等価性判定で左辺が証明か調べるときも、同じ経路を通ります。
+
+[ensure_sort_level](../lib/checker.rb) の `source:` はエラーに残す式です。
+Ruby は省略時の値をメソッドに入る時点で決めるため、その後に
+`type = whnf(type, context)` と代入しても、元の別名が `source` に残ります。
+
 ## 84. String.ofList の本体が見えなくても等しいのはなぜか
 
 第 82 節では文字列のフィールドを取り出した。今度は文字列どうしを比べてみよう。

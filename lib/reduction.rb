@@ -280,10 +280,9 @@ module MiniLean
     end
 
     def known_sort(term, ctx)
-      kind = known_type(term, ctx)
-      kind = whnf(kind, ctx) unless kind.first == "sort"
-      reject(:typeExpected, "expected a type", term: term) unless kind.first == "sort"
-      kind.last
+      # is_prop は推論結果そのものを ensure_sort に渡す。検査のために
+      # 別名を展開しても、例外には展開前の推論結果を残す。
+      ensure_sort_level(known_type(term, ctx), ctx)
     end
 
     def known_type_core(term, ctx)

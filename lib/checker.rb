@@ -98,12 +98,7 @@ module MiniLean
 
     def universe(type, context = [])
       with_comparisons do
-        # ensure_sort_core は既に Sort なら簡約器に入らない。
-        inferred = infer(type, context)
-        case inferred.first == "sort" ? inferred : whnf(inferred, context)
-        in ["sort", u] then u
-        else reject(:typeExpected, "expected a type: #{term_preview(type)}", term: type)
-        end
+        ensure_sort_level(infer(type, context), context, source: type)
       end
     rescue Error => error
       error.capture_context(context, @locals)
@@ -177,15 +172,16 @@ module MiniLean
       @comparisons ? @comparisons.extend_context(context, entry) : [entry, *context]
     end
 
-    def binder_level(term, type, context)
+    # Sort なら簡約は不要。source は型検査のどの式を報告するかを指定する。
+    def ensure_sort_level(type, context, source: type)
       type = whnf(type, context) unless type.first == "sort"
-      reject(:typeExpected, "expected a type: #{term_preview(term)}", term: term) unless type.first == "sort"
+      reject(:typeExpected, "expected a type: #{term_preview(source)}", term: source) unless type.first == "sort"
       type.last
     end
 
     def close_binders(group, body, actual, context)
       if group.root.first == "pi"
-        result = binder_level(body, actual, context)
+        result = ensure_sort_level(actual, context, source: body)
         group.parts.reverse_each { |u| result = Levels.imax(u, result) }
         sort(result)
       else
@@ -259,7 +255,7 @@ module MiniLean
         case action
         when :domain
           # 引数の型を確認してから局所変数を追加する。後続の引数はこの変数を参照できる。
-          level = binder_level(term[1], actual, context)
+          level = ensure_sort_level(actual, context, source: term[1])
           data.parts << (term.first == "pi" ? level : term)
           context = extend_binder(context, term)
           child = term[2]
@@ -294,7 +290,7 @@ module MiniLean
             projected_field_type(name, index, value, whnf(actual, context), context)
           end
         when :let_type
-          binder_level(term[1], actual, context)
+          ensure_sort_level(actual, context, source: term[1])
           pending << [:let_value, term, data]
           child = term[2]
           actual = cached_child_type(child, context, infer_only)

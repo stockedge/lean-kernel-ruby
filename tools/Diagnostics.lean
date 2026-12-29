@@ -204,6 +204,27 @@ def CountAlias := Nat
     IO.println s!"FIELD {label} {kind} {result == expr} {result == xs} {result == z}"
 
 def CountOuter := CountAlias
+axiom countWitness : CountOuter
+
+-- 生の式を使い、主引数の型が命題かどうかを調べる途中で失敗させる。
+#eval show CoreM Unit from do
+  let env ← getEnv
+  let z := mkRawNatLit 0
+  let idFn := mkLambda `A .default (mkSort .one) (mkLambda `x .default (mkBVar 0) (mkBVar 0))
+  let recFn := mkApp3 (mkConst ``Nat.rec [.one]) z z z
+  for (label, arg, expected) in [("literal", z, mkConst ``Nat),
+      ("alias", mkConst ``countWitness, mkConst ``CountOuter)] do
+    let major := mkApp2 idFn arg z
+    let recResult := match Kernel.whnf env {} (mkApp recFn major) with
+      | .error (.typeExpected _ _ e) => e == expected
+      | _ => false
+    let eqResult := match Kernel.isDefEq env {} major z with
+      | .error (.typeExpected _ _ e) => e == expected
+      | _ => false
+    let checkResult := match Kernel.check env {} (mkForall `x .default arg (mkConst ``Nat)) with
+      | .error (.typeExpected _ _ e) => e == arg
+      | _ => false
+    IO.println s!"SORTERROR {label} {recResult} {eqResult} {checkResult}"
 
 #eval show CoreM Unit from do
   let env ← getEnv

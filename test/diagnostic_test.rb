@@ -10,6 +10,11 @@ require_relative "../tools/nat_size_probe"
 class DiagnosticTest < Minitest::Test
   include MiniLean::Terms
 
+  def test_sort_error_keeps_the_expression_supplied_to_ensure_sort
+    assert_equal ["SORTERROR literal true true true", "SORTERROR alias true true true"],
+                 DiagnosticProbe.sort_error_cases
+  end
+
   def test_scope_is_checked_when_conversion_needs_a_type
     loose = MiniLean::Diagnostics::LOOSE_VARIABLE
     assert_equal [

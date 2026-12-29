@@ -276,6 +276,10 @@ module DiagnosticProbe
     actual = scope_cases
     abort "scope: #{scope} vs #{actual}" unless scope == actual
     puts scope
+    errors = out.lines.grep(/^SORTERROR /).map(&:strip)
+    actual = sort_error_cases
+    abort "sort errors: #{errors} vs #{actual}" unless errors == actual
+    puts errors
     bare = out.lines.grep(/^BARE /).map(&:strip)
     abort "empty environment mismatch: #{bare}" unless bare == bare_cases
     puts bare
@@ -296,6 +300,31 @@ module DiagnosticProbe
     actual = eager_cases
     abort "eager reduction: #{eager} vs #{actual}" unless eager.size == 3 && eager == actual
     puts eager
+  end
+
+  def type_error_at?(expected)
+    yield
+    false
+  rescue MiniLean::Error => e
+    e.kind == :typeExpected && e.kernel_arguments.last == expected
+  end
+
+  def sort_error_cases
+    k = MiniLean::Prelude.new
+    n = const("Nat")
+    z = nat(0)
+    inner = k.definition("CountAlias", sort(1), n)
+    outer = k.definition("CountOuter", sort(1), inner)
+    witness = k.declare("countWitness", outer)
+    identity = lam(sort(1), lam(var(0), var(0)))
+    rec = app(const("Nat.rec", 1), z, z, z)
+    { literal: [z, n], alias: [witness, outer] }.map do |label, (arg, expected)|
+      major = app(identity, arg, z)
+      rec_result = type_error_at?(expected) { k.kernel_whnf(app(rec, major)) }
+      eq_result = type_error_at?(expected) { k.kernel_is_def_eq?(major, z) }
+      check_result = type_error_at?(arg) { k.kernel_check(pi(arg, n)) }
+      "SORTERROR #{label} #{rec_result} #{eq_result} #{check_result}"
+    end
   end
 
   def scope_cases
