@@ -49,8 +49,14 @@ axiom ProbeProp : Prop
   let opq := Declaration.opaqueDecl {
     name := `beatProbe, levelParams := [], type := (identity (tag n)).1,
     value := (identity (tag n)).2, isUnsafe := false }
+  let group := fun safety (names : List Name) => Declaration.mutualDefnDecl (names.map fun name => {
+    name, levelParams := [], type := (identity (tag n)).1,
+    value := (identity (tag n)).2, hints := .opaque, safety })
   for (label, decl) in definitions ++ [
-      ("opaqueId", opq), ("proofId", thm p), ("taggedProof", thm (tag p))] do
+      ("opaqueId", opq), ("proofId", thm p), ("taggedProof", thm (tag p)),
+      ("singleUnsafe", group .unsafe [`probeA]),
+      ("sharedUnsafe", group .unsafe [`probeA, `probeB]),
+      ("sharedPartial", group .partial [`probeA, `probeB, `probeC])] do
     for b in [1:51] do
       let result := (Task.spawn (prio := .dedicated) fun _ =>
         outcome (env.addDeclCore b.toUSize 100000 decl none)).get

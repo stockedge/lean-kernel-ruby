@@ -52,11 +52,24 @@ class ResourceTest < Minitest::Test
     assert @k.equal_terms?(nat(1), nat(1))
   end
 
+  def test_shared_mutual_body_still_checks_each_result_type
+    identity = lam(@n, var(0))
+    first = { name: "firstId", type: pi(@n, @n), value: identity, safety: :unsafe }
+    second = first.merge(name: "secondId", type: pi(@n, const("Bool")))
+    error = assert_raises(MiniLean::Error) do
+      @k.add_decl_core(:mutual, members: [first, second])
+    end
+    assert_equal :declTypeMismatch, error.kind
+    assert_raises(MiniLean::Error) { @k.infer(const("firstId")) }
+    assert_raises(MiniLean::Error) { @k.infer(const("secondId")) }
+  end
+
   def test_cached_arguments_and_binders_match_lean_heartbeat_boundaries
     expected = { lambda: 7, apply: 8, let: 10, shared: 12, nested: 18, letShared: 16,
                  body: 16, shadow: 13, dependent: 9, borrowed: 17,
                  innerFirst: 15, outerFirst: 15, sameTag: 14, twoDomains: 17, taggedType: 15,
-                 opaqueId: 8, proofId: 10, taggedProof: 12 }
+                 opaqueId: 8, proofId: 10, taggedProof: 12,
+                 singleUnsafe: 9, sharedUnsafe: 12, sharedPartial: 15 }
     rows = expected.map { |name, beats| "COST #{name} #{beats} ok" }
     assert_equal rows, LimitProbe.expression_costs
   end

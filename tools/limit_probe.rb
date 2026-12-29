@@ -54,10 +54,21 @@ module LimitProbe
       proofId: [pi(prop, prop), lam(prop, x), :theorem],
       taggedProof: [pi(tag.call(prop), tag.call(prop)), lam(tag.call(prop), x), :theorem]
     }
-    cases.map do |label, (type, value, kind)|
+    declarations = cases.map do |label, (type, value, kind)|
       kind ||= :definition
       decl = { name: "beatProbe", type: type, value: value }
       decl[:hint] = :opaque if kind == :definition
+      [label, kind, decl]
+    end
+    groups = { singleUnsafe: [:unsafe, 1], sharedUnsafe: [:unsafe, 2], sharedPartial: [:partial, 3] }
+    groups.each do |label, (safety, count)|
+      members = %w[probeA probeB probeC].take(count).map do |name|
+        { name: name, type: pi(tag.call(n), tag.call(n)), value: lam(tag.call(n), x),
+          hint: :opaque, safety: safety }
+      end
+      declarations << [label, :mutual, { members: members }]
+    end
+    declarations.map do |label, kind, decl|
       cost = Thread.new do
         k.add_decl_core(kind, **decl)
         MiniLean::Budget.kernel_counter.total

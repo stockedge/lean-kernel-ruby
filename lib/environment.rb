@@ -147,9 +147,37 @@ module MiniLean
       @safety = safety
       @remaining_delta = delta_limit
       with_levels(levels) do
-        seen = {}
-        # 公式版は各宣言の安全性・宇宙・型を調べてから次の宣言へ進む。
-        entries = entries.map do |entry|
+        entries = check_mutual_headers(entries, safety, levels)
+        entries.each do |name, (type, body, hint, all)|
+          @schemes[name] = [levels.dup.freeze, type, body]
+          remember_group(name, all)
+          @restrictions[name] = safety
+          register_hint(name, hint || 0)
+        end
+        # 全員の名前が見える新しい環境で、本体専用の表を作る。
+        with_comparisons do
+          entries.each do |name, (type, body)|
+            validate_closed(name, body)
+            check(body, type, mismatch_kind: :declTypeMismatch)
+          end
+        end
+      end
+      committed = true
+    rescue Error => error
+      error.capture_environment(self)
+      raise
+    rescue SystemStackError
+      raise Error, "recursive definition exceeded stack depth"
+    ensure
+      @schemes, @restrictions, @priorities, @declaration_groups = saved if saved && !committed
+      @safety, @remaining_delta = previous if previous
+    end
+
+    # 旧環境で型を調べる間だけ、各宣言の推論結果を共有する。
+    private def check_mutual_headers(entries, safety, levels)
+      seen = {}
+      with_comparisons do
+        entries.map do |entry|
           name, fields = mutual_entry(entry, safety, levels)
           type = fields.first
           if seen.key?(name)
@@ -162,26 +190,7 @@ module MiniLean
           universe(type)
           [name, fields]
         end
-        entries.each do |name, (type, body, hint, all)|
-          @schemes[name] = [levels.dup.freeze, type, body]
-          remember_group(name, all)
-          @restrictions[name] = safety
-          register_hint(name, hint || 0)
-        end
-        entries.each do |name, (type, body)|
-          validate_closed(name, body)
-          check(body, type, mismatch_kind: :declTypeMismatch)
-        end
       end
-      committed = true
-    rescue Error => error
-      error.capture_environment(self)
-      raise
-    rescue SystemStackError
-      raise Error, "recursive definition exceeded stack depth"
-    ensure
-      @schemes, @restrictions, @priorities, @declaration_groups = saved if saved && !committed
-      @safety, @remaining_delta = previous if previous
     end
 
     # add_decl_core は各宣言に注釈を持つ。教材の短縮形では全員が同じ注釈を使う。
