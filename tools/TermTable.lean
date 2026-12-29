@@ -1,3 +1,26 @@
+-- 注釈の名前は表示用の文字列にせず、数値と文字列の区別を残す。
+namespace ReplayMetadata
+deriving instance ToJson, FromJson for Name, String.Pos.Raw, Substring.Raw,
+  Syntax.Preresolved, SourceInfo, Syntax, DataValue
+
+def encode (data : MData) : Json := toJson data.entries
+
+def decode (json : Json) : Except String MData := do
+  return ⟨← fromJson? json⟩
+
+private def roundTrip : Bool := Id.run do
+  let name := Name.num (.str .anonymous "a.b") 42
+  let syntaxValue := Syntax.node (.synthetic ⟨1⟩ ⟨4⟩ true) name #[mkIdent name, .atom .none "茶"]
+  let data : MData := ⟨[
+    (`tag, .ofString "ref"), (`tag, .ofBool false), (name, .ofName name),
+    (`count, .ofNat (2^80)), (`offset, .ofInt (-3)), (`tree, .ofSyntax syntaxValue)]⟩
+  let .ok json := Json.parse (encode data).compress | return false
+  let .ok restored := decode json | return false
+  return restored.entries == data.entries && encode restored == encode data
+
+#guard roundTrip
+end ReplayMetadata
+
 -- 一つの宣言の中で、同じ部分式は一度だけ記録する。
 -- 子を先に登録するので、参照先は常に今の行より前にある。
 private structure TermTable where
@@ -13,8 +36,7 @@ private partial def internTerm (e : Expr) : StateM TermTable Json := do
     | .forallE n a b i => pure (node "pi" [← internTerm a, ← internTerm b, toJson n.toString, encodeBinder i])
     | .letE n a v b d => pure (encodeLet n (← internTerm a) (← internTerm v) (← internTerm b) d)
     | .proj n i x => pure (node "proj" [toJson n.toString, toJson i, ← internTerm x])
-    -- 注釈は式ではない。キーの順序と値の型を含む Lean の表示を保存する。
-    | .mdata data x => pure (node "mdata" [toJson (reprStr data.entries), ← internTerm x])
+    | .mdata data x => pure (node "mdata" [ReplayMetadata.encode data, ← internTerm x])
     | _ => pure (encodeTerm e)
   let i := (← get).nodes.size
   modify fun t => { ids := t.ids.insert e i, nodes := t.nodes.push row }

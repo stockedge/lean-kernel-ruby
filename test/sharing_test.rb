@@ -102,6 +102,15 @@ class SharingTest < Minitest::Test
     end
   end
 
+  def test_metadata_keeps_duplicate_keys_and_typed_values
+    name = { "num" => { "pre" => "anonymous", "i" => 42 } }
+    data = [[name, { "ofInt" => { "v" => -3 } }], [name, { "ofNat" => { "v" => 2**80 } }]]
+    nodes = [sort(1), ["mdata", data, ["ref", 0]]]
+    term = Signature.new("tagged", ["ref", 1], [], nodes: JSON.parse(JSON.generate(nodes))).type
+    assert_equal ["mdata", data, sort(1)], term
+    assert_equal sort(2), MiniLean::Checker.new.kernel_check(term)
+  end
+
   def test_backward_references_only
     nodes = [var(0), ["app", ["ref", 0], ["ref", 0]]]
     term = Signature.new("shared", ["ref", 1], [], nodes: nodes).type

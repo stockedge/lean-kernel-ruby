@@ -78,6 +78,9 @@ class Signature
 
   def decode(tree)
     case tree
+    in ["mdata", data, body]
+      # 注釈は順序付きのキーと値。項の参照や宇宙変数として解釈しない。
+      ["mdata", data, decode(body)]
     in ["ref", Integer => index] if index >= 0 && index < @nodes.length
       @nodes[index]
     in ["ref", *]
