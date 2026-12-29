@@ -159,29 +159,9 @@ module MiniLean
         child = app(xs.fetch(call.position), *call.arguments.map(&:first))
         goal = app(motives.fetch(call.target.name), *call.indices, child)
         field_name = branch.fields.fetch(call.position)[2] || "_"
-        [local, close(call.arguments, goal), hypothesis_name(field_name)]
+        [local, close(call.arguments, goal), Names.append_after(field_name, "_ih")]
       end
       close(branch.fields + hypotheses, app(family.motive, *branch.indices, value))
-    end
-
-    # Name.appendAfter を、エクスポートされた表示名に対して行う。
-    # «a.b» は一点を含む一成分。マクロのスコープは基底名の後ろに残す。
-    def hypothesis_name(field_name)
-      parts = field_name.scan(/«[^»]*»|[^.]+/)
-      # 元の名前にも _@ が入り得る。Lean は末尾のスコープ番号から親へ戻り、
-      # 最初に出会う _@ を境界にする。
-      scope = parts.rindex("_@") if parts.include?("_hyg")
-      return "_ih" if parts.empty?
-      return "_ih.#{field_name}" if scope == 0
-      last = scope ? scope - 1 : parts.size - 1
-      base = parts.fetch(last)
-      parts[last] = case base
-                    when "[anonymous]", "«»" then "_ih"
-                    when /\A[0-9]+\z/ then "#{base}._ih"
-                    when /\A«.*»\z/m then "#{base.delete_suffix('»')}_ih»"
-                    else "#{base}_ih"
-                    end
-      parts.join(".")
     end
 
     # 各分岐を選ぶ計算規則を宣言時に λ 式として作る。

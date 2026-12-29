@@ -173,7 +173,18 @@ class NestedTest < Minitest::Test
     end
   end
 
+  def test_scoped_auxiliary_constructor_collides_before_restoration
+    name = "BagTest._@.Demo._hyg.42"
+    ctor = "BagTest.«_@».Demo._hyg.42.mk"
+    error = assert_raises(MiniLean::Error) { NestedNamesProbe.register(name, ctor, :collision) }
+    assert_equal :alreadyDeclared, error.kind
+    assert_equal "_nested.BagTest_1.«_@».Demo._hyg.42.mk", error.details.fetch(:name)
+  end
+
   def test_nested_name_numbers_and_quoted_components
+    assert_equal "_nested._1", MiniLean::Names.nested_auxiliary("«»", 1)
+    assert_equal "_nested.Box_2._@.Demo._hyg.42.43",
+                 MiniLean::Names.nested_auxiliary("Box._@.Demo._hyg.42.43", 2)
     assert_equal "_nested.BagTest.3._1", MiniLean::Names.nested_auxiliary("BagTest.3", 1)
     assert_equal "_nested.«Bag.Test_2»", MiniLean::Names.nested_auxiliary("«Bag.Test»", 2)
     assert_equal "_nested_1", MiniLean::Names.nested_auxiliary("[anonymous]", 1)

@@ -13,6 +13,7 @@ module NestedNamesProbe
     env.declare("Nat", u)
     mk = pi(u, pi(var(0), app(const(name), var(1))))
     env.inductive({ name => [pi(u, u), { ctor => mk }] }, parameters: 1)
+    env.declare("_nested.BagTest_1.«_@».Demo._hyg.42.mk", u) if mode == :collision
     tree = const("NameTree")
     arg = mode == :negative ? pi(tree, const("Nat")) : tree
     node = pi(app(const(name), arg), tree)
@@ -73,7 +74,11 @@ module NestedNamesProbe
     cases = { simple: "BagTest.mk", external: "makeBag", dotted: "«Bag.Test».mk", root: "UniqueMK", similar: "BagTestX.mk",
               deep: "BagTest.More.mk", quoted: "«BagTest.mk»", number: "BagTest.3.mk" }
     parents = { number: "BagTest.3", dotted: "«Bag.Test»", root: "[anonymous]" }
-    cases.to_a.product(%i[normal negative]).map do |(label, ctor), mode|
+    parents[:scoped] = "BagTest._@.Demo._hyg.42"
+    cases[:scoped] = "BagTest.«_@».Demo._hyg.42.mk"
+    trials = cases.to_a.product(%i[normal negative])
+    trials << [[:scoped, cases[:scoped]], :collision]
+    trials.map do |(label, ctor), mode|
       name = parents.fetch(label, "BagTest")
       prefix = "NESTNAME #{label} #{mode}"
       begin

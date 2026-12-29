@@ -1,5 +1,31 @@
 # 帰納型と商型を Ruby で追う
 
+## 入れ子の帰納型で名前の重複が起きる場所
+
+`NameTree` の子を `BagTest NameTree` に入れると、検査中だけ
+`BagTest NameTree` に対応する補助型が必要になる。
+ここではマクロが作った BagTest にスコープ番号 42 が付いている。
+補助型の連番 1 とスコープ番号 42 は別々に扱う。
+
+```mermaid
+flowchart TD
+  A["BagTest._@.Demo._hyg.42"] --> B["基底名に _nested を前置し、連番 _1 を付ける"]
+  B --> C["_nested.BagTest_1._@.Demo._hyg.42"]
+  C --> D["コンストラクタの親を補助型に置き換える"]
+  D --> E["_nested.BagTest_1.«_@».Demo._hyg.42.mk"]
+  E --> F{"同名の宣言があるか"}
+  F -->|ある| G["alreadyDeclared で拒否"]
+  F -->|ない| H["コンストラクタの検査を続ける"]
+```
+
+[Names.append_after](../lib/names.rb) は基底名に接尾辞を付ける。
+帰納法の仮定名を作るときも同じ処理で `_ih` を付ける。
+一方、末尾に `mk` という成分が続くと、名前全体の末尾はスコープ番号では
+なくなる。エクスポート時には途中の `_@` が `«_@»` と表記される。
+
+`ruby tools/nested_names_probe.rb` を実行し、`NESTNAME scoped` の3行を
+読むと、正常な宣言、正値性違反、名前の重複で検査結果を比較できる。
+
 ## 型 P は命題か
 
 たとえば `P : Sort (imax (max u v) 0)` とする。右端の 0 だけで

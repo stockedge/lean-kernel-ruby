@@ -37,15 +37,42 @@ module MiniLean
       end
     end
 
-    # 数値成分に文字を連結すると元の数値が失われるため、次の成分に番号を置く。
-    def nested_auxiliary(name, serial)
-      return "_nested_#{serial}" if name == "[anonymous]"
-      return "_nested.#{name}._#{serial}" if last_component(name).is_a?(Integer)
+    # Name.anonymous は成分のない根。文字列 "[anonymous]" は «[anonymous]» として届く。
+    def append_child(parent, child)
+      return child if parent == "[anonymous]"
 
-      parts = name.scan(/«[^»]*»|[^.]+/)
-      last = parts.pop
-      suffix = last.start_with?("«") ? "#{last[0...-1]}_#{serial}»" : "#{last}_#{serial}"
-      ["_nested", *parts, suffix].join(".")
+      # 後ろに rec や mk が続くと、スコープの印も通常の文字列成分として出力される。
+      prefix = parent
+      if parent.include?("_@")
+        parts = parent.scan(/«[^»]*»|[^.]+/)
+        prefix = parts.map { |part| part == "_@" ? "«_@»" : part }.join(".")
+      end
+      "#{prefix}.#{child}"
+    end
+
+    # Name.appendAfter を、エクスポートされた表示名に対して行う。
+    # «a.b» は一点を含む一成分。マクロのスコープは基底名の後ろに残す。
+    def append_after(field_name, suffix)
+      parts = field_name.scan(/«[^»]*»|[^.]+/)
+      # 元の名前にも _@ が入り得る。Lean は末尾のスコープ番号から親へ戻り、
+      # 最初に出会う _@ を境界にする。
+      scope = parts.rindex("_@") if parts.include?("_hyg")
+      return suffix if parts.empty?
+      return "#{suffix}.#{field_name}" if scope == 0
+      last = scope ? scope - 1 : parts.size - 1
+      base = parts.fetch(last)
+      parts[last] = case base
+                    when "[anonymous]", "«»" then suffix
+                    when /\A[0-9]+\z/ then "#{base}.#{suffix}"
+                    when /\A«.*»\z/m then "#{base.delete_suffix('»')}#{suffix}»"
+                    else "#{base}#{suffix}"
+                    end
+      parts.join(".")
+    end
+
+    def nested_auxiliary(name, serial)
+      base = name == "[anonymous]" ? "_nested" : "_nested.#{name}"
+      append_after(base, "_#{serial}")
     end
 
     # Name.replacePrefix と同じく、階層の先頭が一致しない名前は変更しない。
@@ -59,7 +86,7 @@ module MiniLean
       return replacement if suffix.empty?
       return suffix.join(".") if replacement == "[anonymous]"
 
-      [replacement, *suffix].join(".")
+      append_child(replacement, suffix.join("."))
     end
 
     # 予約名の判定には根に最も近い成分だけを使う。引用内のドットは区切らない。
