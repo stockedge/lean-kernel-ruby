@@ -17,7 +17,9 @@ module ExtensionProbe
       path = [dir, ENV["LEAN_PATH"]].compact.join(File::PATH_SEPARATOR)
       out, status = Open3.capture2e({ "LEAN_PATH" => path }, "lean", "tools/Extensions.lean")
       abort out unless status.success?
-      out.lines.grep(/^(EXT|ASYNC|STAGE|MULTI) /).map(&:strip)
+      views, status = Open3.capture2e("lean", "tools/Visibility.lean")
+      abort views unless status.success?
+      (out + views).lines.grep(/^(EXT|ASYNC|STAGE|MULTI|VIEW) /).map(&:strip)
     end
   end
 
@@ -125,9 +127,47 @@ module ExtensionProbe
     gate&.close
   end
 
+  def describe(env, name)
+    info = env.find_constant(name)
+    return "missing" unless info
+    return "unsafe" if info.kind == :axiom && info.safety == :unsafe
+    info.kind.to_s
+  end
+
+  def visibility_rows
+    gate = Queue.new
+    base = MiniLean::Checker.new
+    base.inductive({ "True" => [base.sort(0), { "True.intro" => base.const("True") }] })
+    env = base.async_environment(module_mode: true)
+    env = env.add_decl_async(:axiom, name: "Hidden", type: base.sort(1), exported_kind: nil)
+    rows = ["VIEW hidden #{env.contains_constant?('Hidden')} #{env.set_exporting(true).contains_constant?('Hidden')}"]
+    proof = env.add_decl_async(:theorem, name: "Fact", type: base.const("True"),
+                               value: base.const("True.intro"), exported_kind: :axiom) do |worker|
+      gate.pop
+      worker
+    end
+    exported = proof.set_exporting(true)
+    rows << "VIEW early #{describe(exported, 'Fact')} #{describe(exported, 'Hidden')}"
+    gate << true
+    internal = exported.set_exporting(false)
+    rows << "VIEW private #{describe(internal, 'Fact')} #{describe(internal, 'Hidden')}"
+    rows << "VIEW public #{describe(exported, 'Fact')} #{describe(exported, 'Hidden')}"
+    kernel = exported.to_kernel_env
+    rows << "VIEW kernel #{kernel.contains_constant?('Hidden')} #{kernel.contains_constant?('Fact')}"
+    %i[safe unsafe].each do |safety|
+      job = internal.add_decl_async(:definition, name: "Alias", type: base.sort(2),
+                                    value: base.sort(1), safety: safety, exported_kind: :axiom)
+      rows << "VIEW alias #{describe(job, 'Alias')} #{describe(job.set_exporting(true), 'Alias')}"
+    end
+    rows << "VIEW plain #{base.async_environment.set_exporting(true).exporting?}"
+    rows
+  ensure
+    gate&.close
+  end
+
   def compare
     expected = official_rows
-    actual = ruby_rows + async_rows + declaration_rows + multiple_rows
+    actual = ruby_rows + async_rows + declaration_rows + multiple_rows + visibility_rows
     abort "extension mismatch: #{expected - actual} vs #{actual - expected}" unless expected == actual
     puts actual
   end

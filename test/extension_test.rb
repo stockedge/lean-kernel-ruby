@@ -191,6 +191,51 @@ class ExtensionTest < Minitest::Test
     assert_equal 1, shared.get_state(base)
   end
 
+  def test_module_visibility_hides_names_but_preserves_checked_declarations
+    base = MiniLean::Checker.new
+    plain = base.async_environment
+    assert_same plain, plain.set_exporting(true)
+    env = base.async_environment(module_mode: true)
+    inside = env.add_decl_async(:axiom, name: "Hidden", type: base.sort(1), exported_kind: nil)
+    outside = inside.set_exporting(true)
+    refute outside.contains_constant?("Hidden")
+    assert_nil outside.find_async("Hidden")
+    assert_nil outside.find_constant("Hidden")
+    assert inside.contains_constant?("Hidden")
+    assert outside.set_exporting(false).contains_constant?("Hidden")
+    assert outside.to_kernel_env.contains_constant?("Hidden")
+    assert_raises(MiniLean::Error) { outside.add_decl_async(:axiom, name: "Hidden", type: base.sort(1)) }
+    visible = outside.add_decl_async(:axiom, name: "Visible", type: base.sort(1))
+    assert_equal :axiom, visible.find_constant("Visible").kind
+    refute outside.contains_constant?("Visible")
+  end
+
+  def test_exported_theorem_signature_does_not_wait_for_or_expose_the_proof
+    gate = Queue.new
+    base = MiniLean::Checker.new
+    base.inductive({ "True" => [base.sort(0), { "True.intro" => base.const("True") }] })
+    env = base.async_environment(module_mode: true)
+    inside = env.add_decl_async(:theorem, name: "Fact", type: base.const("True"),
+                                value: base.const("True.intro"), exported_kind: :axiom) do |worker|
+      gate.pop
+      worker
+    end
+    outside = inside.set_exporting(true)
+    reader = Thread.new { outside.find_constant("Fact") }
+    assert reader.join(5), "reading the public axiom waited for the proof"
+    assert_equal :axiom, reader.value.kind
+    assert_equal base.const("True"), reader.value.type
+    assert_nil reader.value.value
+    assert outside.find_async("Fact").ready?(:constant)
+    refute inside.find_async("Fact").ready?(:constant)
+    gate << true
+    assert_equal base.const("True.intro"), inside.find_constant("Fact").value
+    assert_nil outside.find_constant("Fact").value
+    assert_equal :theorem, outside.to_kernel_env.find_constant("Fact").kind
+  ensure
+    gate&.close
+  end
+
   def test_mutable_inputs_cannot_change_saved_state
     data = { labels: [String.new("x")] }
     ext = MiniLean::EnvExtension.new(data, track_gen: true)

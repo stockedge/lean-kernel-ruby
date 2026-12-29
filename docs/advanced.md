@@ -7279,4 +7279,36 @@ sequenceDiagram
 
 Ruby 版では型の通知を並行して行い、本体を登録順に検査します。途中で失敗すると、
 その結果を必要とする枝は例外を受け取ります。失敗した宣言を含まない枝は引き続き利用できます。
-公式版の非同期エラボレーションや公開範囲別の検索表はこの例に含めていません。
+
+### 公開側で名前を隠すと、検査済みの宣言はどうなるか
+
+同じ宣言を三つの場所から調べます。非公開の `Hidden` を使って定理を証明した場合、
+カーネルがその証明を検査するには `Hidden` の型が必要です。そこで公開用の検索表だけから
+名前を省きます。公開側から同じ名前を再登録しようとしても、内部の表にあるため失敗します。
+
+```mermaid
+flowchart LR
+  H["Hidden を非公開で登録"] --> I["内部の検索表<br/>Hidden と Fact"]
+  F["Fact の型を通知"] --> I
+  F --> P["公開用の検索表<br/>Fact の型のみ"]
+  I --> C["証明を検査"]
+  C --> K["検査済み環境<br/>Hidden と Fact の証明を保持"]
+```
+
+```ruby
+require_relative "lib/checker"
+base = MiniLean::Checker.new
+env = base.async_environment(module_mode: true)
+inside = env.add_decl_async(:axiom, name: "Hidden", type: base.sort(1), exported_kind: nil)
+outside = inside.set_exporting(true)
+p inside.contains_constant?("Hidden")                # true
+p outside.contains_constant?("Hidden")               # false
+p outside.to_kernel_env.contains_constant?("Hidden") # true
+```
+
+`Fact` を定理として登録するときに `exported_kind: :axiom` を指定すると、
+公開側は型の通知だけで公理を読めます。内部で証明が失敗すれば `to_kernel_env` も失敗します。
+定義を公理として公開する場合は、安全性の区分を知るために本体の情報を待ちます。
+[比較用の Lean コード](../tools/Visibility.lean) では証明を登録する前に公開側を読み、
+登録後に三つの場所を比較します。既存の環境から引き継いだ名前は両方の表から見えます。
+ここで扱うのは新しく登録する非同期宣言です。エラボレータ全体は含みません。

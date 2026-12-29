@@ -69,7 +69,7 @@ module MiniLean
   end
 
   module Extensions
-    def async_environment = AsyncEnvironment.new(self)
+    def async_environment(module_mode: false) = AsyncEnvironment.new(self, module_mode: module_mode)
 
     def extension_entry(extension, mode: :local, async_decl: nil)
       validate_extension_access(mode, async_decl)

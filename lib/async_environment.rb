@@ -5,15 +5,33 @@ module MiniLean
   class AsyncEnvironment
     # 参照する側には、作業側の commit_* や fail_pending を公開しない。
     class Pending
-      def initialize(job)
+      attr_reader :kind
+
+      def initialize(job, kind = job.kind)
         @job = job
+        @kind = kind
       end
 
       def name = @job.name
-      def kind = @job.kind
       def signature = @job.signature
-      def constant_info = @job.constant_info
-      def ready?(stage) = @job.ready?(stage)
+
+      def constant_info
+        return @job.constant_info if kind == @job.kind
+
+        # 定理は必ず safe なので、型だけで公開用の公理を作れる。
+        # 定義や opaque は本体側の安全性情報が届くまで待つ。
+        unsafe = @job.kind != :theorem && @job.constant_info.safety == :unsafe
+        Environment::ConstantInfo.new(name: name, kind: :axiom, type: signature.type,
+                                      levels: signature.levels, safety: unsafe ? :unsafe : :safe,
+                                      details: {}.freeze).freeze
+      end
+
+      def ready?(stage)
+        if stage == :constant && kind == :axiom && @job.kind == :theorem
+          return @job.ready?(:signature)
+        end
+        @job.ready?(stage)
+      end
     end
 
     class Checked
@@ -28,18 +46,31 @@ module MiniLean
       def ready?(stage) = %i[signature constant checked].include?(stage)
     end
 
-    def initialize(checker)
+    def initialize(checker, module_mode: false)
       @base = checker.dup
       @pending = {}.freeze
+      @public = {}.freeze
+      @module_mode = module_mode
+      @exporting = false
       @last = nil
     end
 
+    def exporting? = @exporting
+
+    def set_exporting(flag)
+      return self unless @module_mode && flag != @exporting
+
+      branch = dup
+      branch.instance_variable_set(:@exporting, flag)
+      branch
+    end
+
     def contains_constant?(name)
-      @pending.key?(name) || @base.contains_constant?(name)
+      visible_declarations.key?(name) || @base.contains_constant?(name)
     end
 
     def find_async(name)
-      return @pending.fetch(name) if @pending.key?(name)
+      return visible_declarations.fetch(name) if visible_declarations.key?(name)
 
       info = @base.find_constant(name)
       Checked.new(info) if info
@@ -52,20 +83,27 @@ module MiniLean
       (@last ? @last.value : @base).to_kernel_env
     end
 
-    def add_decl_async(kind, name:, **data, &prepare)
-      raise Error, "duplicate: #{name}" if contains_constant?(name)
+    def add_decl_async(kind, name:, exported_kind: kind, **data, &prepare)
+      # 非公開の名前もカーネルでは予約済み。
+      raise Error, "duplicate: #{name}" if @pending.key?(name) || @base.contains_constant?(name)
+      unless exported_kind.nil? || exported_kind == kind || exported_kind == :axiom
+        raise Error, "unsupported exported kind: #{exported_kind}"
+      end
 
       job = @base.begin_async_declaration(kind, name: name)
       job.start_after(@last, **data, &prepare)
       branch = dup
-      branch.send(:append, job)
+      branch.send(:append, job, exported_kind)
       branch
     end
 
     private
 
-    def append(job)
+    def visible_declarations = exporting? ? @public : @pending
+
+    def append(job, exported_kind)
       @pending = @pending.merge(job.name => Pending.new(job)).freeze
+      @public = @public.merge(job.name => Pending.new(job, exported_kind)).freeze if exported_kind
       @last = job
     end
   end
