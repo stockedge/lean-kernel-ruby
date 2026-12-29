@@ -58,6 +58,21 @@ class ContextTest < Minitest::Test
     end
   end
 
+  def test_deep_metadata_preserves_limits_and_meaning
+    left = 5000.times.reduce(nat(7)) { |body, _| ["mdata", "left", body] }
+    right = 5000.times.reduce(nat(7)) { |body, _| ["mdata", "right", body] }
+    assert_equal const("Nat"), @k.kernel_check(left)
+    assert_equal nat(7), @k.kernel_whnf(left)
+    assert @k.kernel_is_def_eq?(left, right)
+    assert @k.kernel_is_def_eq?(left, nat(7))
+    refute @k.kernel_is_def_eq?(left, nat(8))
+    @k.with_limits(max_rec_depth: 1) do |budget|
+      assert_raises(MiniLean::DepthExceeded) { @k.infer(left) }
+      assert_equal 0, budget.depth
+      assert_equal const("Nat"), @k.infer(nat(7))
+    end
+  end
+
   def test_deep_projection_chain
     loop_type = const("Loop")
     @k.inductive({ "Loop" => [sort(1), { "Loop.mk" => pi(loop_type, loop_type) }] })

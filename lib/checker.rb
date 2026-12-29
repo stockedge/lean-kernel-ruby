@@ -132,7 +132,7 @@ module MiniLean
       case term
       in ["fvar", _] then local_entry(term).first
       in ["mvar", _] then raise Error, "kernel type checker does not support meta variables"
-      in ["mdata", _, body] then infer(body, context)
+      in ["mdata", _, body] then under_metadata(body) { |inner| infer(inner, context) }
       in ["sort", u]
         validate_level(u)
         sort(Levels.succ(u))

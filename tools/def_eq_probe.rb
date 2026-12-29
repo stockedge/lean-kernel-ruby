@@ -114,6 +114,20 @@ module DefEqProbe
     rows
   end
 
+  def deep_metadata
+    k = MiniLean::Prelude.new
+    annotate = lambda do |flag, n|
+      data = [["flag", { "ofBool" => { "v" => flag } }]]
+      2048.times.reduce(nat(n)) { |body, _| ["mdata", data, body] }
+    end
+    left = annotate.call(true, 7)
+    check = k.kernel_check(left) == const("Nat")
+    reduce = k.kernel_whnf(left) == nat(7)
+    { same: annotate.call(false, 7), other: annotate.call(false, 8), bare: nat(7) }.map do |label, right|
+      "META #{label} #{check} #{reduce} #{k.kernel_is_def_eq?(left, right)}"
+    end
+  end
+
   def deep_projection
     k = MiniLean::Checker.new
     name = "ProjectionLoop"
@@ -128,6 +142,7 @@ module DefEqProbe
     out, status = Open3.capture2e("lean", File.join(__dir__, "DefEq.lean"))
     abort out unless status.success?
     official = out.lines.grep(/^DEFEQ /).map(&:strip)
+    abort "metadata mismatch" unless out.lines.grep(/^META /).map(&:strip) == deep_metadata
     abort "deep projection mismatch" unless out.lines.grep(/^PROJ /).map(&:strip) == [deep_projection]
     majors = out.lines.grep(/^MAJOR /).map(&:strip)
     abort "major premise mismatch: #{majors}" unless majors == major_cases

@@ -21,7 +21,7 @@ module MiniLean
 
     private def whnf_core(term, ctx)
       case term
-      in ["mdata", _, body] then whnf(body, ctx)
+      in ["mdata", _, body] then under_metadata(body) { |inner| whnf(inner, ctx) }
       in ["var", i] if ctx[i].is_a?(Context::LocalDefinition)
         whnf(shift(ctx[i].value, i + 1), ctx)
       in ["fvar", _]
@@ -84,6 +84,21 @@ module MiniLean
 
     private
 
+    # 最初の注釈は呼び出し元で開いた。続く注釈は Ruby のスタックを使わずにたどる。
+    # 二項比較では両側に注釈がある間だけ進み、片側だけになったら通常の比較に戻す。
+    def under_metadata(left, right = nil)
+      depth = @budget&.depth
+      while left in ["mdata", _, _]
+        break if right && !(right in ["mdata", _, _])
+        @budget&.enter
+        left = left[2]
+        right = right[2] if right
+      end
+      yield left, right
+    ensure
+      @budget.restore(depth) if depth
+    end
+
     # 宣言を追加する権限は変えず、再帰定義の展開回数だけを管理する。
     def reduction_query(ctx, &query)
       previous = @query_delta
@@ -127,7 +142,7 @@ module MiniLean
       in [[tag, d, x, *], [^tag, e, y, *]] if %w[lam pi].include?(tag)
         return compare_binders(left, right, ctx)
       in [["mdata", _, x], ["mdata", _, y]]
-        return equal_terms?(x, y, ctx)
+        return under_metadata(x, y) { |a, b| equal_terms?(a, b, ctx) }
       else
         if right == const("Bool.true") && (@eager_reduce || !@comparisons.has_local?(left))
           return true if whnf(left, ctx) == right
@@ -302,7 +317,7 @@ module MiniLean
       in ["let", _, _, _, *]
         infer_let(term, ctx, infer_only: true)
       in ["mdata", _, body]
-        known_type(body, ctx)
+        under_metadata(body) { |inner| known_type(inner, ctx) }
       else
         # 原子式の規則は共通。known_type の入口で既に一回数えている。
         infer_core(term, ctx)

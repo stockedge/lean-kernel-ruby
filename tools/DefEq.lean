@@ -27,6 +27,23 @@ inductive ProjectionLoop : Type where
   | mk : ProjectionLoop → ProjectionLoop
 axiom loopValue : ProjectionLoop
 
+private def annotate (flag : Bool) (term : Expr) : Expr := Id.run do
+  let mut e := term
+  for _ in [:2048] do
+    e := .mdata ⟨[(`flag, .ofBool flag)]⟩ e
+  return e
+
+#eval show CoreM Unit from do
+  let env ← getEnv
+  let x := annotate true (mkRawNatLit 7)
+  let same := annotate false (mkRawNatLit 7)
+  let other := annotate false (mkRawNatLit 8)
+  let check := (Kernel.check env {} x).toOption == some (mkConst ``Nat)
+  let reduce := (Kernel.whnf env {} x).toOption == some (mkRawNatLit 7)
+  for (label, y) in [("same", same), ("other", other), ("bare", mkRawNatLit 7)] do
+    let eq ← ofExceptKernelException (Kernel.isDefEq env {} x y)
+    IO.println s!"META {label} {check} {reduce} {eq}"
+
 #eval show CoreM Unit from do
   let env ← getEnv
   let mut term := mkConst ``loopValue
