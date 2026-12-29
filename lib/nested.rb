@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "name_order"
+
 module MiniLean
   module Inductive
     # 例：Tree → List Tree → Tree。List を Tree 専用に開くと
@@ -295,7 +297,12 @@ module MiniLean
           end
         end
       end
-      with_comparisons { auxiliaries.each_value { |aux| infer(aux.instance) } }
+      # 名前順を使うのは復元後の検査だけ。再帰子の番号と分岐の順序は変えない。
+      with_comparisons do
+        auxiliaries.keys.sort_by { |name| NameOrder.key(name) }.each do |name|
+          infer(auxiliaries.fetch(name).instance)
+        end
+      end
       with_levels(@schemes.fetch(recursor_name(group.first)).first) { check_restored_declarations(group) }
     end
   end

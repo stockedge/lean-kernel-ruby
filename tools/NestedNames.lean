@@ -81,3 +81,28 @@ private def arrow (a b : Expr) := mkForall `x .default a b
           | .error (.other msg) => msg
           | .error _ => "unexpected"
         IO.println s!"NESTNAME levels {name} {label} {mode} {result}"
+
+-- 二つの異なる誤りを隠し、復元後にどちらを先に検査するかを見る。
+#eval show CoreM Unit from do
+  let t := mkSort .one
+  let tree := mkConst `OrderTree
+  let mut env := (← getEnv).toKernelEnv
+  let bags := [`BagA, `BagB, .str .anonymous "箱", `LongContainer, `NS.Bag]
+  for bag in bags do
+    let family := Declaration.inductDecl [] 1 [⟨bag, arrow t t, []⟩] false
+    let .ok next := env.addDeclCore 0 10000 family none | throwError "container {bag}"
+    env := next
+  for a in bags do
+    for b in bags do
+      let field := fun name missing => mkApp (mkConst name) (mkApp (mkConst missing) tree)
+      let node := arrow (field a `AbsentA) (arrow (field b `AbsentB) tree)
+      let decl := Declaration.inductDecl [] 0 [⟨`OrderTree, t, [⟨`OrderTree.node,node⟩]⟩] false
+      let .error (.unknownConstant _ culprit) := env.addDeclCore 0 10000 decl none
+        | throwError "unexpected {a} {b}"
+      IO.println s!"NESTNAME order {a} {b} {culprit}"
+
+#eval show IO Unit from do
+  let names := [Name.anonymous, `_nested.BagA_1, `_nested.BagA_2, Name.num `A 3,
+                Name.num `A (2^64), Name.str .anonymous "12345678", Name.str .anonymous "箱"]
+  for n in names do
+    IO.println s!"NESTNAME hash {n} {n.hash}"

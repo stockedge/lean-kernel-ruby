@@ -113,11 +113,34 @@ module NestedNamesProbe
     end
   end
 
+  def order_rows
+    k = MiniLean::Checker.new
+    t = sort(1)
+    tree = const("OrderTree")
+    bags = %w[BagA BagB «箱» LongContainer NS.Bag]
+    bags.each { |name| k.inductive({ name => [pi(t, t), {}] }, parameters: 1) }
+    field = ->(bag, missing) { app(const(bag), app(const(missing), tree)) }
+    bags.product(bags).map do |a, b|
+      node = pi(field.call(a, "AbsentA"), pi(field.call(b, "AbsentB"), tree))
+      k.add_decl_core(:inductive, families: { "OrderTree" => [t, { "OrderTree.node" => node }] })
+      raise "accepted missing constants"
+    rescue MiniLean::Error => error
+      raise unless error.kind == :unknownConstant
+      "NESTNAME order #{a} #{b} #{error.details.fetch(:name)}"
+    end
+  end
+
+  def hash_rows
+    %w[[anonymous] _nested.BagA_1 _nested.BagA_2 A.3 A.18446744073709551616 «12345678» «箱»].map do |name|
+      "NESTNAME hash #{name} #{MiniLean::NameOrder.hash64(name)}"
+    end
+  end
+
   def compare
     output, status = Open3.capture2e("lean", File.join(__dir__, "NestedNames.lean"))
     abort output unless status.success?
     expected = output.lines.grep(/^NESTNAME /).map(&:strip)
-    actual = rows + snapshot_rows + flag_rows + level_rows
+    actual = rows + snapshot_rows + flag_rows + level_rows + order_rows + hash_rows
     abort "Lean #{expected} Ruby #{actual}" unless expected == actual
     puts actual
   end

@@ -3631,6 +3631,46 @@ flowchart TD
 再帰子が環境に残っていないことを確認します。次に宇宙引数を一つ渡し、
 同じ名前で登録し直せることを確かめます。
 
+### 復元後に二つの誤りが見つかるとき
+
+構築子を持たない `BagA` を使い、二つのフィールドの中に
+それぞれ未宣言の定数を入れてみます。
+
+```text
+OrderTree.node :
+  BagA (AbsentA OrderTree) → BagA (AbsentB OrderTree) → OrderTree
+```
+
+補助型を作る順序と、元の適用を再検査する順序を追ってみましょう。
+
+```mermaid
+flowchart TD
+  N["OrderTree.node"] --> A["先に作る _nested.BagA_1"]
+  N --> B["次に作る _nested.BagA_2"]
+  A --> X["下位32ビットは 2888553367"]
+  B --> Y["下位32ビットは 2584300759"]
+  X --> C["小さい方から検査"]
+  Y --> C
+  C --> E["二番目の AbsentB を報告して停止"]
+```
+
+公式カーネルは補助型の名前をキーにした `name_map` をたどります。
+[NameOrder.key](../lib/name_order.rb) は Lean 4.37.1 の
+[`quick_cmp`](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/util/name.h)
+に合わせ、名前のハッシュの下位 32 ビットを比較します。同じ値なら根から
+成分ごとに比較します。数値成分を文字列成分より先に並べます。
+
+```ruby
+require_relative "lib/name_order"
+names = %w[_nested.BagA_1 _nested.BagA_2]
+p names.sort_by { |name| MiniLean::NameOrder.key(name) }
+# ["_nested.BagA_2", "_nested.BagA_1"]
+```
+
+二つ目を `_nested.BagB_2` に替えると、その値は 3515452648 となり、
+先に `AbsentA` を報告します。この順序を使うのは復元後の適用の検査だけです。
+補助再帰子 `rec_1`、`rec_2` の番号は補助型を作った順に対応します。
+
 ## 104. 再帰を許す条件と帰納法の仮定
 
 構成子 `FieldTree.mk : Nat → F → FieldTree` の第2引数 F を変えてみよう。

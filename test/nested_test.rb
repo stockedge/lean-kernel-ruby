@@ -12,6 +12,23 @@ class NestedTest < Minitest::Test
     @n = const("Nat")
   end
 
+  def test_restored_arguments_are_checked_in_auxiliary_name_order
+    rows = NestedNamesProbe.order_rows
+    assert_equal 25, rows.size
+    assert_includes rows, "NESTNAME order BagA BagA AbsentB"
+    assert_includes rows, "NESTNAME order BagA BagB AbsentA"
+    assert_includes rows, "NESTNAME order «箱» NS.Bag AbsentB"
+  end
+
+  def test_quick_order_breaks_hash_ties_by_name
+    small = "A.17"
+    large = "A.18446744073709551616"
+    order = MiniLean::NameOrder
+    assert_equal order.hash64(small), order.hash64(large)
+    assert_equal [small, large], [large, small].sort_by { |name| order.key(name) }
+    assert_equal 6_508_530_382_021_851_746, order.hash64("«箱»")
+  end
+
   def test_nested_universe_checks_run_in_the_right_environment
     rows = NestedNamesProbe.level_rows
     assert_equal 24, rows.size
