@@ -237,7 +237,23 @@ axiom probeBox : ProbeBox
   let arrow := fun a b => mkForall .anonymous .default a b
   let withField := fun field => induct (mkSort .one) [⟨`BeatTree.mk, arrow field tree⟩]
   let annotated := fun field => mkApp (mkConst ``outParam [.one]) field
-  let families := [
+  let predicate := fun header ctor => induct header [⟨`BeatTree.mk, ctor⟩]
+  let propSort := mkSort .zero
+  let indexed := arrow n propSort
+  let direct := mkApp tree (mkBVar 0)
+  let mapped := mkApp tree (mkApp (mkConst ``probeMap) (mkBVar 0))
+  let predicates := [
+    ("propHidden", predicate propSort (arrow n tree)),
+    ("propHiddenPair", predicate propSort (arrow n (arrow n tree))),
+    ("propProof", predicate propSort (arrow (mkConst ``ProbeProp) tree)),
+    ("propIndex", predicate indexed (arrow n direct)),
+    ("propMapped", predicate indexed (arrow n mapped)),
+    ("propOut", predicate propSort (arrow (annotated n) tree))]
+  for (label, decl) in predicates do
+    let .ok checked := env.addDeclCore 0 100000 decl none | throwError "invalid predicate"
+    let some info := checked.find? `BeatTree.rec | throwError "missing recursor"
+    IO.println s!"ELIM {label} {info.levelParams.length}"
+  let families := predicates ++ [
     ("outField", withField (annotated n)),
     ("outChild", withField (annotated tree)),
     ("outFunction", withField (annotated (arrow n tree))),

@@ -332,10 +332,13 @@ module MiniLean
       return false if Levels.positive?(family.level) || family.cases.empty?
       return true if family.cases.size > 1
       branch = family.cases.first
-      branch.fields.each_with_index.any? do |(x, type), i|
-        !branch.indices.include?(x) &&
-          !Levels.zero?(field_level(params + branch.fields.take(i), type))
+      # まず注釈を含む宣言から、証明以外のフィールドをすべて集める。
+      data = branch.declared_domains.each_with_index.filter_map do |domain, i|
+        level = field_level(params + branch.fields.take(i), domain)
+        branch.fields.fetch(i).first unless Levels.zero?(level)
       end
+      # 添字そのものとして公開されている値なら、証明から新たな情報は得られない。
+      data.any? { |x| !branch.indices.include?(x) }
     end
   end
 end

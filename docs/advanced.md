@@ -5605,3 +5605,61 @@ flowchart LR
 宣言時の型から再帰先を見つけた後、変数 `f` の型から引数を取り出します。
 公式版と Ruby 版で、注釈付きの `Nat` は 66、`Tree` は 74、
 `Nat → Tree` は 88 heartbeat で受理されました。
+
+## 160. 証明に含まれる自然数を取り出せるか
+
+同じ命題の証明は、定義的等価性の判定で区別されません。もし `Hidden.mk 3` と
+`Hidden.mk 5` から別々の自然数を取り出せたら、同じ証明を渡したのに計算結果が変わります。
+次の三つの宣言で、生成される再帰子の型を比べてみましょう。
+
+```lean
+set_option inductive.autoPromoteIndices false
+axiom transform : Nat → Nat
+
+inductive Hidden : Prop where
+  | mk (n : Nat) : Hidden
+
+inductive Visible : Nat → Prop where
+  | mk (n : Nat) : Visible n
+
+inductive Mapped : Nat → Prop where
+  | mk (n : Nat) : Mapped (transform n)
+
+#check @Hidden.rec
+#check @Visible.rec
+#check @Mapped.rec
+```
+
+先頭の設定で、Lean が添字を共通パラメータに自動変換する処理を止めています。
+出力の `motive` を見ると、`Visible.rec` だけが `Sort u_1` を返す関数を受け取れます。
+
+`Visible n` なら、自然数 n は証明を調べる前から型に書かれています。
+`Mapped (transform n)` から分かるのは変換後の値です。
+変換が異なる入力を同じ値に写す可能性があるため、元の n を取り出せるとは限りません。
+
+```mermaid
+flowchart TD
+  A["単独の命題でコンストラクタは一つ"] --> B["共通パラメータを除く全引数の型を調べる"]
+  B --> C["証明以外の引数を集める"]
+  C --> D{"各変数がそのまま結果の添字にあるか"}
+  D -->|"はい、または該当する変数なし"| E["任意の Sort u に除去できる"]
+  D -->|いいえ| F["除去先は Prop に限る"]
+```
+
+[small_elimination?](../lib/inductive.rb) の戻り値が `true` なら右側の制限が付きます。
+Ruby の `filter_map` でデータを表す変数を集め、続く `any?` で一つでも添字にないかを調べます。
+この二段階を一つの `any?` にまとめると、最初の非公開の値で探索が止まり、
+後続の引数の検査に必要な計算予算が公式版とずれます。
+
+| コンストラクタの引数と結果 | 再帰子の宇宙パラメータ数 | 最小 heartbeat |
+| --- | ---: | ---: |
+| 自然数を一つ隠す | 0 | 41 |
+| 自然数を二つ隠す | 0 | 51 |
+| 証明だけを受け取る | 1 | 41 |
+| 自然数をそのまま添字にする | 1 | 61 |
+| 変換した値を添字にする | 0 | 67 |
+| outParam 付きの自然数を隠す | 0 | 66 |
+
+この六つの宣言自体には宇宙パラメータがありません。表の 1 は除去先を選ぶために追加されたものです。
+[公式版の試験](../tools/Limits.lean) と [Ruby 版の試験](../tools/limit_probe.rb) は、
+生成後の再帰子の情報を読み、計算予算とは独立にこの数を照合します。

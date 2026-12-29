@@ -160,7 +160,39 @@ module LimitProbe
     }
     cases.map do |label, family|
       measure_cost(k, label, :inductive, { families: { "BeatTree" => family } })
-    end + parameter_costs(k, tree)
+    end + parameter_costs(k, tree) + predicate_cases do |checker, label, decl|
+      measure_cost(checker, label, :inductive, decl)
+    end
+  end
+
+  def predicate_cases
+    k = MiniLean::Checker.new(lean_nat: true)
+    tree = const("BeatTree")
+    n = const("Nat")
+    k.polymorphic("Nat", [], sort(1))
+    k.polymorphic("outParam", [:u], pi(sort(:u), sort(:u)), lam(sort(:u), var(0)), hint: 1)
+    k.polymorphic("probeMap", [], pi(n, n))
+    k.polymorphic("ProbeProp", [], sort(0))
+    indexed = pi(n, sort(0))
+    cases = {
+      "propHidden" => [sort(0), pi(n, tree)],
+      "propHiddenPair" => [sort(0), pi(n, pi(n, tree))],
+      "propProof" => [sort(0), pi(const("ProbeProp"), tree)],
+      "propIndex" => [indexed, pi(n, app(tree, var(0)))],
+      "propMapped" => [indexed, pi(n, app(tree, app(const("probeMap"), var(0))))],
+      "propOut" => [sort(0), pi(app(const("outParam", 1), n), tree)]
+    }
+    cases.map do |label, (header, ctor)|
+      family = [header, { "BeatTree.mk" => ctor }]
+      yield k, label, { families: { "BeatTree" => family } }
+    end
+  end
+
+  def elimination_levels
+    predicate_cases do |k, label, decl|
+      checked = k.add_decl_core(:inductive, **decl)
+      "ELIM #{label} #{checked.find_constant('BeatTree.rec').levels.size}"
+    end
   end
 
   def parameter_costs(k, tree)
@@ -399,6 +431,10 @@ module LimitProbe
   end
 
   def compare_heartbeats(checker, lines)
+    levels = lines.grep(/^ELIM /).map(&:strip)
+    actual_levels = elimination_levels
+    abort "Lean #{levels} Ruby #{actual_levels}" unless levels == actual_levels
+    puts levels
     costs = lines.grep(/^COST /).map(&:strip)
     actual_costs = expression_costs
     abort "Lean #{costs - actual_costs} Ruby #{actual_costs - costs}" unless costs.tally == actual_costs.tally

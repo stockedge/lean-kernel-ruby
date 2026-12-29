@@ -7,6 +7,13 @@ require_relative "../tools/limit_probe"
 class ResourceTest < Minitest::Test
   include MiniLean::Terms
 
+  def test_elimination_depends_on_whether_data_is_an_index
+    assert_equal [
+      "ELIM propHidden 0", "ELIM propHiddenPair 0", "ELIM propProof 1",
+      "ELIM propIndex 1", "ELIM propMapped 0", "ELIM propOut 0"
+    ], LimitProbe.elimination_levels
+  end
+
   def setup
     @k = MiniLean::Prelude.new
     @n = const("Nat")
@@ -92,6 +99,8 @@ class ResourceTest < Minitest::Test
                  innerFirst: 15, outerFirst: 15, sameTag: 14, twoDomains: 17, taggedType: 15,
                  opaqueId: 8, proofId: 10, taggedProof: 12,
                  paramEmpty: 16, paramLeaf: 45, paramBox: 54, paramNode: 71, paramMutual: 45,
+                 propHidden: 41, propHiddenPair: 51, propProof: 41,
+                 propIndex: 61, propMapped: 67, propOut: 66,
                  outField: 66, outChild: 74, outFunction: 88,
                  functionField: 47, functionChild: 61, binaryChild: 68,
                  indField: 42, indRec: 50,
