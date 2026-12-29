@@ -296,6 +296,24 @@ module ParameterProbe
     end
   end
 
+  def hypothesis_cases
+    parent = MiniLean::Prelude.new
+    tree = const("NameTree")
+    domain = app(const("outParam", 1), tree)
+    names = ["[anonymous]", "_", "child", "tree.child", "child.7", "3",
+             "tree.«a.b»", "«7»", "«a b»", "x?", "x!", "tree.«_@».child",
+             "child._@.Demo._hyg.42", "child.7._@.Demo._hyg.42", "«x._@.y»",
+             "_@.Demo._hyg.42", "«»"]
+    names.map do |name|
+      field = pi(domain, tree, name: name, info: :implicit)
+      group = { "NameTree" => [sort(1), { "NameTree.node" => field }] }
+      child = parent.add_decl_core(:inductive, families: group)
+      minor = child.constant_info("NameTree.rec").type[2][1]
+      ih = minor[2]
+      "PARAM ih #{minor[3]} => #{ih[3]} #{minor[4] == 'implicit'} #{ih[4] == 'implicit'} #{minor[1] == tree}"
+    end
+  end
+
   def nested_universe_error
     parent = MiniLean::Prelude.new
     box, tree = const("ProbeLargeBox"), const("SmallTree")
@@ -419,6 +437,7 @@ module ParameterProbe
     expected.concat(early_cases)
     expected.concat(snapshot_cases)
     expected.concat(index_box_cases)
+    expected.concat(hypothesis_cases)
     expected << nested_universe_error
     expected.concat(queue_cases)
     expected.concat(queue_cases(occupied: true))

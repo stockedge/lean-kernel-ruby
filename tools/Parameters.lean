@@ -307,6 +307,25 @@ private def mutualProbe (different : Bool) : CoreM Unit := do
     IO.println s!"PARAM snapshot {label} {culprit} {String.intercalate " " kinds}"
     unless names.all (fun n => (original.find? n).isNone) do throwError "changed input"
 
+-- 再帰引数の表示名と、生成された帰納法の仮定名を対で読む。
+#eval show CoreM Unit from do
+  let env := (← getEnv).toKernelEnv
+  let t := mkConst `NameTree
+  let names : List Name := [.anonymous, .str .anonymous "_", `child, `tree.child,
+    .num `child 7, .num .anonymous 3, .str `tree "a.b", .str .anonymous "7",
+    .str .anonymous "a b", .str .anonymous "x?", .str .anonymous "x!",
+    .str (.str `tree "_@") "child", addMacroScope `Demo `child 42,
+    addMacroScope `Demo (.num `child 7) 42, .str .anonymous "x._@.y",
+    addMacroScope `Demo .anonymous 42, .str .anonymous ""]
+  for name in names do
+    let field := mkForall name .implicit (mkApp (mkConst ``outParam [.one]) t) t
+    let decl := Declaration.inductDecl [] 0 [⟨`NameTree, mkSort .one, [⟨`NameTree.node, field⟩]⟩] false
+    let .ok child := env.addDeclCore 1000000 10000 decl none | throwError "failed {name}"
+    let some (.recInfo info) := child.find? `NameTree.rec | throwError "missing recursor"
+    let minor := info.type.bindingBody!.bindingDomain!
+    let ih := minor.bindingBody!
+    IO.println s!"PARAM ih {minor.bindingName!} => {ih.bindingName!} {minor.binderInfo.isImplicit} {ih.binderInfo.isImplicit} {minor.bindingDomain! == t}"
+
 inductive ProbeLargeBox (α : Type) : Type 1 where
   | mk
 
