@@ -271,9 +271,11 @@ module MiniLean
 
     def projected_field_type(name, index, value, subject_type, ctx)
       head, args = spine(subject_type)
+      # リテラルの型名は空の環境でも分かる。型宣言の有無は名前の照合後に調べる。
+      matches = projection_index?(index) && head.first == "const" && head[1] == name
+      level_params(name) if matches && !@schemes.key?(name) && !@types.key?(head)
       count, ctor, size, indices = @projections[name]
-      unless ctor && head.first == "const" && head[1] == name && args.size == count + indices &&
-             index.is_a?(Integer) && index.between?(0, size - 1)
+      unless matches && ctor && args.size == count + indices && index < size
         reject(:invalidProj, "invalid projection", name: name, index: index, term: value,
                projection: proj(name, index, value))
       end

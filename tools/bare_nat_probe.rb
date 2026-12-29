@@ -88,12 +88,26 @@ module BareNatProbe
     end
   end
 
+  def projection_rows
+    kernel = MiniLean::Checker.new
+    cases = { nat: proj("Nat", 0, nat(0)), str: proj("String", 0, string("")),
+              other: proj("String", 0, nat(0)), max: proj("Nat", 2**63 - 1, nat(0)),
+              large: proj("Nat", 2**63, nat(0)) }
+    cases.map do |label, term|
+      kernel.kernel_check(term)
+      "BAREPROJ #{label} ok"
+    rescue MiniLean::Error => error
+      result = error.kind == :unknownConstant ? "missing #{error.details.fetch(:name)}" : error.kind
+      "BAREPROJ #{label} #{result}"
+    end
+  end
+
   def compare
     out, status = Open3.capture2e("lean", "tools/BareNat.lean")
     abort out unless status.success?
-    expected = out.lines.grep(/^(HEAD|AXIOM|CLAIM|ADDREC|NATREC) /).map(&:strip)
-    actual = bare_rows + axiom_rows + claim_rows + defined_addition_rows + recursor_rows
-    abort "expected 44 Lean results" unless expected.size == 44
+    expected = out.lines.grep(/^(HEAD|AXIOM|CLAIM|ADDREC|NATREC|BAREPROJ) /).map(&:strip)
+    actual = bare_rows + axiom_rows + claim_rows + defined_addition_rows + recursor_rows + projection_rows
+    abort "expected 49 results" unless expected.size == 49 && actual.size == 49
     abort "unexpected addition head" unless expected.grep(/^ADDREC /).all? { |row| row.end_with?(" true") }
     expected.zip(actual).each { |lean, ruby| abort "#{lean} vs #{ruby}" unless lean == ruby }
     puts "Nat heads: #{actual.size} cases"

@@ -7,6 +7,14 @@ require_relative "../tools/bare_nat_probe"
 class SpineReductionTest < Minitest::Test
   include MiniLean::Terms
 
+  def test_literal_projection_checks_index_and_name_before_declaration
+    assert_equal ["BAREPROJ nat missing Nat", "BAREPROJ str missing String",
+                  "BAREPROJ other invalidProj", "BAREPROJ max missing Nat",
+                  "BAREPROJ large invalidProj"], BareNatProbe.projection_rows
+    error = assert_raises(MiniLean::Error) { @kernel.kernel_check(proj("Nat", 0, nat(0))) }
+    assert_equal :invalidProj, error.kind
+  end
+
   def setup
     @kernel = MiniLean::Checker.new(lean_nat: true)
     @nat = const("Nat")

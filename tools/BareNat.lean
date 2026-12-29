@@ -94,3 +94,16 @@ open Lean
     unless (Kernel.check env {} term).isOk do throw <| IO.userError s!"invalid Nat.rec {label}"
     let .ok result := Kernel.whnf env {} term | throw <| IO.userError "Nat.rec"
     IO.println s!"NATREC {label} {if result == term then "stuck" else toString result}"
+
+#eval show IO Unit from do
+  let env ← mkEmptyEnvironment
+  let n := mkRawNatLit 0
+  for (label, term) in [("nat", mkProj ``Nat 0 n), ("str", mkProj ``String 0 (mkStrLit "")),
+                        ("other", mkProj ``String 0 n), ("max", mkProj ``Nat (2^63-1) n),
+                        ("large", mkProj ``Nat (2^63) n)] do
+    let result := match Kernel.check env {} term with
+      | .error (.invalidProj ..) => "invalidProj"
+      | .error (.unknownConstant _ name) => s!"missing {name}"
+      | .error _ => "other"
+      | .ok _ => "ok"
+    IO.println s!"BAREPROJ {label} {result}"
