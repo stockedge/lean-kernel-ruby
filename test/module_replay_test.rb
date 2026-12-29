@@ -137,7 +137,9 @@ class ModuleReplayTest < Minitest::Test
   def test_module_lookup_prefers_the_table_selected_by_the_final_component
     k = MiniLean::Checker.new(module_names: %w[Declarations Generated])
     generated = %w[f._boxed f._redArg f._closed_1 f._lam_0 f._elambda2 f._cstage4]
+    generated += %w[f.«_closed_a.b» f.«~#_lam_x%BB» «x.y»._boxed]
     ordinary = %w[f f._boxed.more f._boxed2 f._lam f._closed]
+    ordinary += %w[f.«x._closed_0» f._boxed.1 f.«1»]
     (generated + ordinary).each do |name|
       k.declare(name, sort(1))
       k.record_module_origin(name, 0)

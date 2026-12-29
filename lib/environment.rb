@@ -330,7 +330,9 @@ module MiniLean
 
     # Lean の looksLikeCodegenName は末尾の名前成分だけを見る。
     def codegen_name?(name)
-      last = name.rpartition(".").last
+      last = Names.last_component(name)
+      return false unless last.is_a?(String)
+
       last == "_boxed" || last == "_redArg" ||
         last.start_with?("_closed_", "_lam_", "_elambda", "_cstage")
     end

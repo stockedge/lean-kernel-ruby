@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "names"
+
 module MiniLean
   # 宇宙レベルを基底と加算分に分けて、公式カーネルの順序で正規化する。
   module Levels
@@ -170,21 +172,7 @@ module MiniLean
     # Lean の Name は末尾から種類を比べ、種類が同じなら親を先に比べる。
     # 再帰を避けるため、種類は右から、値は左から読む二つの配列に分ける。
     def name_order_key(name)
-      return [[], []] if name == "[anonymous]"
-
-      # a.2 は数値、a.«2» は文字列。«a.b» は全体で一つの文字列。
-      parts = name.scan(/«[^»]*»|[^.]+/).map do |part|
-        if part.match?(/\A[0-9]+\z/)
-          part.to_i
-        elsif part.start_with?("«~#") && part.end_with?("»")
-          # Export.lean の保護を値の比較時だけ外す。%25BB は文字列 %BB に戻す。
-          part[3...-1].gsub("%BB", "»").gsub("%25", "%")
-        elsif part.start_with?("«") && part.end_with?("»")
-          part[1...-1]
-        else
-          part
-        end
-      end
+      parts = Names.components(name)
       kinds = parts.reverse_each.map { |part| part.is_a?(Integer) ? 0 : 1 }
       [kinds, parts]
     end
