@@ -502,7 +502,8 @@ module ParameterProbe
     expected << "PARAM sibling #{sibling_visible?}"
     expected << "PARAM nestedIndex fixed #{nested_index?(nat(0))}"
     expected << "PARAM nestedIndex local #{nested_index?(var(0))}"
-    %w[_nested _nested.X _nestedX Outer._nested.X].product(%i[header field]).each do |name, label|
+    names = %w[_nested _nested.X _nestedX Outer._nested.X «_nested».X «_nested.X» _nested.3 «_nested».«a.b»]
+    names.product(%i[header field]).each do |name, label|
       expected << "PARAM reserved #{name} #{label} #{reserved?(name, label)}"
     end
     %i[same other beta].product([false, true]).each do |label, flag|

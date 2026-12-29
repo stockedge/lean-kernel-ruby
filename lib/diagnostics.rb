@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "names"
+
 module MiniLean
   class Error < StandardError
     attr_reader :kind, :details, :context, :locals
@@ -194,7 +196,7 @@ module MiniLean
         shallowest[node] = depth
         if inductive && (node.first == "const" || node.first == "proj")
           reference = node[1]
-          reserved ||= reference == "_nested" || reference.start_with?("_nested.")
+          reserved ||= Names.first_component(reference) == "_nested"
         end
         case node
         in ["sort", level] if Levels.has_mvar?(level)

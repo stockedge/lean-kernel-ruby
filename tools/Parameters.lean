@@ -212,7 +212,10 @@ private def mutualProbe (different : Bool) : CoreM Unit := do
 #eval show CoreM Unit from do
   let env := (← getEnv).toKernelEnv
   let u := mkSort .one
-  for name in [`_nested, `_nested.X, `_nestedX, `Outer._nested.X] do
+  for (spelling, name) in [("_nested", `_nested), ("_nested.X", `_nested.X),
+      ("_nestedX", `_nestedX), ("Outer._nested.X", `Outer._nested.X),
+      ("«_nested».X", `«_nested».X), ("«_nested.X»", `«_nested.X»),
+      ("_nested.3", Name.num `_nested 3), ("«_nested».«a.b»", `«_nested».«a.b»)] do
     let ax := Declaration.axiomDecl {name, levelParams := [], type := u, isUnsafe := false}
     let .ok base := env.addDeclCore 1000000 1000 ax none | throwError "bad axiom"
     let field := mkConst name
@@ -220,7 +223,7 @@ private def mutualProbe (different : Bool) : CoreM Unit := do
     for (label, family) in [("header", InductiveType.mk `Guarded (bindParam field u) []),
         ("field", InductiveType.mk `Guarded u [ctor])] do
       let decl := Declaration.inductDecl [] 0 [family] false
-      IO.println s!"PARAM reserved {name} {label} {(base.addDeclCore 1000000 1000 decl none).isOk}"
+      IO.println s!"PARAM reserved {spelling} {label} {(base.addDeclCore 1000000 1000 decl none).isOk}"
 
 #eval show CoreM Unit from do
   let env := (← getEnv).toKernelEnv

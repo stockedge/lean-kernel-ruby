@@ -23,6 +23,15 @@ module MiniLean
       end
     end
 
+    # 予約名の判定には根に最も近い成分だけを使う。引用内のドットは区切らない。
+    def first_component(name)
+      return components(name).first if name.start_with?("«")
+      return nil if name == "[anonymous]"
+
+      first = name.partition(".").first
+      first.match?(/\A[0-9]+\z/) ? first.to_i : first
+    end
+
     # モジュール照会では末尾しか使わない。引用のない名前では分解を省く。
     def last_component(name)
       return components(name).last if name.end_with?("»")

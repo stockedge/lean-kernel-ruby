@@ -134,6 +134,10 @@ class ParameterTest < Minitest::Test
     %i[header field].each do |label|
       refute ParameterProbe.reserved?("_nested", label)
       refute ParameterProbe.reserved?("_nested.X", label)
+      refute ParameterProbe.reserved?("«_nested».X", label)
+      refute ParameterProbe.reserved?("«_nested».«a.b»", label)
+      refute ParameterProbe.reserved?("_nested.3", label)
+      assert ParameterProbe.reserved?("«_nested.X»", label)
       assert ParameterProbe.reserved?("_nestedX", label)
       assert ParameterProbe.reserved?("Outer._nested.X", label)
     end
@@ -141,13 +145,15 @@ class ParameterTest < Minitest::Test
 
   def test_reserved_projection_is_rejected_before_type_checking
     k = MiniLean::Checker.new
-    field = proj("_nested.X", 0, nat(1))
-    ctor = pi(field, const("Guarded"))
-    error = assert_raises(MiniLean::Error) do
-      k.inductive({ "Guarded" => [sort(1), { "make" => ctor }] })
+    %w[_nested.X «_nested».X].each do |name|
+      field = proj(name, 0, nat(1))
+      ctor = pi(field, const("Guarded"))
+      error = assert_raises(MiniLean::Error) do
+        k.inductive({ "Guarded" => [sort(1), { "make" => ctor }] })
+      end
+      assert_match(/reserved prefix/, error.message)
+      assert_equal "make", error.details[:name]
     end
-    assert_match(/reserved prefix/, error.message)
-    assert_equal "make", error.details[:name]
     assert k.declare("Guarded", sort(1))
   end
 

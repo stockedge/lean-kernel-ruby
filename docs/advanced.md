@@ -7535,3 +7535,35 @@ flowchart TD
 `ruby tools/trusted_import_probe.rb` の末尾に出る `ACCESS` 行の二つの真偽値は、
 順に直接の登録が成功したか、取り込み後の型比較が成功したかを示します。
 両方の安全性区分で `false true` になります。
+
+### 帰納型が参照できない名前を成分ごとに調べる
+
+カーネルは入れ子の帰納型を検査するとき、`_nested` で始まる階層に一時的な補助型を作ります。
+利用者の宣言からこの補助型に直接アクセスできると、補助型を元の型に戻す前後で
+同じ式の型が変わるおそれがあります。そこで補助型を作る前に、型と構成子の式を調べます。
+
+```mermaid
+flowchart TD
+  A["型と構成子の式をたどる"] --> B["定数名または射影の構造体名"]
+  B --> C["名前の最初の成分を読む"]
+  C --> D{"成分が _nested と一致するか"}
+  D -->|はい| E["予約された階層への参照を拒否"]
+  D -->|いいえ| F["次の参照を検査"]
+```
+
+Ruby の文字列で名前を渡すとき、`« »` は一つの成分を囲みます。
+次の表では、この予約名の検査だけに注目します。
+
+| 名前 | 最初の成分 | 結果 |
+|---|---|---|
+| `_nested.X` | `_nested` | 拒否 |
+| `«_nested».X` | `_nested` | 拒否 |
+| `_nested.3` | `_nested` | 拒否 |
+| `«_nested.X»` | `_nested.X` | 通過 |
+| `Outer._nested.X` | `Outer` | 通過 |
+
+[Names.first_component](../lib/names.rb) が引用符を読み、
+[validate_closed](../lib/diagnostics.rb) が予約された階層かどうかを判定します。
+射影 `proj(name, index, value)` の `name` は式の子ノードには現れないので、
+射影そのものを訪れたときに確認します。
+`ruby tools/parameter_probe.rb` の `PARAM reserved` 行で公式版と比較できます。
