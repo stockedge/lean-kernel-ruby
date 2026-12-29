@@ -43,6 +43,44 @@ module RegularProbe
     end
   end
 
+  def box_cases(counts = [8, 16, 512, 1024])
+    base = MiniLean::Prelude.new
+    box = const("EtaBox")
+    ctor = pi(sort(1), pi(var(0), app(box, var(1))))
+    base.inductive({ "EtaBox" => [pi(sort(1), sort(1)), { "EtaBox.mk" => ctor }] }, parameters: 1)
+    counts.flat_map do |count|
+      k = base.dup
+      layers = [const("Nat")]
+      count.times { layers << app(box, layers.last) }
+      type = layers.pop
+      original = k.declare("originalBox", type)
+      value = count.times.reduce(original) { |term, _| proj("EtaBox", 0, term) }
+      rebuild = ->(leaf) { layers.reduce(leaf) { |term, t| app(const("EtaBox.mk"), t, term) } }
+      rebuilt = rebuild.call(value)
+      pairs = { left: [original, rebuilt], right: [rebuilt, original], wrong: [original, rebuild.call(nat(0))] }
+      rows = pairs.map do |label, (a, b)|
+        "BOXETA #{count} #{label} #{k.kernel_is_def_eq?(a, b)}"
+      end
+
+      index = k.declare("boxOn", pi(type, sort(1)))
+      witness = k.declare("boxWitness", app(index, original))
+      lower = count / 8
+      [lower, lower + 1].each do |depth|
+        result = registration(k, app(index, rebuilt), witness, depth)
+        rows << "BOXDEPTH #{count} #{depth} #{result}"
+      end
+      rows
+    end
+  end
+
+  def registration(k, type, witness, depth)
+    k.add_decl_core(:definition, name: "etaResult", type: type, value: witness,
+                    hint: :opaque, max_rec_depth: depth)
+    "ok"
+  rescue MiniLean::DepthExceeded
+    "depth"
+  end
+
   def eta_cases(counts = [4, 8, 16, 512])
     base = MiniLean::Prelude.new
     n = const("Nat")
@@ -62,13 +100,7 @@ module RegularProbe
       witness = k.declare("etaWitness", app(index, fn))
       limits = count == 512 ? [1, 64, 65, 256] : [1, 2, 3, 256]
       limits.each do |depth|
-        result = begin
-          k.add_decl_core(:definition, name: "etaResult", type: app(index, expanded),
-                          value: witness, hint: :opaque, max_rec_depth: depth)
-          "ok"
-        rescue MiniLean::DepthExceeded
-          "depth"
-        end
+        result = registration(k, app(index, expanded), witness, depth)
         rows << "ETADEPTH #{count} #{depth} #{result}"
       end
       rows
@@ -78,8 +110,8 @@ module RegularProbe
   def compare
     out, status = Open3.capture2e("lean", File.join(__dir__, "Regular.lean"))
     abort out unless status.success?
-    official = out.lines.grep(/^(ETADEEP|ETADEPTH|PROJ|CALL) /).map(&:strip)
-    actual = eta_cases + projection_cases + cases
+    official = out.lines.grep(/^(BOXETA|BOXDEPTH|ETADEEP|ETADEPTH|PROJ|CALL) /).map(&:strip)
+    actual = box_cases + eta_cases + projection_cases + cases
     abort "Lean #{official - actual} Ruby #{actual - official}" unless official == actual
     puts actual
   end

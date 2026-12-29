@@ -7,6 +7,45 @@ structure ProbeWrap where
 def boxA (n : Nat) : ProbeWrap := ⟨n⟩
 def boxB (n : Nat) : ProbeWrap := ⟨n⟩
 
+structure EtaBox (α : Type) where
+  value : α
+
+-- 中身を取り出して、内側から同じ順序で箱を作り直す。
+#eval show CoreM Unit from do
+  let base ← getEnv
+  let ax := fun name type => Declaration.axiomDecl ⟨⟨name, [], type⟩, false⟩
+  for count in [8, 16, 512, 1024] do
+    let mut type := mkConst ``Nat
+    let mut layers := #[]
+    let original := mkConst `originalBox
+    let mut value := original
+    for _ in [:count] do
+      layers := layers.push type
+      type := mkApp (mkConst ``EtaBox) type
+      value := mkProj ``EtaBox 0 value
+    let .ok env := base.addDeclCore 0 10000 (ax `originalBox type) none | throwError "invalid box"
+    let rebuild := fun leaf => layers.foldl (fun x t => mkApp2 (mkConst ``EtaBox.mk) t x) leaf
+    let rebuilt := rebuild value
+    for (label, a, b) in [("left", original, rebuilt), ("right", rebuilt, original),
+                          ("wrong", original, rebuild (mkRawNatLit 0))] do
+      let answer ← ofExceptKernelException (Kernel.isDefEq env {} a b)
+      IO.println s!"BOXETA {count} {label} {answer}"
+    let family := mkForall `x .default type (mkSort .one)
+    let .ok env := env.addDeclCore 0 10000 (ax `boxOn family) none | throwError "invalid family"
+    let index := mkApp (mkConst `boxOn)
+    let .ok env := env.addDeclCore 0 10000 (ax `boxWitness (index original)) none
+      | throwError "invalid witness"
+    let decl := Declaration.defnDecl {
+      name := `etaResult, levelParams := [], type := index rebuilt,
+      value := mkConst `boxWitness, hints := .opaque, safety := .safe }
+    let lower := (count / 8).toUSize
+    for depth in [lower, lower + 1] do
+      let result := match env.addDeclCore 0 depth decl none with
+        | .ok _ => "ok"
+        | .error .deepRecursion => "depth"
+        | .error _ => "other"
+      IO.println s!"BOXDEPTH {count} {depth} {result}"
+
 -- 関数を n 回 η 展開した式を比較する。途中で左右の向きも交換する。
 #eval show CoreM Unit from do
   let base ← getEnv

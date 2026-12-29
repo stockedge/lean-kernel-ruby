@@ -340,7 +340,11 @@ module MiniLean
         args = args.map { |arg| shift(arg, missing) } + fresh
         b = app(shift(b, missing), *fresh)
       end
-      size.times.all? { |i| equal_terms?(proj(name, i, b), args[count + i], ctx) }
+      # フィールド自身が構造体なら、その比較でも η 展開が続く。
+      # 次のフィールドに戻る位置を保持しながら、深い比較は別の Fiber に渡す。
+      @comparisons.with_comparison_branch do
+        size.times.all? { |i| equal_terms?(proj(name, i, b), args[count + i], ctx) }
+      end
     end
 
     # η：関数を新しい変数に適用し、λ の本体と比較する。

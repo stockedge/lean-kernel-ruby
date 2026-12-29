@@ -90,6 +90,26 @@ class CheckerTest < Minitest::Test
     end
   end
 
+  def test_record_eta_resumes_at_the_second_field_after_deep_comparisons
+    # Layer α は中身 α と番号 Nat を持つ。外側の番号は最後に比較される。
+    layer = const("Layer")
+    ctor = pi(sort(1), pi(var(0), pi(@n, app(layer, var(2)))))
+    @k.inductive({ "Layer" => [pi(sort(1), sort(1)), { "Layer.mk" => ctor }] }, parameters: 1)
+    types = [@n]
+    512.times { types << app(layer, types.last) }
+    original = @k.declare("layers", types.pop)
+    inner = original
+    numbers = types.map do
+      number = proj("Layer", 1, inner)
+      inner = proj("Layer", 0, inner)
+      number
+    end
+    rebuilt = types.reduce(inner) { |value, type| app(const("Layer.mk"), type, value, numbers.pop) }
+    assert @k.kernel_is_def_eq?(original, rebuilt)
+    wrong_number = app(rebuilt[1], nat(0))
+    refute @k.kernel_is_def_eq?(original, wrong_number)
+  end
+
   def test_eta_keeps_the_outer_function_under_dependent_binders
     # f : {A : Type} → A → A。内側の x を導入した後は f が #2 になる。
     type = pi(sort(1), pi(var(0), var(1)), name: "A", info: :implicit)
