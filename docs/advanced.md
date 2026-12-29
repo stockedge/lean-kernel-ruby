@@ -7580,6 +7580,27 @@ flowchart TD
 ```
 
 注釈は型の意味を変えませんが、比較を始める位置は計算予算に影響します。
+
+注釈付きの式を `["mdata", data, body]` と表します。同じ配列を
+`data` と `body` の両方に渡しても、名前を無視してよい場所は異なります。
+
+```mermaid
+flowchart TD
+  M["mdata"] --> D["data  注釈"]
+  M --> B["body  式"]
+  D --> V["Metadata で包み、値をそのまま比較"]
+  B --> A["λ の表示名を除いて構造を比較"]
+  V --> S["両方一致すれば構造が一致"]
+  A --> S
+  S -->|注釈だけ違う| K["定義的等価性の判定では本体を比較"]
+```
+
+例えば `Nat` に付けた `borrowed` が片方だけ真なら、構造は異なります。
+本体はどちらも `Nat` なので定義的には等しくなります。
+`ruby tools/upstream.rb` の `METAEQ false true` はこの順に
+Lean の式の比較と `Kernel.isDefEq` を Ruby の結果と照合した記録です。
+配列が偶然 λ 式の形をしている場合は `test/context_test.rb` で試せます。
+
 [unfold_pair](../lib/delta.rb) は射影の対象に対して、最初に定義の展開を試します。
 その前に注釈を外すと、対象同士の比較に入る 1 回を数え落とします。
 

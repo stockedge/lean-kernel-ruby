@@ -7,6 +7,9 @@ module MiniLean
   # 同じ形の部分式に同じ番号を振る。配列を丸ごとハッシュ化すると、
   # 共有している証明を参照の数だけたどってしまう。
   class TermIndex
+    # 注釈の配列は式の子ではない。内容はそのまま比較し、束縛名も残す。
+    Metadata = Data.define(:value)
+
     def initialize(ignore_binder_names: false)
       @ignore_binder_names = ignore_binder_names
       # 一時的な式は検査中にも回収できる。番号は下の構造表で一意に決まる。
@@ -32,6 +35,9 @@ module MiniLean
           next
         end
         children = current.is_a?(Struct) ? current.to_a : current
+        if children.first == "mdata" && children.size == 3
+          children = ["mdata", Metadata.new(children[1]), children[2]]
+        end
         children.reverse_each do |child|
           stack << child if composite?(child) && !@by_object.key?(child)
         end

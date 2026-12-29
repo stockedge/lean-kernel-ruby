@@ -14,6 +14,10 @@ module MiniLean
     # 計算を行わずに式の構造を比べるときは、引数の表示名と暗黙指定を外す。
     def self.structure(term, memo = {}.compare_by_identity)
       return term unless term.is_a?(Array)
+      # 注釈には式と同じ形のデータも入る。名前を除くのは本体だけ。
+      if term in ["mdata", data, body]
+        return memo[term] ||= ["mdata", data, structure(body, memo)]
+      end
       memo[term] ||= begin
         parts = case term
                 in ["lam" | "pi", _, _, String, String] then term.take(3)

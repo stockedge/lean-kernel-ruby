@@ -53,6 +53,21 @@ class ContextTest < Minitest::Test
     assert_raises(MiniLean::Error) { @k.kernel_check(["mdata", annotation, var(0)]) }
   end
 
+  def test_alpha_comparison_preserves_names_in_metadata
+    x, y = %w[x y].map { |name| lam(sort(1), var(0), name: name) }
+    tagged = ->(data, body) { ["mdata", data, body] }
+    left = tagged.call(x, x)
+    renamed_body = tagged.call(x.dup, y)
+    renamed_data = tagged.call(y, x)
+    cache = MiniLean::ComparisonCache.new
+
+    assert cache.alpha_equal?(left, renamed_body)
+    refute cache.alpha_equal?(left, renamed_data)
+    assert_equal MiniLean::Terms.structure(left), MiniLean::Terms.structure(renamed_body)
+    refute_equal MiniLean::Terms.structure(left), MiniLean::Terms.structure(renamed_data)
+    assert @k.equal_terms?(left, renamed_data)
+  end
+
   def test_scoped_locals
     escaped = @k.assuming(sort(1)) do |a|
       @k.assuming(a) do |x|

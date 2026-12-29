@@ -85,6 +85,11 @@ lets.each do |line|
     key = { "str" => { "pre" => "anonymous", "str" => "borrowed" } }
     data = [[key, { "ofBool" => { "v" => true } }]]
     tagged = ["mdata", data, checker.const("Nat")]
+    other = ["mdata", [[key, { "ofBool" => { "v" => false } }]], checker.const("Nat")]
+    structural = MiniLean::ComparisonCache.new.alpha_equal?(tagged, other)
+    result = "METAEQ #{structural} #{checker.equal_terms?(tagged, other)}"
+    abort "metadata comparison mismatch" unless out.lines.grep(/^METAEQ /).map(&:strip) == [result]
+    puts result
     abort "metadata lost" unless term[1] == tagged && expected[1..2] == [tagged, tagged]
   end
   begin
