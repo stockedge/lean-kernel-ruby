@@ -36,7 +36,7 @@ module MiniLean
       result
     end
 
-    def install_recursors(group, params, levels, recursive)
+    def install_recursors(group, params, levels)
       # 相互帰納型が Prop になり得るときは、各型が空または単一分岐でも
       # データへの除去を許さない。全メンバーの結果宇宙は検査済みで等しい。
       restricted = if group.one?
@@ -81,10 +81,6 @@ module MiniLean
         end
         @recursors[name] = Recursor.new(params.size, prefix.size, inputs.size, family.name,
                                         !restricted, k_rule, rules)
-        # η 展開には構成子のフィールド数も必要なので、検査後に登録する。
-        if family.cases.one? && family.indices.empty? && !recursive
-          @records[family.name] = [params.size, branch.name, branch.fields.size]
-        end
       end
       # 相互再帰先をすべて登録してから、実際の簡約器で規則を検査する。
       with_levels(rec_levels) do

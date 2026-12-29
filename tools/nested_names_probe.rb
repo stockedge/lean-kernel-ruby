@@ -145,6 +145,46 @@ module NestedNamesProbe
     error.environment
   end
 
+  def eta_snapshot(mode)
+    u = sort(1)
+    box = const("EtaBox")
+    ctor = %i[field eta].include?(mode) ? pi(const("Nat"), box) : box
+    last = mode == :early ? const("MissingResult") : const("EtaOther")
+    group = { "EtaBox" => [u, { "EtaBox.mk" => ctor }],
+              "EtaOther" => [u, { "EtaBox.mk" => last }] }
+    MiniLean::Prelude.new.add_decl_core(:inductive, families: group)
+    raise "expected partial group"
+  rescue MiniLean::Error => error
+    expected = mode == :early ? :unknownConstant : :alreadyDeclared
+    raise unless error.kind == expected
+    error.environment
+  end
+
+  # v : P x を P y の値として登録し、宣言検査から x と y の比較を呼び出す。
+  def eta_rows
+    %i[early unit field eta].map do |mode|
+      env = eta_snapshot(mode)
+      box = const("EtaBox")
+      x = const("etaX")
+      y = mode == :eta ? app(const("EtaBox.mk"), proj("EtaBox", 0, x)) : const("etaY")
+      p = const("etaP")
+      { "etaX" => box, "etaY" => box, "etaP" => pi(box, sort(1)), "etaV" => app(p, x) }.each do |name, type|
+        env = env.add_decl_core(:axiom, name: name, type: type)
+      end
+      result = eta_result(env, app(p, y))
+      "NESTNAME eta #{mode} #{result}"
+    end
+  end
+
+  def eta_result(env, type)
+    env.add_decl_core(:definition, name: "etaW", type: type, value: const("etaV"), hint: :opaque)
+    "ok"
+  rescue MiniLean::Error => error
+    return "missing #{error.details.fetch(:name)}" if error.kind == :unknownConstant
+    raise unless error.kind == :declTypeMismatch
+    "mismatch"
+  end
+
   def level_rows
     env = MiniLean::Prelude.new
     t = sort(1)
@@ -223,7 +263,8 @@ module NestedNamesProbe
     output, status = Open3.capture2e("lean", File.join(__dir__, "NestedNames.lean"))
     abort output unless status.success?
     expected = output.lines.grep(/^NESTNAME /).map(&:strip)
-    actual = rows + snapshot_rows + flag_rows + reuse_rows + level_rows + order_rows + hash_rows + diagnostic_rows
+    actual = rows + snapshot_rows + flag_rows + reuse_rows + eta_rows +
+             level_rows + order_rows + hash_rows + diagnostic_rows
     abort "Lean #{expected} Ruby #{actual}" unless expected == actual
     puts actual
   end

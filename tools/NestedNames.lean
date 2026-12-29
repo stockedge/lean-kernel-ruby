@@ -117,6 +117,39 @@ private def arrow (a b : Expr) := mkForall `x .default a b
     | throwError "expected missing constructor"
   IO.println s!"NESTNAME projection self missing {missing}"
 
+-- 相互宣言が構成子の登録途中で止まったとき、登録済みの構造体を比較する。
+#eval show CoreM Unit from do
+  let base := (← getEnv).toKernelEnv
+  let u := mkSort .one
+  let box := mkConst `EtaBox
+  let other := mkConst `EtaOther
+  let ax := fun n t => Declaration.axiomDecl ⟨⟨n, [], t⟩, false⟩
+  for mode in ["early", "unit", "field", "eta"] do
+    let hasField := mode == "field" || mode == "eta"
+    let ctor := if hasField then arrow (mkConst ``Nat) box else box
+    let last := if mode == "early" then mkConst `MissingResult else other
+    let group := Declaration.inductDecl [] 0 [
+      ⟨`EtaBox, u, [⟨`EtaBox.mk, ctor⟩]⟩, ⟨`EtaOther, u, [⟨`EtaBox.mk, last⟩]⟩] false
+    let mut env ← match base.addDeclCore 0 1000 group none with
+      | .error (.alreadyDeclared snap _) | .error (.unknownConstant snap _) => pure snap
+      | _ => throwError "expected partial group"
+    let x := mkConst `etaX
+    let y := if mode == "eta" then mkApp (mkConst `EtaBox.mk) (mkProj `EtaBox 0 x)
+             else mkConst `etaY
+    let p := mkConst `etaP
+    for decl in [ax `etaX box, ax `etaY box, ax `etaP (arrow box u), ax `etaV (mkApp p x)] do
+      let .ok next := env.addDeclCore 0 1000 decl none | throwError "cannot extend snapshot"
+      env := next
+    let probe := Declaration.defnDecl {
+      name := `etaW, levelParams := [], type := mkApp p y, value := mkConst `etaV
+      hints := .opaque, safety := .safe }
+    let result ← match env.addDeclCore 0 1000 probe none with
+      | .ok _ => pure "ok"
+      | .error (.unknownConstant _ n) => pure s!"missing {n}"
+      | .error (.declTypeMismatch ..) => pure "mismatch"
+      | _ => throwError "unexpected comparison result"
+    IO.println s!"NESTNAME eta {mode} {result}"
+
 -- 構築子がない場合、宇宙引数や安全性の誤りは復元後の再検査で初めて見える。
 #eval show CoreM Unit from do
   let base := (← getEnv).toKernelEnv

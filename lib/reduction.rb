@@ -326,7 +326,12 @@ module MiniLean
     def unit_like_types(a, b, ctx)
       type = whnf(known_type(a, ctx), ctx)
       head, = spine(type)
-      return unless head.first == "const" && @records[head[1]]&.last == 0
+      return unless head.first == "const"
+      _, ctor, fields = @records[head[1]]
+      return unless ctor
+      # 相互宣言の途中では同名の構成子が別の型で先に登録されている場合もある。
+      fields = constant_info(ctor).details[:fields] if fields.nil?
+      return unless fields == 0
       NextPair.new(type, known_type(b, ctx))
     end
 
@@ -336,7 +341,7 @@ module MiniLean
       level_params(head[1]) unless @schemes.key?(head[1]) || @types.key?(head)
       name = @family_details.dig(head[1], :inductive)
       count, ctor, size = @records[name]
-      return false unless ctor == head[1] && args.size <= count + size
+      return false unless ctor == head[1] && size && args.size <= count + size
       # フィールドが空でも、型の引数がさらに構造体の値を含むことがある。
       # 型の比較からフィールドの比較まで、同じ戻り先を保つ。
       @comparisons.with_comparison_branch do

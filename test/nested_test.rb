@@ -79,6 +79,15 @@ class NestedTest < Minitest::Test
     ], NestedNamesProbe.flag_rows
   end
 
+  def test_structure_equality_depends_on_constructor_registration
+    assert_equal [
+      "NESTNAME eta early missing EtaBox.mk",
+      "NESTNAME eta unit ok",
+      "NESTNAME eta field mismatch",
+      "NESTNAME eta eta ok"
+    ], NestedNamesProbe.eta_rows
+  end
+
   def test_exception_environment_reuses_the_registered_container_header
     assert_equal [
       "NESTNAME reuse early missing SnapBox.node",

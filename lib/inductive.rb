@@ -43,9 +43,9 @@ module MiniLean
         flags = recursion_flags(expanded)
         recursive, reflexive = flags
         parents = group.take(families.size)
-        register_family_headers(expanded, levels, group, parameters)
+        register_family_headers(expanded, levels, group, parameters, recursive: recursive)
         check_constructors(expanded, group, params, levels)
-        install_recursors(group, params, levels, recursive)
+        install_recursors(group, params, levels)
         expanded = nil
         restore_nested(group, auxiliaries, params) unless auxiliaries.empty?
         if parameters.positive?
@@ -224,13 +224,14 @@ module MiniLean
           # 同じコンストラクタ内では、引数と戻り値に現れる T α の検査結果を共有する。
           with_comparisons { infer(type) }
           family.cases << analyze_branch(group, family, params, name, type, levels)
-          pending << [name, type]
+          pending << [name, type, family.name, family.cases.last.fields.size]
         end
       end
       # 別の型に属する構成子どうしの衝突は、全員の検査後、登録時に分かる。
-      pending.each do |name, type|
+      pending.each do |name, type, owner, fields|
         check_name(name)
         @schemes[name] = [levels, type, nil]
+        @records[owner] = [params.size, name, fields] if @records.key?(owner)
       end
     end
 
@@ -275,7 +276,7 @@ module MiniLean
     end
 
     # 全員の型を検査し終えてから登録する。polymorphic を通すと infer が二重になる。
-    def register_family_headers(families, levels, group, parameter_count)
+    def register_family_headers(families, levels, group, parameter_count, recursive:)
       closed_declaration!
       universes = levels.dup.freeze
       families.each_with_index do |(name, (type, constructors)), index|
@@ -283,7 +284,11 @@ module MiniLean
         @schemes[name] = [universes, type, nil]
         # 構成子の型が未検査でも名前は分かる。射影時にその名前で型を引く。
         if constructors.size == 1
-          @projections[name] = [parameter_count, constructors.first.first, group[index].indices.size]
+          ctor = constructors.first.first
+          indices = group[index].indices.size
+          @projections[name] = [parameter_count, ctor, indices]
+          # nil は構成子をまだ登録していない印。フィールドがない場合の 0 と区別する。
+          @records[name] = [parameter_count, ctor, nil] if indices.zero? && !recursive
         end
       end
     end
