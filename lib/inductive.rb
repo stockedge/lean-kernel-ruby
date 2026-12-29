@@ -15,7 +15,8 @@ module MiniLean
     # 重複名も検査できるように、どちらの Hash もペアの配列で渡せる。
     # 共通の先頭引数だけをパラメータとして扱う。
     def inductive(families, parameters: 0, levels: [], container: nil, unsafe: false)
-      previous = [@safety, @remaining_delta]
+      previous = [@safety, @remaining_delta, @container_index]
+      @container_index = nil
       if unsafe
         @safety = :unsafe
         @remaining_delta = nil
@@ -58,7 +59,7 @@ module MiniLean
       @family_details.merge!(details)
       committed = true
     ensure
-      @safety, @remaining_delta = previous
+      @safety, @remaining_delta, @container_index = previous
       @schemes, @recursors, @records, @containers, @projections = saved if saved && !committed
     end
 
@@ -157,6 +158,7 @@ module MiniLean
           seen[name] = true
           check_name(name)
           infer(type)
+          type = restore_containers(type, group, params)
           family.cases << analyze_branch(group, family, params, name, type, levels)
           pending << [name, type]
         end
@@ -252,7 +254,7 @@ module MiniLean
         next unless family.specialization
         size = family.indices.size
         next if args.size < size
-        next unless app(head, *args.take(args.size - size)) == family.specialization
+        next unless same_container?(app(head, *args.take(args.size - size)), family.specialization)
         indices = args.last(size)
         return nil if indices.any? { |index| occurs?(index, group) }
         return [family, indices]

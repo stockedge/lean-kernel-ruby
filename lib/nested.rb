@@ -68,8 +68,41 @@ module MiniLean
       end
       template.siblings.each do |name|
         instance = app(const(name, *head[2]), *args)
-        found << instance unless found.include?(instance)
+        found << instance unless found.any? { |other| same_container?(instance, other) }
       end
+    end
+
+    # 補助型を選ぶときは束縛名と暗黙指定だけを無視し、β 簡約は行わない。
+    def container_id(term)
+      @container_index ||= TermIndex.new(ignore_binder_names: true)
+      @container_index.id(term)
+    end
+
+    def same_container?(left, right) = container_id(left) == container_id(right)
+
+    # 同じ補助型を元の式に戻すと、すべての出現が最初の束縛名を持つ。
+    # 共通パラメータを外側の変数番号に戻し、各フィールドの深さに合わせる。
+    def restore_containers(type, group, params)
+      instances = group.filter_map(&:specialization)
+      return type if instances.empty?
+
+      templates = instances.map do |instance|
+        params.reverse_each.with_index do |(x, *), i|
+          instance = abstract_local(instance, x, i)
+        end
+        instance
+      end
+      by_depth = Hash.new do |table, depth|
+        table[depth] = templates.to_h do |template|
+          shifted = shift(template, depth - params.size)
+          [container_id(shifted), shifted]
+        end
+      end
+      replace = lambda do |term, depth|
+        next unless term.first == "app" && depth >= params.size
+        by_depth[depth][container_id(term)]
+      end
+      rewrite_atoms(type, 0, {}, replace: replace) { |atom, _| atom }
     end
 
     def specialize_signature(ctor, head, actuals)
@@ -83,7 +116,8 @@ module MiniLean
       template = @containers.fetch(head[1])
       template.constructors.each do |ctor|
         signature = specialize_signature(ctor, head, actuals)
-        branch = analyze_branch(group, nested, params, ctor, close(params, signature), levels)
+        restored = restore_containers(close(params, signature), group, params)
+        branch = analyze_branch(group, nested, params, ctor, restored, levels)
         branch.constructor = app(const(ctor, *head[2]), *actuals)
         nested.cases << branch
       end

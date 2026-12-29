@@ -11,6 +11,44 @@ class NestedTest < Minitest::Test
     @n = const("Nat")
   end
 
+  def test_two_lists_of_functions_share_the_same_induction_hypothesis_type
+    tree = const("BranchTree")
+    fn = pi(@n, tree, name: "i")
+    list = const("List", 0)
+    first = app(list, fn)
+    second = app(list, pi(@n, tree, name: "j", info: :implicit))
+    ctor = pi(first, pi(second, tree))
+    @k.inductive({ "BranchTree" => [sort(1), { "BranchTree.mk" => ctor }] })
+
+    empty = app(const("List.nil", 0), fn)
+    value = app(const("BranchTree.mk"), empty, empty)
+    # 二つ目のリストに対する帰納法の仮定を返す。
+    node = lam(first, lam(second, lam(@n, lam(@n, var(0)))))
+    cons = lam(fn, lam(first, lam(pi(@n, @n), lam(@n, var(0)))))
+    result = app(const("BranchTree.rec", 1), lam(tree, @n), lam(first, @n), node, nat(7), cons, value)
+    assert @k.check(result, @n)
+    assert_equal nat(7), @k.whnf(result)
+    refute @k.contains_constant?("BranchTree.rec_2")
+  end
+
+  def test_nested_binders_keep_both_outer_parameters
+    tree = const("Pairs")
+    list = const("List", 0)
+    header = pi(sort(1), pi(sort(1), sort(1)))
+    # α, β の内側で前のフィールドを一つ越えると、両方の番号が 1 増える。
+    field = lambda do |offset, name|
+      result = app(tree, var(offset + 2), var(offset + 1))
+      app(list, pi(var(offset + 1), result, name: name))
+    end
+    signature = lambda do |name|
+      fields = pi(field.call(0, "i"), pi(field.call(1, name), app(tree, var(3), var(2))))
+      pi(sort(1), pi(sort(1), fields))
+    end
+    @k.inductive({ "Pairs" => [header, { "Pairs.mk" => signature.call("j") }] }, parameters: 2)
+    assert_equal signature.call("i"), @k.constant_info("Pairs.mk").type
+    assert_equal 1, @k.constant_info("Pairs").details[:nested]
+  end
+
   def test_nested_list
     list = const("Chain")
     empty = forall(sort(1)) { |a| app(list, a) }

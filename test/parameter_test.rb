@@ -6,6 +6,16 @@ require_relative "../tools/parameter_probe"
 class ParameterTest < Minitest::Test
   include MiniLean::Terms
 
+  def test_nested_recursor_sharing_depends_on_structure_before_beta_reduction
+    assert_equal [
+      "PARAM containers same 1 2 3 false i/false i/false",
+      "PARAM containers rename 1 2 3 false i/false i/false",
+      "PARAM containers implicit 1 2 3 false i/false i/false",
+      "PARAM containers beta 2 3 5 true x/false x/false",
+      "PARAM containers different 2 3 5 true x/false x/false"
+    ], ParameterProbe.container_cases
+  end
+
   def test_nested_parameter_cannot_capture_a_constructor_field
     assert ParameterProbe.nested_index?(nat(0))
     refute ParameterProbe.nested_index?(var(0))

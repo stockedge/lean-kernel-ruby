@@ -63,7 +63,7 @@ module MiniLean
     end
 
     # 変数の代入と、局所変数を束縛する操作で同じ反復走査を使う。
-    private def rewrite_atoms(root, depth, memo)
+    private def rewrite_atoms(root, depth, memo, replace: nil)
       stack = [[root, depth, false]]
       until stack.empty?
         term, current, rebuild = stack.pop
@@ -72,7 +72,9 @@ module MiniLean
         next if layer.key?(term)
 
         children = VARIABLE_CHILDREN[term.first]
-        if memo[:skip_bound] && @comparisons&.closed_at?(term, current)
+        if replace && !rebuild && (replacement = replace.call(term, current))
+          layer[term] = replacement
+        elsif memo[:skip_bound] && @comparisons&.closed_at?(term, current)
           layer[term] = term
         elsif !children
           result = yield term, current

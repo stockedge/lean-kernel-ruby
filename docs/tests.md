@@ -75,12 +75,14 @@ c1 =?= c2 -> true
 
 `ruby tools/parameter_probe.rb` で単独実行できる。upstream.rb の末尾からも呼び出す。[Parameters.lean](../tools/Parameters.lean) は式を組み立てて Environment.addDeclCore に渡す。各ケースで元の環境を使うため、同じ名前の再登録による失敗を避けられる。
 
-[比較コード](../tools/parameter_probe.rb) は PARAM の全95行を照合する。
+[比較コード](../tools/parameter_probe.rb) は PARAM の全100行を照合する。
 最初の4例では構成子のパラメータの型と戻り値の引数をそれぞれ恒等関数で包むかを変える。
 mutual の2例では二番目の型で共通パラメータの型を Nat に変更するかを変える。
 field の deep と deepNegative は注釈を2,048段重ね、safe と unsafe の判定、分岐の引数数、
 再帰性を比較する。invalid の11例では例外の種類と、other の場合は診断文も照合する。
 深い式の走査と診断順序は発展編第153節を参照。
+containers の5例では補助型、motive、分岐の数、二番目の補助再帰子の有無、
+構成子と再帰子に保存された束縛名と暗黙指定を比較する。発展編第154節で計算例を示す。
 
 ## 定義的等価性を直接比較する
 

@@ -5321,3 +5321,64 @@ p abstract_local(term, x)
 先頭に Π がない宣言では引数不足です。`2^63` は個数自体が上限を超えます。
 Ruby 版では最初に個数の上限を検査し、次に実際の束縛数と比較してから
 `Array#take` を呼びます。これで Windows でも Ruby の `RangeError` を避けられます。
+
+## 154. 二つのリストが一つの補助再帰子を共有する条件
+
+左右のフィールドに、自然数を受け取って木を返す関数のリストを持つ木を考えます。
+次の例では左の関数の引数を i、右を j と書きました。
+
+```lean
+inductive BranchTree where
+  | mk : List ((i : Nat) → BranchTree) → List ((j : Nat) → BranchTree) → BranchTree
+
+#check @BranchTree.rec
+
+noncomputable def rightResult (t : BranchTree) : Nat :=
+  BranchTree.rec (motive_1 := fun _ => Nat) (motive_2 := fun _ => Nat)
+    (fun _ _ _ right => right) 7 (fun _ _ _ tail => tail) t
+
+example : rightResult (.mk [] []) = 7 := rfl
+```
+
+`#check` の出力には二つの motive があります。motive は各入力に対する結果の型を指定します。
+`motive_1` は木に、`motive_2` は左右どちらのリストにも使います。
+ここでは両方の結果を自然数にしています。
+
+```mermaid
+flowchart TD
+  A["BranchTree.mk 左 右"] --> B["木の分岐"]
+  L["左のリスト"] --> R["BranchTree.rec_1"]
+  S["右のリスト"] --> R
+  R --> N["空なら 7"]
+  R --> C["要素があれば残りの結果を返す"]
+  R -->|左の結果| B
+  R -->|右の結果| B
+  B --> D["右の結果を選ぶ"]
+```
+
+共有するのは計算規則です。木の分岐には、左と右それぞれの帰納法の仮定が渡ります。
+空のリストを二つ渡すと、右の結果は 7 です。Lean 4.37.1 のコード生成器は
+この再帰子の直接呼び出しに対応していないので、`noncomputable` を付けました。
+最後の行ではカーネルが定義を展開して等しさを確認します。
+
+### Ruby でどのように同じ型を見つけるか
+
+[`container_id`](../lib/nested.rb) は一つの帰納型宣言の中で、束縛名と暗黙指定を
+無視した式に番号を付けます。最初のフィールドを `List ((i : Nat) → BranchTree)`
+に固定して、二番目を変えた場合の結果は次のとおりです。
+
+| 二番目の要素型 | 補助再帰子 | motive | 分岐 |
+|---|---:|---:|---:|
+| `(j : Nat) → BranchTree` | 1 | 2 | 3 |
+| `{i : Nat} → BranchTree` | 1 | 2 | 3 |
+| `Nat → (fun X : Type => X) BranchTree` | 2 | 3 | 5 |
+| `Bool → BranchTree` | 2 | 3 | 5 |
+
+三行目の結果型は β 簡約すれば `BranchTree` になります。補助型を選ぶ時点では
+まだ関数適用が残っているので、別の番号が付きます。リストの種類が一つ増えると、
+空リストと先頭要素を持つリストの二つの分岐が増えます。
+
+同じ番号を使う場合、構成子と再帰子の型には最初に見つけた名前 i が残ります。
+`restore_containers` は、外側の型パラメータがある場合に、フィールドの位置に応じて
+変数番号をずらしてから置き換えます。[Ruby テスト](../test/nested_test.rb) では
+型パラメータが二つある例と、上の計算で 7 が得られる例を検査します。

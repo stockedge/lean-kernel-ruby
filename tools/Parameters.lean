@@ -234,3 +234,29 @@ private def mutualProbe (different : Bool) : CoreM Unit := do
       | .error _ => "unexpected"
       | .ok _ => "accepted"
     IO.println s!"PARAM invalid {label} {result}"
+
+-- 二つの List に対して同じ補助再帰子を使えるか。
+#eval show CoreM Unit from do
+  let env := (← getEnv).toKernelEnv
+  let tree := mkConst `BranchTree
+  let n := mkConst ``Nat
+  let list := mkApp (mkConst ``List [.zero])
+  let first := mkForall `i .default n tree
+  let beta := identityApp (mkSort .one) tree
+  for (label, second) in [("same", first), ("rename", mkForall `j .default n tree),
+      ("implicit", mkForall `i .implicit n tree), ("beta", bindParam n beta),
+      ("different", bindParam (mkConst ``Bool) tree)] do
+    let ctor := Constructor.mk `BranchTree.mk (bindParam (list first) (bindParam (list second) tree))
+    let decl := Declaration.inductDecl [] 0 [⟨`BranchTree, mkSort .one, [ctor]⟩] false
+    let .ok child := env.addDeclCore 1000000 10000 decl none | throwError "failed {label}"
+    let some (.inductInfo info) := child.find? `BranchTree | throwError "missing family"
+    let some (.recInfo recInfo) := child.find? `BranchTree.rec | throwError "missing recursor"
+    let extra := (child.find? `BranchTree.rec_2).isSome
+    let mut body := recInfo.type
+    for _ in [:recInfo.numMotives] do
+      body := body.bindingBody!
+    let some ctorInfo := child.find? `BranchTree.mk | throwError "missing constructor"
+    let describe := fun (sig : Expr) =>
+      let elem := sig.bindingBody!.bindingDomain!.appArg!
+      s!"{elem.bindingName!}/{elem.binderInfo.isImplicit}"
+    IO.println s!"PARAM containers {label} {info.numNested} {recInfo.numMotives} {recInfo.numMinors} {extra} {describe ctorInfo.type} {describe body.bindingDomain!}"

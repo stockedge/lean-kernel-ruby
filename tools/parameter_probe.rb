@@ -229,6 +229,34 @@ module ParameterProbe
     end
   end
 
+  def container_cases
+    parent = MiniLean::Prelude.new
+    tree = const("BranchTree")
+    n = const("Nat")
+    first = pi(n, tree, name: "i")
+    variants = {
+      same: first, rename: pi(n, tree, name: "j"), implicit: pi(n, tree, name: "i", info: :implicit),
+      beta: pi(n, app(lam(sort(1), var(0)), tree), name: "x"), different: pi(const("Bool"), tree, name: "x")
+    }
+    variants.map do |label, second|
+      list = const("List", 0)
+      ctor = pi(app(list, first), pi(app(list, second), tree))
+      group = { "BranchTree" => [sort(1), { "BranchTree.mk" => ctor }] }
+      child = parent.add_decl_core(:inductive, families: group)
+      family = child.constant_info("BranchTree").details
+      rec = child.constant_info("BranchTree.rec").details
+      extra = child.contains_constant?("BranchTree.rec_2")
+      body = child.constant_info("BranchTree.rec").type
+      rec[:motives].times { body = body[2] }
+      describe = lambda do |signature|
+        element = signature[2][1][2]
+        "#{element[3]}/#{element[4] == 'implicit'}"
+      end
+      fields = [child.constant_info("BranchTree.mk").type, body[1]].map(&describe)
+      "PARAM containers #{label} #{family[:nested]} #{rec[:motives]} #{rec[:minors]} #{extra} #{fields.join(' ')}"
+    end
+  end
+
   def compare
     require "open3"
     out, status = Open3.capture2e("lean", File.join(__dir__, "Parameters.lean"))
@@ -240,6 +268,7 @@ module ParameterProbe
     [false, true].each { |d| expected << "PARAM mutual #{d} #{mutual?(d)}" }
     expected.concat(header_cases)
     expected.concat(invalid_cases)
+    expected.concat(container_cases)
     expected.concat(field_cases)
     [%i[u], %i[u u_1], %i[result], %i[succ max imax], %i[u u]].each do |params|
       expected << "PARAM fresh #{params.join(',')} #{fresh_level(params)}"
