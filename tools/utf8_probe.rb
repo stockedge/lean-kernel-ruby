@@ -159,7 +159,7 @@ module Utf8Probe
     end
     rows_core, = ModuleReplay.export("Init.Core")
     CheckedBitVec.compare(rows_core)
-    CheckedChar.compare(rows_core)
+    CheckedChar.compare(rows_core, k)
     replay = ModuleReplay.new(ModuleReplay.merge_modules(rows_core))
     roots = %w[String.ofList Char.ofNat rfl]
     result = replay.run(roots: roots)

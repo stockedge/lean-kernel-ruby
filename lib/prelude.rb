@@ -4,6 +4,7 @@ require_relative "checker"
 require_relative "fixed_width"
 require_relative "numeric_classes"
 require_relative "decisions"
+require_relative "scalar_logic"
 
 module MiniLean
   # Eq・Subtype・List も利用者の定義と同じ帰納型検査を通す。
@@ -11,6 +12,7 @@ module MiniLean
     include FixedWidth
     include NumericClasses
     include Decisions
+    include ScalarLogic
 
     def initialize(nat_max_bytes: NatSize.configured_bytes)
       # 通常の whnf では巨大な加算も一段で表示できるようにする。
@@ -56,6 +58,8 @@ module MiniLean
       inductive({ "List" => [pi(element, element), constructors] }, parameters: 1, levels: [:u])
       install_fixed_width
       install_decisions
+      install_scalar_logic
+      install_char
       install_string_record
     end
 

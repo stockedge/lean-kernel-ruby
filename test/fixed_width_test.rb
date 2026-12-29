@@ -46,9 +46,16 @@ class FixedWidthTest < Minitest::Test
   def test_character_proof_cannot_certify_a_surrogate
     refute @k.find_constant("MiniLean.scalar")
     refute @k.find_constant("MiniLean.scalarValid")
-    proof = app(const("Eq.refl", 1), const("Bool"), const("Bool.true"))
+    point = nat(0xe000)
+    terms = MiniLean::CharTerms
+    bounds = app(const("And.intro"), terms.above_gap(point), terms.below_limit(point),
+                 terms.prove_lt(nat(0xdfff), point), terms.prove_lt(point, nat(0x110000)))
+    proof = app(const("Or.inr"), terms.low(point), terms.high(point), bounds)
     make = ->(n) { app(const("Char.mk"), app(const("UInt32.ofNat"), nat(n)), proof) }
     assert @k.check(make.call(0xe000), const("Char"))
+    assert @k.check(app(const("Char.ofNatAux"), point, proof), const("Char"))
+    refl = app(const("Eq.refl", 1), const("Bool"), const("Bool.true"))
+    assert_raises(MiniLean::Error) { @k.infer(app(const("Char.ofNatAux"), point, refl)) }
     [0xd800, 0xdfff, 0x110000].each do |code|
       assert_raises(MiniLean::Error) { @k.infer(make.call(code)) }
     end

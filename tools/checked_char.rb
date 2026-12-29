@@ -1,27 +1,26 @@
 # frozen_string_literal: true
 
 require_relative "module_replay"
-require_relative "../lib/char_terms"
+require_relative "../lib/prelude"
 
 module CheckedChar
   extend MiniLean::Terms
   module_function
 
-  def compare(rows)
+  def compare(rows, textbook = MiniLean::Prelude.new)
     replay = ModuleReplay.new(ModuleReplay.merge_modules(rows))
-    roots = %w[Char.ofNat UInt32.toNat Or.elim And.right Nat.lt_trans]
+    roots = %w[Char.ofNat UInt32.toNat Or.elim And.right Nat.lt_trans BitVec.ofNatLT]
     replay.run(roots: roots, compare_metadata: true).each do |name, (status, detail)|
       raise "#{name}: #{status} #{detail}" unless %w[checked generated].include?(status)
     end
     kernel = replay.checker
     terms = MiniLean::CharTerms
-    predicate = lambda_of(const("Nat")) { |n| terms.valid(n) }
-    pack = lambda_of(const("Nat")) do |n|
-      lambda_of(terms.valid(n)) { |h| terms.pack(n, h) }
+    # 教材で実際に登録した本体を、公式の型と依存宣言で再検査する。
+    functions = %w[BitVec.ofNatLT Nat.isValidChar UInt32.isValidChar Char.ofNatAux Char.ofNat]
+    functions.each do |name|
+      compare_definition(kernel, name, textbook.constant_info(name).value)
     end
-    compare_definition(kernel, "Nat.isValidChar", predicate)
-    compare_definition(kernel, "Char.ofNatAux", pack)
-    convert = compare_definition(kernel, "Char.ofNat", terms.of_nat)
+    convert = const("MiniLean.Char.ofNat")
 
     # D800 は下側の区間に入らない。反射律ではこの不等式を証明できない。
     gap = nat(0xd800)
@@ -37,7 +36,7 @@ module CheckedChar
       expected = (0xd800..0xdfff).cover?(x) || x > 0x10ffff ? 0 : x
       raise "wrong scalar #{x}" unless kernel.equal_terms?(app(const("UInt32.toNat"), proj("Char", 0, actual)), nat(expected))
     end
-    puts "CHAR matched 3 functions and 9 scalar values, rejected invalid proof"
+    puts "CHAR matched #{functions.size} functions and 9 scalar values, rejected invalid proof"
   end
 
   def compare_definition(kernel, name, body)

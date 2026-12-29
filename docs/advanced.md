@@ -4401,42 +4401,33 @@ flowchart TD
 
 Ruby の `Integer#chr` で文字に変換できても、Lean の `Char.mk` に渡すには
 もう一つ、値が有効な Unicode スカラー値であるという証拠が要る。
-[教材用の定義](../lib/fixed_width.rb) では、真偽値を返す式を
-`scalar_test` で組み立て、結果が `Bool.true` に等しいことを命題とする。
+[教材用の定義](../lib/fixed_width.rb) でも公式版と同じく、次の命題を使う。
 
-```mermaid
-flowchart TD
-  A["自然数 n"] --> B{"n ≤ 0x10FFFF"}
-  B -->|いいえ| Z["値 0 とその妥当性の証明"]
-  B -->|はい| C["v = UInt32.ofNat n"]
-  C --> D{"v.toNat が 0〜D7FF または E000〜10FFFF か"}
-  D -->|いいえ| Z
-  D -->|はい| E["h は test = true の証明"]
-  E --> F["Char.mk v h"]
+```lean
+example (n : Nat) : n.isValidChar ↔
+    n < 0xd800 ∨ (0xdfff < n ∧ n < 0x110000) := Iff.rfl
 ```
-
-最初の判定を省いてしまうと、`2^32 + 65` は 32 ビットに縮めた時点で
-65 になり、無効な値から文字 A ができてしまう。先に上限を調べると
-この入力は 0 になる。二度目の判定は構築子に実際に渡す値に対して行う。
 
 ### 分岐の中で証明を使う
 
-`test` を二度目の判定式とする。`Bool.rec` の戻り値の型を
-`fun b => test = b → Char` と指定すると、各枝は証明を一つ受け取る関数になる。
+[ScalarLogic](../lib/scalar_logic.rb) では自然数の比較から複合命題の判定を作る。
+Ruby で条件を評価してしまうと、まだ値が分からない変数について証明を作れない。
+そこで `split_decision` は各枝を Ruby のラムダで受け取り、
+Lean の証明を引数に取る関数に変換する。
 
-| 枝 | 受け取る証明 | 返す文字 |
+| 命題 | 真のときに渡す証明 | 偽のときに渡す証明 |
 | --- | --- | --- |
-| false | `test = false` | 0 の妥当性は計算で確かめ、反射律で証明する |
-| true | `h : test = true` | `Char.mk v h` |
+| p ∧ q | 二つの証明を And.intro で組にする | 組から片方を取り出して反例と矛盾させる |
+| p ∨ q | 成立した側を Or.inl または Or.inr で示す | Or.elim で場合分けし、どちらからも矛盾を導く |
 
-分岐の結果は `test = test → Char` という型の関数だ。最後に
-`Eq.refl test` を渡すと文字が得られる。[負例](../test/fixed_width_test.rb)
-ではサロゲートに `true = true` の証明を添える。期待される命題は
-`false = true` に簡約されるので、カーネルは構築を拒否する。
+`Char.ofNat` の `dite` は、有効な場合に限って `Char.ofNatAux n h` を呼ぶ。
+先に 32 ビットに縮めると、`2^32 + 65` が 65 になって文字 A に化ける。
+自然数の段階で検査するので、この入力に対しては NUL が返る。
 
-公式版の `Nat.isValidChar` は不等式を論理和と論理積で結ぶ。
-教材用環境では同じ範囲を真偽値で判定するため、命題と証明項の形には差がある。
-公式モジュールの再検査では、そのモジュールの依存先にある公式の定義を使う。
+[負例](../test/fixed_width_test.rb) では 0xE000 が有効である証明を
+サロゲートの 0xD800 に流用しようとして拒否される。0xE000 自身にも
+`true = true` だけを渡すことはできない。必要な型は論理和だからだ。
+
 `ruby tools/utf8_probe.rb` で、境界を含む15例の符号化結果と、
 文字列リテラルから取り出した UTF-8 妥当性の証明を比較できる。
 
@@ -4446,9 +4437,9 @@ flowchart TD
 
 ### 公式の型で文字を組み立てる
 
-上の最小環境では真偽値を使った。ここからは `ruby tools/checked_char.rb` で
-Lean 4.37.1 の Init.Prelude から依存宣言を読み込み、同じ問題を
-[CharTerms](../lib/char_terms.rb) で解く。公式の `Nat.isValidChar n` は
+ここからは `ruby tools/checked_char.rb` で
+Lean 4.37.1 の Init.Prelude から依存宣言を読み込み、教材の初期環境に登録した
+[文字変換の定義](../lib/char_terms.rb) を再検査する。公式の `Nat.isValidChar n` は
 二つの区間のどちらかに入るという命題だ。図の数値はすべて16進数で示す。
 
 ```mermaid

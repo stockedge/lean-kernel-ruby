@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "bitvec_terms"
+require_relative "char_terms"
 
 module MiniLean
   module FixedWidth
@@ -10,7 +11,6 @@ module MiniLean
       install_fin
       install_bitvec
       [8, 16, 32, 64].each { |width| install_uint(width) }
-      install_char
     end
 
     def install_fin
@@ -55,6 +55,11 @@ module MiniLean
       lemma = declare("MiniLean.modPowBound", BitVecTerms.bound)
       body = BitVecTerms.of_nat(lemma)
       declare("BitVec.ofNat", forall(n) { |w| pi(n, app(bv, w)) }, body)
+      w, x, h = local, local, local
+      args = [[w, n, "w"], [x, n, "x"], [h, app(const("Nat.lt"), x, capacity(w)), "h"]]
+      bounded = app(const("Fin.mk"), capacity(w), x, h)
+      declare("BitVec.ofNatLT", close(args, app(bv, w)),
+              close(args, app(const("BitVec.ofFin"), w, bounded), "lam"))
     end
 
     def install_uint(width)
@@ -75,7 +80,7 @@ module MiniLean
       n = const("Nat")
       u = const("UInt32")
       char = const("Char")
-      predicate = lambda_of(n) { |x| true_proposition(scalar_test(x)) }
+      predicate = lambda_of(n) { |x| CharTerms.valid(x) }
       declare("Nat.isValidChar", pi(n, sort(0)), predicate)
       body = lam(u, app(const("Nat.isValidChar"), app(const("UInt32.toNat"), var(0))))
       valid = declare("UInt32.isValidChar", pi(u, sort(0)), body)
@@ -85,40 +90,12 @@ module MiniLean
       declare("Char.valid", forall(char) { |c| app(valid, proj("Char", 0, c)) },
               lam(char, proj("Char", 1, var(0))))
       declare("Char.toNat", pi(char, n), lam(char, app(const("UInt32.toNat"), proj("Char", 0, var(0)))))
-      declare("Char.ofNat", pi(n, char), lambda_of(n) { |x| checked_character(x) })
-    end
-
-    def true_proposition(test)
-      app(const("Eq", 1), const("Bool"), test, const("Bool.true"))
-    end
-
-    # Bool.rec は false の枝が先。D800〜DFFF を飛ばして 10FFFF までを許す。
-    def scalar_test(x)
-      motive = lam(const("Bool"), const("Bool"))
-      upper = app(const("Nat.ble"), x, nat(0x10ffff))
-      high = app(const("Bool.rec", 1), motive, const("Bool.false"), upper,
-                 app(const("Nat.ble"), nat(0xe000), x))
-      app(const("Bool.rec", 1), motive, high, const("Bool.true"),
-          app(const("Nat.ble"), x, nat(0xd7ff)))
-    end
-
-    def checked_character(x)
-      bool = const("Bool")
-      char = const("Char")
-      refl = const("Eq.refl", 1)
-      zero = app(const("UInt32.ofNat"), nat(0))
-      fallback = app(const("Char.mk"), zero, app(refl, bool, const("Bool.true")))
-
-      # UInt32 に縮める前に上限を検査する。2^32 + 65 を A にしてはいけない。
-      value = app(const("UInt32.ofNat"), x)
-      test = scalar_test(app(const("UInt32.toNat"), value))
-      # 分岐の結果を b として test = b を受け取る。true の枝ではこれが妥当性の証明。
-      motive = lambda_of(bool) { |b| pi(app(const("Eq", 1), bool, test, b), char) }
-      invalid = lam(app(const("Eq", 1), bool, test, const("Bool.false")), fallback)
-      valid = lambda_of(true_proposition(test)) { |h| app(const("Char.mk"), value, h) }
-      checked = app(const("Bool.rec", 1), motive, invalid, valid, test, app(refl, bool, test))
-      app(const("Bool.rec", 1), lam(bool, char), fallback, checked,
-          app(const("Nat.ble"), x, nat(0x10ffff)))
+      aux_type = forall(n) { |x| pi(app(const("Nat.isValidChar"), x), char) }
+      aux_body = lambda_of(n) do |x|
+        lambda_of(CharTerms.valid(x)) { |h| CharTerms.pack(x, h) }
+      end
+      aux = declare("Char.ofNatAux", aux_type, aux_body)
+      declare("Char.ofNat", pi(n, char), CharTerms.of_nat(aux))
     end
   end
 end

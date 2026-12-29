@@ -50,12 +50,12 @@ module MiniLean
           app(const("Nat.decLt"), n, nat(0xd800)), upper)
     end
 
-    def of_nat
+    def of_nat(constructor)
       zero = nat(0)
       witness = app(const("Or.inl"), low(zero), high(zero), prove_lt(zero, nat(0xd800)))
       fallback = pack(zero, witness)
       lambda_of(const("Nat")) do |n|
-        yes = lambda_of(valid(n)) { |h| pack(n, h) }
+        yes = lambda_of(valid(n)) { |h| app(constructor, n, h) }
         no = lam(app(const("Not"), valid(n)), fallback)
         app(const("dite", 1), const("Char"), valid(n), decision(n), yes, no)
       end
