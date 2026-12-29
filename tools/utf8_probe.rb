@@ -6,6 +6,7 @@ require "tempfile"
 require_relative "../lib/prelude"
 require_relative "module_replay"
 require_relative "checked_bitvec"
+require_relative "checked_char"
 
 module Utf8Probe
   extend MiniLean::Terms
@@ -158,6 +159,7 @@ module Utf8Probe
     end
     rows_core, = ModuleReplay.export("Init.Core")
     CheckedBitVec.compare(rows_core)
+    CheckedChar.compare(rows_core)
     replay = ModuleReplay.new(ModuleReplay.merge_modules(rows_core))
     roots = %w[String.ofList Char.ofNat rfl]
     result = replay.run(roots: roots)
