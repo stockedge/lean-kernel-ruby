@@ -27,20 +27,25 @@ module MiniLean
     def check_equality_family
       # 未登録の Eq は unknownConstant、登録済みだが形が異なる Eq は other。
       eq = constant_info("Eq")
-      raise Error, "expected inductive Eq" unless eq.kind == :inductive
-      raise Error, "expected one universe for Eq" unless eq.levels.one?
+      quotient_error("environment does not have 'Eq' type") unless eq.kind == :inductive
+      quotient_error("unexpected number of universe params at 'Eq' type") unless eq.levels.one?
       constructors = eq.details.fetch(:constructors)
-      raise Error, "expected one constructor for Eq" unless constructors.one?
+      quotient_error("unexpected number of constructors for 'Eq' type") unless constructors.one?
       u = eq.levels.first
       expected = pi(sort(u), pi(var(0), pi(var(1), sort(0))))
-      raise Error, "invalid Eq type" unless Terms.structure(eq.type) == expected
+      # 公式版の診断はこの場合も "expected" と表記する。
+      quotient_error("'Eq' has an expected type") unless Terms.structure(eq.type) == expected
 
       # 名前は問わず、結論の左右に同じ束縛変数を要求する。
       constructor = constant_info(constructors.first)
       u = constructor.levels.first
       target = app(const("Eq", u), var(1), var(0), var(0))
       refl = pi(sort(u), pi(var(0), target))
-      raise Error, "invalid Eq constructor" unless Terms.structure(constructor.type) == refl
+      quotient_error("unexpected type for 'Eq' type constructor") unless Terms.structure(constructor.type) == refl
+    end
+
+    def quotient_error(reason)
+      raise Error, "failed to initialize quot module, #{reason}"
     end
 
     def declare_quotient(include_sound)

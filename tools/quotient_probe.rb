@@ -48,9 +48,41 @@ module QuotientProbe
       checker.install_quotient(include_sound: false)
       "QUOT #{mode} true ok"
     rescue MiniLean::Error => error
-      detail = [error.kind, error.details[:name]].compact.join(" ")
+      detail = [error.kind, error.kind == :other ? error.message : error.details[:name]].compact.join(" ")
       "QUOT #{mode} false #{detail}"
     end
+  end
+
+  def reduction_cases
+    ready = prepare("valid")
+    ready.install_quotient(include_sound: false)
+    bare = MiniLean::Checker.new
+    n = const("Nat")
+    z = nat(0)
+    x = nat(7)
+    f = lam(n, var(0))
+    mk = app(const("Quot.mk", 1), n, z)
+    q = app(mk, x)
+    rows = []
+    [["Quot.lift", [1, 1], [n, z, n, f, z]], ["Quot.ind", [1], [n, z, n, f]]].each do |name, levels, args|
+      base = app(const(name, *levels), *args)
+      cases = {
+        normal: app(base, q), partial: base, shortMk: app(base, mk), longMk: app(base, app(q, z)),
+        extra: app(base, q, z), levels: app(const(name), *args, q), let: app(base, bind(n, q, var(0)))
+      }
+      cases.each do |label, term|
+        { true => ready, false => bare }.each do |flag, env|
+          value = env.kernel_whnf(term)
+          answer = if value == term then "stuck"
+                   elsif value == x then "seven"
+                   elsif value == app(x, z) then "applied"
+                   else raise "unexpected reduction: #{value.inspect}"
+                   end
+          rows << "QRED #{name} #{label} #{flag} #{answer}"
+        end
+      end
+    end
+    rows
   end
 
   def compare
@@ -64,5 +96,11 @@ module QuotientProbe
       abort "#{line.strip} Ruby #{actual}" unless actual == line.strip
       puts line
     end
+    reductions = out.lines.grep(/^QRED /).map(&:strip)
+    actual = reduction_cases
+    abort "Lean only #{reductions - actual}, Ruby only #{actual - reductions}" unless reductions == actual
+    puts reductions
   end
 end
+
+QuotientProbe.compare if $PROGRAM_NAME == __FILE__

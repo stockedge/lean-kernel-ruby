@@ -30,7 +30,7 @@ private def reportQuot (mode : String) (result : Except Kernel.Exception Kernel.
     | .ok _ => "ok"
     | .error (.unknownConstant _ name) => s!"unknownConstant {name}"
     | .error (.alreadyDeclared _ name) => s!"alreadyDeclared {name}"
-    | .error (.other _) => "other"
+    | .error (.other msg) => s!"other {msg}"
     | .error _ => "unexpected"
   IO.println s!"QUOT {mode} {result.isOk} {detail}"
 
@@ -48,3 +48,27 @@ private def reportQuot (mode : String) (result : Except Kernel.Exception Kernel.
         let .ok occupied := add env (.axiomDecl ⟨⟨name, [], mkSort .zero⟩, false⟩)
           | throw (IO.userError "could not reserve name")
         reportQuot name.toString (add occupied .quotDecl)
+
+-- 型検査を介さず、弱頭簡約が参照する引数だけを変える。
+#eval show CoreM Unit from do
+  let ready ← getEnv
+  let bare ← mkEmptyEnvironment
+  let n := mkConst ``Nat
+  let z := mkRawNatLit 0
+  let x := mkRawNatLit 7
+  let f := mkLambda `x .default n (mkBVar 0)
+  let mk := mkApp2 (mkConst ``Quot.mk [.one]) n z
+  let q := mkApp mk x
+  for (name, levels, args) in [(``Quot.lift, [Level.one, .one], #[n,z,n,f,z]),
+      (``Quot.ind, [.one], #[n,z,n,f])] do
+    let base := mkAppN (mkConst name levels) args
+    for (label, term) in [("normal", mkApp base q), ("partial", base),
+        ("shortMk", mkApp base mk), ("longMk", mkApp base (mkApp q z)),
+        ("extra", mkApp2 base q z), ("levels", mkApp (mkAppN (mkConst name) args) q),
+        ("let", mkApp base (mkLet `q n q (mkBVar 0)))] do
+      for (flag, env) in [(true, ready), (false, bare)] do
+        let answer := match Kernel.whnf env {} term with
+          | .ok v => if v == term then "stuck" else if v == x then "seven"
+                     else if v == mkApp x z then "applied" else "unexpected"
+          | .error _ => "error"
+        IO.println s!"QRED {name} {label} {flag} {answer}"
