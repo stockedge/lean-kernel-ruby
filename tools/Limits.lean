@@ -382,6 +382,16 @@ axiom probeBox : ProbeBox
       hints := .opaque, safety := .safe }
     for depth in [1, 2, 256] do
       IO.println s!"LETSUM {count} {depth} {outcome (env.addDeclCore 0 depth decl none)}"
+  for count in [7, 8, 15, 16, 31, 32, 1024] do
+    let mut domain := n
+    let mut codomain := n
+    for _ in [:count] do
+      domain := mkForall .anonymous .default domain n
+      codomain := mkForall .anonymous .default n (tag codomain)
+    for (label, ty) in [("domain", domain), ("body", codomain)] do
+      let decl := Declaration.axiomDecl ⟨⟨`deepPi, [], ty⟩, false⟩
+      for depth in [1, 2, 256] do
+        IO.println s!"PI {label} {count} {depth} {outcome (env.addDeclCore 0 depth decl none)}"
   for count in [15, 16, 31, 32, 8000] do
     let decl := Declaration.defnDecl {
       name := `deep, levelParams := [], type := mkConst ``Nat, value := mkDeepNat count,

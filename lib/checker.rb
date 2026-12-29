@@ -152,40 +152,40 @@ module MiniLean
         type = entry.is_a?(LocalDefinition) || entry.is_a?(LocalAssumption) ? entry.type : entry
         shift(type, i + 1)
       in ["pi" | "lam", _, _, *]
-        infer_binders(term, context)
+        infer_chain(term, context)
       else
         raise Error, "invalid term: #{term_preview(term)}"
       end
     end
 
-    # 各引数の型は、その引数自身がまだ見えない文脈で検査する。
-    def infer_binders(term, context, infer_only: false)
-      tag = term.first
-      pending = []
-      while term in [^tag, _, _, *]
-        unless term.size == 3 || (term.size == 5 && term[3].is_a?(String) && BINDER_INFO.include?(term[4]))
-          raise Error, "invalid binder"
-        end
-        _, domain, body = term
-        # 検査済みの λ は引数型をそのまま使える。Π は宇宙を計算するために型が必要。
-        if tag == "pi"
-          pending << (infer_only ? known_sort(domain, context) : universe(domain, context))
-        else
-          universe(domain, context) unless infer_only
-          pending << term
-        end
-        entry = term.size == 3 ? domain : LocalAssumption.new(domain, term[3], term[4]).freeze
-        context = @comparisons ? @comparisons.extend_context(context, entry) : [entry, *context]
-        term = body
-      end
+    # 同じ種類の連続する束縛は一段として扱う。Π では宇宙、λ では元の束縛を保存する。
+    BinderGroup = Struct.new(:root, :outer, :parts)
 
-      if tag == "pi"
-        result = infer_only ? known_sort(term, context) : universe(term, context)
-        pending.reverse_each { |u| result = Levels.imax(u, result) }
+    def validate_binder(term)
+      return if term.size == 3 || (term.size == 5 && term[3].is_a?(String) && BINDER_INFO.include?(term[4]))
+      raise Error, "invalid binder"
+    end
+
+    def extend_binder(context, term)
+      domain = term[1]
+      entry = term.size == 3 ? domain : LocalAssumption.new(domain, term[3], term[4]).freeze
+      @comparisons ? @comparisons.extend_context(context, entry) : [entry, *context]
+    end
+
+    def binder_level(term, type, context)
+      type = whnf(type, context) unless type.first == "sort"
+      reject(:typeExpected, "expected a type: #{term_preview(term)}", term: term) unless type.first == "sort"
+      type.last
+    end
+
+    def close_binders(group, body, actual, context)
+      if group.root.first == "pi"
+        result = binder_level(body, actual, context)
+        group.parts.reverse_each { |u| result = Levels.imax(u, result) }
         sort(result)
       else
-        result = cheap_beta(infer_only ? known_type(term, context) : infer(term, context))
-        pending.reverse_each { |binder| result = ["pi", binder[1], result, *binder.drop(3)] }
+        result = cheap_beta(actual)
+        group.parts.reverse_each { |binder| result = ["pi", binder[1], result, *binder.drop(3)] }
         result
       end
     end
@@ -209,6 +209,22 @@ module MiniLean
       loop do
         until actual
           case child
+          in ["pi" | "lam", _, _, *]
+            group = BinderGroup.new(child, context, [])
+            if infer_only && child.first == "lam"
+              # 検査済みの λ は引数型の再検査を省き、本体の型だけを求める。
+              while child in ["lam", _, _, *]
+                validate_binder(child)
+                group.parts << child
+                context = extend_binder(context, child)
+                child = child[2]
+              end
+              pending << [:binder_body, child, group]
+            else
+              validate_binder(child)
+              pending << [:domain, child, group]
+              child = child[1]
+            end
           in ["app", _, _] if infer_only
             # 検査済みなら関数の型だけを求め、引数をまとめて代入できる。
             head, args = spine(child)
@@ -238,6 +254,24 @@ module MiniLean
         action, term, data, outer_context = pending.pop
         @budget&.restore(initial + pending.size)
         case action
+        when :domain
+          # 引数の型を確認してから局所変数を追加する。後続の引数はこの変数を参照できる。
+          level = binder_level(term[1], actual, context)
+          data.parts << (term.first == "pi" ? level : term)
+          context = extend_binder(context, term)
+          child = term[2]
+          if child.first == term.first && child.size >= 3
+            validate_binder(child)
+            pending << [:domain, child, data]
+            child = child[1]
+          else
+            pending << [:binder_body, child, data]
+          end
+          actual = cached_child_type(child, context, infer_only)
+          next
+        when :binder_body
+          actual = close_binders(data, term, actual, context)
+          term, context = data.root, data.outer
         when :function
           type = actual.first == "pi" ? actual : whnf(actual, context)
           unless type.first == "pi"
@@ -275,7 +309,8 @@ module MiniLean
 
     def cached_child_type(child, context, infer_only)
       # ループで処理する子だけ、infer の代わりにここで深さと計算量を確認する。
-      return unless child in ["app", _, _] | ["proj", _, _, _] | ["mdata", _, _] | ["let", _, _, _, *]
+      return unless child in ["app", _, _] | ["proj", _, _, _] | ["mdata", _, _] |
+                             ["let", _, _, _, *] | ["pi" | "lam", _, _, *]
       @budget&.enter
       @comparisons&.cached_type(child, context, infer_only: infer_only)
     end

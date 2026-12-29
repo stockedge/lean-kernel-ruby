@@ -33,6 +33,28 @@ class ResourceTest < Minitest::Test
     end
   end
 
+  def test_nested_pi_depths
+    expected = [7, 8, 15, 16, 31, 32, 1024].product(%w[domain body], [1, 2, 256]).map do |count, label, depth|
+      frames = label == "domain" ? count : 2 * count
+      "PI #{label} #{count} #{depth} #{frames < 16 * depth ? 'ok' : 'depth'}"
+    end
+    assert_equal expected, LimitProbe.pi_depths
+  end
+
+  def test_nested_lambdas_keep_outer_type_parameter
+    body = 1024.times.reduce(var(1024)) { |term, _| lam(@n, ["mdata", {}, term]) }
+    identity = lam(sort(1), lam(var(0), body))
+    type = @k.kernel_check(identity)
+    assert_equal sort(1), type[1]
+    assert_equal var(0), type[2][1]
+    result = type[2][2]
+    1024.times do
+      flunk "expected a Nat argument" unless result.first == "pi" && result[1] == @n
+      result = result[2]
+    end
+    assert_equal var(1025), result
+  end
+
   def test_let_and_application_depths
     expected = [6, 7, 8, 14, 15, 16, 1024].product([1, 2, 256]).map do |count, depth|
       "LETSUM #{count} #{depth} #{2 * count < 16 * depth ? 'ok' : 'depth'}"

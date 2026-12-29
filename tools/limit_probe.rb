@@ -492,6 +492,23 @@ module LimitProbe
     end
   end
 
+  def pi_depths
+    k = MiniLean::Prelude.new
+    n = const("Nat")
+    [7, 8, 15, 16, 31, 32, 1024].flat_map do |count|
+      domain = count.times.reduce(n) { |t, _| pi(t, n) }
+      body = count.times.reduce(n) { |t, _| pi(n, ["mdata", { flag: true }, t]) }
+      { domain: domain, body: body }.flat_map do |label, type|
+        [1, 2, 256].map do |depth|
+          status = outcome do
+            k.add_decl_core(:axiom, name: "deepPi", type: type, max_rec_depth: depth)
+          end
+          "PI #{label} #{count} #{depth} #{status}"
+        end
+      end
+    end
+  end
+
   def let_sum_depths
     k = MiniLean::Prelude.new
     n = const("Nat")
@@ -565,6 +582,10 @@ module LimitProbe
     parts = ["import Lean.CoreM", "open Lean", generator, File.read("tools/Limits.lean", encoding: "UTF-8")]
     File.write("tmp/RunLimits.lean", parts.join("\n"), encoding: "UTF-8")
     lines = run("tmp/RunLimits.lean").lines
+    pis = lines.grep(/^PI /).map(&:strip)
+    actual = pi_depths
+    abort "pi depth Lean #{pis - actual} Ruby #{actual - pis}" unless pis == actual
+    puts pis
     sums = lines.grep(/^LETSUM /).map(&:strip)
     actual = let_sum_depths
     abort "let depth Lean #{sums - actual} Ruby #{actual - sums}" unless sums == actual
