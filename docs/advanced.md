@@ -4699,3 +4699,61 @@ flowchart TD
 `OfNat.ofNat Nat (nat_lit 0) (instOfNatNat (nat_lit 0))` に展開される。
 実験で生のリテラルを渡すには `mkRawNatLit 0` を使う。この区別をしないと、
 数値を変換する処理まで測ることになる。
+
+## 142. 数字から値を選ぶ辞書と、演算を選ぶ辞書
+
+Ruby の `3 + 4` では、左辺のオブジェクトが持つ `+` メソッドを呼ぶ。
+Lean は式をカーネルに渡す前に、どの演算を使うかを辞書として引数に加える。
+ここでいう辞書は、値や関数をフィールドに持つレコードだ。
+
+たとえば `OfNat Nat 7` は「自然数の 7 という記法をどんな Nat の値として
+読むか」を決める辞書の型だ。`instOfNatNat 7` は値 7 を格納する。
+`OfNat Nat 8` の辞書を渡すと、数値部分が型に含まれるため検査に失敗する。
+
+```mermaid
+flowchart TD
+  A["ソースの 7 を Nat として読む"] --> B["Lean が instOfNatNat 7 を選ぶ"]
+  B --> C["Ruby が OfNat Nat 7 という型を確認"]
+  C --> D["OfNat.ofNat を展開"]
+  D --> E["OfNat.mk Nat 7 7 のフィールド 0 を射影"]
+  E --> F["格納された Nat の値 7"]
+```
+
+Ruby 版で辞書を明示的に渡してみよう。リポジトリのルートから実行できる。
+
+```ruby
+require_relative "lib/prelude"
+include MiniLean::Terms
+
+kernel = MiniLean::Prelude.new
+n = const("Nat")
+read = app(const("OfNat.ofNat", 0), n, nat(7))
+term = app(read, app(const("instOfNatNat"), nat(7)))
+p kernel.kernel_check(term) # ["const", "Nat", []]
+p kernel.kernel_whnf(term)  # ["nat", 7]
+```
+
+足し算では関数を取り出す。`HAdd α β γ` の三つの型は左辺、右辺、結果に
+対応する。三つとも Nat のとき、次の経路で通常の加算が選ばれる。
+
+```mermaid
+flowchart LR
+  A["HAdd.hAdd"] --> B["instHAdd で作った辞書"]
+  B --> C["Add.add"]
+  C --> D["instAddNat のフィールド"]
+  D --> E["Nat.add 3 4"]
+  E --> F["7"]
+```
+
+[テスト](../test/numeric_classes_test.rb) では `instAddNat` の代わりに
+`Nat.mul` を格納した辞書も渡す。すると同じ引数から 12 が返る。
+この例は、カーネルが受け取った辞書を実際に使うことを示す。
+べき乗では `NatPow` から `Pow`、さらに `HPow` の辞書を作る。
+
+[NumericClasses](../lib/numeric_classes.rb) の `dictionary` は帰納型と
+射影を登録し、`lift_operation` は既存の辞書から別の辞書を組み立てる。
+すべて通常の宣言検査を通る。型クラスの候補を探索する処理は Lean が担う。
+
+第141章と同じ比較で、今度は値の型にソースの `0` を使い、要求する型に
+生のリテラルを使う。Lean 4.37.1 と Ruby の最小予算は、同じ宇宙引数で
+40、順序を交換した場合に 46、不一致の場合に 28 だった。

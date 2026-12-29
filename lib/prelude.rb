@@ -2,11 +2,13 @@
 
 require_relative "checker"
 require_relative "fixed_width"
+require_relative "numeric_classes"
 
 module MiniLean
   # Eq・Subtype・List も利用者の定義と同じ帰納型検査を通す。
   class Prelude < Checker
     include FixedWidth
+    include NumericClasses
 
     def initialize(nat_max_bytes: NatSize.configured_bytes)
       super(nat_max_bytes: nat_max_bytes)
@@ -23,6 +25,7 @@ module MiniLean
       install_subtype(:u)
       install_quotient
       install_primitives
+      install_numeric_classes
       install_strings
       @nat_max_bytes = nat_max_bytes
     end

@@ -31,9 +31,8 @@ class PositivityTest < Minitest::Test
 
   def test_recursion_flags_use_declared_domains
     u = sort(1)
-    @k.declare("outParam", pi(u, u), lam(u, var(0)))
     @k.declare("optParam", pi(u, pi(var(0), u)), lam(u, lam(var(0), var(1))))
-    annotated = app(const("outParam"), pi(@n, @tree))
+    annotated = app(const("outParam", 1), pi(@n, @tree))
     optional = app(const("optParam"), @n, app(lam(u, nat(0)), @tree))
     [[annotated, 2], [optional, 1]].each do |domain, arity|
       family = { "Arbor" => [u, { "node" => pi(domain, @tree) }] }

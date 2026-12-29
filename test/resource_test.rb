@@ -102,10 +102,11 @@ class ResourceTest < Minitest::Test
                  sameOuter: 41, sameInner: 41, differentLocal: 52,
                  etaRight: 34, etaLeft: 31,
                  sameLevel: 3, sameAt: 6, sameLiteral: 23,
-                 flippedLevel: 7, flippedAt: 25, flippedLiteral: 29 }
+                 flippedLevel: 7, flippedAt: 25, flippedLiteral: 29,
+                 sameNumeral: 40, flippedNumeral: 46 }
     rows = expected.map { |name, beats| "COST #{name} #{beats} ok" }
     rejected = { otherPair: 33, otherField: 24, unknownFieldType: 15,
-                 differentLevel: 10, differentAt: 28, differentLiteral: 28 }
+                 differentLevel: 10, differentAt: 28, differentLiteral: 28, differentNumeral: 28 }
     rows.concat(rejected.map { |name, beats| "COST #{name} #{beats} mismatch" })
     assert_equal rows.sort, LimitProbe.expression_costs.sort
   end

@@ -122,7 +122,22 @@ module LimitProbe
     end
     declarations.map do |label, kind, decl|
       measure_cost(k, label, kind, decl)
-    end + recursor_costs + projection_costs + delta_costs + eta_costs + level_costs
+    end + recursor_costs + projection_costs + delta_costs + eta_costs + level_costs + numeral_costs
+  end
+
+  # Lean ソースの 0 は OfNat.ofNat と辞書を含む。比較相手には生のリテラルを使う。
+  def numeral_costs
+    k = MiniLean::Prelude.new
+    n = const("Nat")
+    zero = app(const("OfNat.ofNat", 0), n, nat(0), app(const("instOfNatNat"), nat(0)))
+    k.polymorphic("ProbeAt", [:u], pi(n, sort(MiniLean::Levels.succ(:u))))
+    k.polymorphic("numWitness", [:u], app(const("ProbeAt", :u), zero))
+    uv = [:max, :u, :v]
+    { same: uv, flipped: [:max, :v, :u], different: :u }.map do |label, level|
+      decl = { name: "beatProbe", levels: %i[u v], type: app(const("ProbeAt", level), nat(0)),
+               hint: :opaque, value: const("numWitness", uv) }
+      measure_cost(k, "#{label}Numeral", :definition, decl)
+    end
   end
 
   def level_costs

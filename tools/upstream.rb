@@ -26,37 +26,6 @@ def fetch_source(name, hash)
   File.read(path, encoding: "UTF-8")
 end
 
-# 型クラス辞書のうち、この入力で現れる Nat 専用の形だけを翻訳する。
-def nat_type?(term)
-  term = term.last while term.first == "mdata"
-  term == ["const", "Nat", []]
-end
-
-def translate(tree)
-  case tree
-  in ["mdata", data, body] then ["mdata", data, translate(body)]
-  in ["app", ["app", ["app", ["app", ["const", "HPow.hPow", [0, 0, 0]],
-      ["const", "Nat", []]], ["const", "Nat", []]], ["const", "Nat", []]],
-      ["app", ["app", ["app", ["const", "instHPow", [0, 0]], ["const", "Nat", []]],
-      ["const", "Nat", []]], ["app", ["app", ["const", "instPowNat", [0]],
-      ["const", "Nat", []]], ["const", "instNatPowNat", []]]]]
-    ["const", "Nat.pow", []]
-  in ["app", ["app", ["app", ["const", "OfNat.ofNat", [0]], type], n],
-      ["app", ["const", "instOfNatNat", []], ^n]] if nat_type?(type)
-    translate(n)
-  in ["app", ["app", ["const", "Add.add", [0]], ["const", "Nat", []]],
-      ["const", "instAddNat", []]]
-    ["const", "Nat.add", []]
-  in ["app", ["app", ["app", ["app", ["const", "HAdd.hAdd", [0, 0, 0]], a], b], c],
-      ["app", ["app", ["const", "instHAdd", [0]], d],
-      ["const", "instAddNat", []]]] if [a, b, c, d].all? { |type| nat_type?(type) }
-    ["const", "Nat.add", []]
-  in Array then tree.map { |child| translate(child) }
-  in nil then raise "unsupported expression"
-  else tree
-  end
-end
-
 Dir.chdir(File.expand_path("..", __dir__))
 FileUtils.mkdir_p("tmp")
 sources = FILES.to_h { |name, hash| [name, fetch_source(name, hash)] }
@@ -86,7 +55,10 @@ signatures = %w[Quot Quot.mk Quot.lift Quot.ind Quot.sound Eq Eq.refl Eq.rec Nat
                 String.isValidUTF8 String.toByteArray String.toUTF8 String.ofList List.utf8Encode
                 UInt8 UInt8.ofBitVec UInt8.toBitVec UInt8.ofNat UInt8.toNat
                 BitVec BitVec.ofFin BitVec.toFin BitVec.toNat BitVec.ofNat
-                Fin Fin.val Char Char.val Char.ofNat Char.toNat]
+                Fin Fin.val Char Char.val Char.ofNat Char.toNat
+                outParam OfNat OfNat.mk OfNat.ofNat instOfNatNat Add Add.mk Add.add instAddNat
+                HAdd HAdd.mk HAdd.hAdd instHAdd NatPow NatPow.mk NatPow.pow instNatPowNat
+                Pow Pow.mk Pow.pow instPowNat HPow HPow.mk HPow.hPow instHPow]
 commands << "#eval dumpProof `ex"
 commands.concat(signatures.map { |name| "#eval dumpSignature `#{name}" })
 parts = ["import Lean.CoreM", sources["inductive1"].split("universe u v").first,
@@ -137,7 +109,7 @@ end
 require_relative "signature"
 rows.pop(signatures.size).each do |row|
   name, type, params = row
-  signature = Signature.new(name, translate(type), params)
+  signature = Signature.new(name, type, params)
   exact = MiniLean::Quotient::KINDS.key?(name) || name == "Quot.sound"
   signature.compare(checker, exact_binders: exact)
   puts "signature #{signature.name}"
@@ -147,7 +119,7 @@ Signature.new(*rows.pop).replay(checker)
 puts "polymorphic ex"
 
 types = rows.pop(exports.size).to_h do |name, type, params|
-  [name, Signature.new(name, translate(type), params)]
+  [name, Signature.new(name, type, params)]
 end
 blocks.each { |block| block.compare(checker, types) }
 
@@ -157,12 +129,12 @@ rows.each_with_index do |(name, type, value, kind, hint), index|
   axiom = kind == "axiom"
   abort "unexpected axiom: #{name}" unless axiom == %w[p pAdd].include?(name)
   case kind
-  when "axiom" then checker.declare(key, translate(type))
-  when "theorem" then checker.theorem(key, translate(type), translate(value))
-  when "opaque" then checker.declare(key, translate(type), translate(value), opaque: true)
+  when "axiom" then checker.declare(key, type)
+  when "theorem" then checker.theorem(key, type, value)
+  when "opaque" then checker.declare(key, type, value, opaque: true)
   when "definition"
     hint = hint.to_sym if hint.is_a?(String)
-    checker.declare(key, translate(type), translate(value), hint: hint)
+    checker.declare(key, type, value, hint: hint)
   else abort "unsupported declaration: #{name}"
   end
   origin = examples.include?(name) ? "lesson" : "upstream"

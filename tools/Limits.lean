@@ -14,6 +14,7 @@ axiom ProbeLevel.{u} : Type u
 axiom levelWitness.{u} : ProbeLevel.{u}
 axiom ProbeAt.{u} : Nat → Type u
 axiom atWitness.{u} : ProbeAt.{u} Nat.zero
+axiom numWitness.{u} : ProbeAt.{u} 0
 axiom probeMap : Nat → Nat
 axiom ProbeOn : (Nat → Nat) → Type
 axiom plainMap : ProbeOn probeMap
@@ -196,7 +197,8 @@ def concretePair : ProbeTypes := ⟨Nat, Nat⟩
         value := mkConst name [Level.max u v], hints := .opaque, safety := .safe })
     [probe "Level" (mkConst ``ProbeLevel [w]) ``levelWitness,
      probe "At" (mkApp (mkConst ``ProbeAt [w]) (mkConst ``Nat.zero)) ``atWitness,
-     probe "Literal" (mkApp (mkConst ``ProbeAt [w]) z) ``atWitness]
+     probe "Literal" (mkApp (mkConst ``ProbeAt [w]) z) ``atWitness,
+     probe "Numeral" (mkApp (mkConst ``ProbeAt [w]) z) ``numWitness]
   for (label, decl) in definitions ++ levels ++ [
       ("opaqueId", opq), ("proofId", thm p), ("taggedProof", thm (tag p)),
       ("singleUnsafe", group .unsafe [`probeA]),

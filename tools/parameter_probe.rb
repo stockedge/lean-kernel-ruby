@@ -44,7 +44,6 @@ module ParameterProbe
     u = sort(1)
     wrapper = k.declare("FieldWrapper", pi(u, u))
     erased = app(lam(u, n), t)
-    k.polymorphic("outParam", [:u], pi(sort(:u), sort(:u)), lam(sort(:u), var(0)))
     k.polymorphic("optParam", [:u], pi(sort(:u), pi(var(0), sort(:u))),
                   lam(sort(:u), lam(var(0), var(1))))
     annotated = app(const("outParam", 1), pi(n, t))

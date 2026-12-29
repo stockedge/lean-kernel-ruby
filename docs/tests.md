@@ -30,7 +30,7 @@ flowchart TD
   H --> S["選んだソースと出力処理を tmp/Run.lean に結合"]
   S --> L["Lean.CoreM を読み込み Lean で処理"]
   L --> J["名前・型・本体を JSON に出力"]
-  J --> T["Ruby が Nat の数値表記と加算辞書を変換"]
+  J --> T["Ruby が数値記法や演算の辞書を含む項を読む"]
   T --> K["declare が本体から型を再推論"]
   K --> R["定義10件と証明11件を検査"]
   H --> E["元コメントから期待値3件を抽出"]
@@ -40,13 +40,15 @@ flowchart TD
 
 Lean は構文解析、暗黙引数の補完、証明項生成を担当し、Lean 自身も宣言を検査します。Ruby には判定結果を渡さず、項の木と期待する型を渡します。たとえば a1 の本体は数値 200 に前計算せず、二つの 100 を加える式として渡します。
 
-`translate` は特定の辞書を伴う OfNat.ofNat を数値へ、Add.add と HAdd.hAdd を Nat.add へ、Nat 専用の HPow.hPow を Nat.pow へ変換します。定数の一般的な展開や型クラス探索は行いません。Lean のメタデータや束縛名も捨てます。これらの変換、Prelude の公理、入力の整形式性を信頼しています。
+型クラス探索は Lean が担当します。Ruby は選ばれた辞書と射影をそのまま受け取り、[教材用の型クラス](../lib/numeric_classes.rb) の定義を使って検査します。具体例は[第142章](advanced.md)を参照してください。
+
+`ruby tools/numeric_class_probe.rb` は公式の Init.Prelude を読み、数値記法と演算に使う13定義の本体と展開ヒントを比較します。宇宙変数は宣言順に対応付け、本体の束縛名と暗黙引数の指定は比較から除きます。
 
 ### 実行結果の読み方
 
 | 出力 | 件数 | 条件 |
 |---|---:|---|
-| signature | 48 | 標準定数の型を宇宙変数を保持して比較 |
+| signature | 73 | 標準定数の型を宇宙変数を保持して比較 |
 | matched | 14 | L1、L2、Arbor、Row、Forest、EvenBag、OddBag、Grove、ExprTree、BlockTree の再帰子と補助再帰子の型を多相のまま比較 |
 | polymorphic | 1 | ex の型と証明項を宇宙変数を残して検査 |
 | upstream checked | 21 | 公式テスト由来の定義10件と証明項11件 |
@@ -112,7 +114,7 @@ Ruby 版は制限なしで同じ宣言を検査して累計と比較する。第
 
 ## 局所定義の型を直接比較する
 
-[LetCases.lean](../tools/LetCases.lean) は Kernel.check に13個の項を渡す。受理した9件は推論された型の木を JSON に変換して Ruby の結果と比較する。定義的に等しくても構造が違えば不一致になる。拒否した4件は Ruby 側の拒否を確認する。例外の種類や文言はこの比較の対象に含めない。
+[LetCases.lean](../tools/LetCases.lean) は Kernel.check に16個の項を渡す。受理した12件は推論された型の木を JSON に変換して Ruby の結果と比較する。定義的に等しくても構造が違えば不一致になる。拒否した4件は Ruby 側の拒否を確認する。例外の種類や文言はこの比較の対象に含めない。
 
 ## 宣言エラーの種類を比較する
 
