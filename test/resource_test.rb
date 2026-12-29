@@ -79,7 +79,9 @@ class ResourceTest < Minitest::Test
   end
 
   def test_cached_arguments_and_binders_match_lean_heartbeat_boundaries
-    expected = { bareFn: 12, taggedFn: 13, doubleTaggedFn: 14,
+    expected = { letFn: 18, betaFn: 20, nestedLetFn: 23, tagAfterBeta: 22,
+                 reuseLetFn: 27, reuseBetaFn: 29, twoArgBeta: 24,
+                 bareFn: 12, taggedFn: 13, doubleTaggedFn: 14,
                  lambda: 7, apply: 8, let: 10, shared: 12, nested: 18, letShared: 16,
                  body: 16, shadow: 13, dependent: 9, borrowed: 17,
                  innerFirst: 15, outerFirst: 15, sameTag: 14, twoDomains: 17, taggedType: 15,

@@ -38,7 +38,17 @@ module LimitProbe
     tag = ->(term) { ["mdata", { flag: true }, term] }
     tagged = tag.call(tag.call(succ))
     call_fn = ->(domain) { [pi(domain, n), lam(domain, app(x, z))] }
+    let_fn = bind(sort(1), fn, x)
+    beta_fn = app(lam(sort(1), x), fn)
+    first_type = lam(sort(1), lam(sort(1), var(1)))
+    calls = app(const("combine"), app(x, z), app(x, nat(1)))
     cases = {
+      letFn: call_fn.call(let_fn), betaFn: call_fn.call(beta_fn),
+      nestedLetFn: call_fn.call(bind(sort(1), let_fn, x)),
+      tagAfterBeta: call_fn.call(app(lam(sort(1), tag.call(x)), fn)),
+      reuseLetFn: [pi(let_fn, n), lam(let_fn, calls)],
+      reuseBetaFn: [pi(beta_fn, n), lam(beta_fn, calls)],
+      twoArgBeta: call_fn.call(app(first_type, fn, n)),
       bareFn: call_fn.call(fn), taggedFn: call_fn.call(tag.call(fn)),
       doubleTaggedFn: call_fn.call(tag.call(tag.call(fn))),
       lambda: [fn, id], apply: [n, app(id, z)], let: [n, bind(n, succ, x)],

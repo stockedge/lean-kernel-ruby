@@ -19,7 +19,7 @@ module MiniLean
       return term if term.first == "var" && !ctx[term[1]].is_a?(Context::LocalDefinition)
       return term if term.first == "fvar" && !@locals[term]&.at(1)
 
-      return whnf_core(term, ctx) unless term.first == "app" || term.first == "proj" ||
+      return whnf_core(term, ctx) unless %w[app proj let].include?(term.first) ||
                                          (term.first == "const" && @comparisons)
 
       with_comparisons do |cache|
@@ -28,6 +28,25 @@ module MiniLean
     end
 
     private def whnf_core(term, ctx)
+      # 代入後は whnf_core の中で処理を続ける。結果が Π でも一段分を数える。
+      loop do
+        case term.first
+        when "let"
+          term = expand_lets(term)
+        when "mdata"
+          @budget&.enter
+          term = term[2]
+        when "app"
+          return reduce_spine(term, ctx) if @lean_nat
+          head, args = spine(term)
+          break unless head.first == "lam"
+          whnf_core(head, ctx)
+          @budget&.enter
+          term = beta_apply(head, args)
+        else
+          break
+        end
+      end
       case term
       in ["var", i] if ctx[i].is_a?(Context::LocalDefinition)
         whnf(shift(ctx[i].value, i + 1), ctx)
@@ -39,10 +58,7 @@ module MiniLean
       in ["proj", name, i, value]
         field = reduce_projection(name, i, value, ctx)
         field ? whnf(field, ctx) : term
-      in ["let", _, _, _, *]
-        whnf(expand_lets(term), ctx) # ζ
       in ["app", fn, arg]
-        return reduce_spine(term, ctx) if @lean_nat
         reduce_call(whnf(fn, ctx), arg, ctx)
       else term
       end
@@ -254,7 +270,7 @@ module MiniLean
     def reduce_call(fn, arg, ctx)
       case fn
       in ["lam", _, body, *]
-        whnf(substitute(body, arg), ctx) # β
+        whnf_core(substitute(body, arg), ctx) # β の結果も簡約器の内部で調べる
       in ["app", ["const", "Nat.add", []], x]
         reduce_add(x, arg, ctx)
       in ["app", ["app", ["app", ["const", "Nat.rec", _] => head, _], zero], step]
@@ -295,7 +311,7 @@ module MiniLean
     def expand_lets(term)
       values = []
       while term.first == "let"
-        @budget&.tick unless values.empty?
+        @budget&.enter
         values << substitute_many(term[2], values)
         term = term[3]
       end

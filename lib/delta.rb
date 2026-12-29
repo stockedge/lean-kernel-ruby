@@ -24,27 +24,38 @@ module MiniLean
       end
     end
 
+    # 連続する λ に左から引数を割り当て、余った引数は結果に適用する。
+    def beta_apply(head, args)
+      consumed = 1
+      body = head[2]
+      while consumed < args.size && body.first == "lam"
+        body = body[2]
+        consumed += 1
+      end
+      app(substitute_many(body, args.take(consumed)), *args.drop(consumed))
+    end
+
     # 定義の手前まで β・ζ 簡約を進め、未使用の引数には触れない。
     def expose_head(term)
+      depth = @budget&.depth
       loop do
         head, args = spine(term)
         case head
-        in ["lam", _, body, *] if !args.empty?
-          consumed = 1
-          while consumed < args.size && body.first == "lam"
-            body = body[2]
-            consumed += 1
-          end
-          term = app(substitute_many(body, args.take(consumed)), *args.drop(consumed))
+        in ["lam", _, _, *] if !args.empty?
+          @budget&.enter
+          term = beta_apply(head, args)
         in ["let", _, value, body, *]
+          @budget&.enter
           term = app(substitute(body, value), *args)
         in ["mdata", _, body]
-          @budget&.tick
+          @budget&.enter
           term = app(body, *args)
         else
           return [term, head, args]
         end
       end
+    ensure
+      @budget.restore(depth) if depth
     end
 
     def priority(head)

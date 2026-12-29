@@ -30,7 +30,17 @@ axiom ProbeProp : Prop
   let useFn := fun domain =>
     (mkForall `f .default domain n, mkLambda `f .default domain (mkApp x z))
   let callFn := fun label domain => (label, (useFn domain).1, (useFn domain).2)
+  let letFn := mkLet `T (mkSort .one) fn x
+  let betaFn := mkApp (mkLambda `T .default (mkSort .one) x) fn
+  let firstType := mkLambda `T .default (mkSort .one) (mkLambda `U .default (mkSort .one) (mkBVar 1))
+  let calls := combinePair (mkApp x z) (mkApp x (mkRawNatLit 1))
   let cases := [
+    callFn "letFn" letFn, callFn "betaFn" betaFn,
+    callFn "nestedLetFn" (mkLet `T (mkSort .one) letFn x),
+    callFn "tagAfterBeta" (mkApp (mkLambda `T .default (mkSort .one) (tag x)) fn),
+    ("reuseLetFn", (useFn letFn).1, mkLambda `f .default letFn calls),
+    ("reuseBetaFn", (useFn betaFn).1, mkLambda `f .default betaFn calls),
+    callFn "twoArgBeta" (mkApp2 firstType fn n),
     callFn "bareFn" fn, callFn "taggedFn" (tag fn), callFn "doubleTaggedFn" (tag (tag fn)),
     ("lambda", fn, id), ("apply", n, mkApp id z), ("let", n, letx succ x),
     ("shared", n, twice succ), ("nested", n, twice (twice succ)),
