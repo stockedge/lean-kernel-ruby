@@ -139,7 +139,7 @@ module MiniLean
       @recursors.key?(name) && @schemes.fetch(name).first.size == levels.size
     end
 
-    def reduce_recursor(head, args, ctx)
+    def reduce_recursor(head, args, ctx, apply_rule: false)
       rec = @recursors.fetch(head[1])
       return unless args.size == rec.arity
       record = rec.family
@@ -169,8 +169,11 @@ module MiniLean
       return unless recursor_levels_match?(head)
       arguments = args.take(rec.prefix) + fields
       body = rule.fetch(:rhs)
-      arguments.size.times { body = body.fetch(2) }
       levels = @schemes.fetch(head[1]).first.zip(head[2]).to_h
+      # 公式の計算規則は λ 式。実引数を付けて通常の β 簡約に渡す。
+      return app(Levels.replace(body, levels), *arguments) if apply_rule
+
+      arguments.size.times { body = body.fetch(2) }
       substitute_many(Levels.replace(body, levels), arguments)
     end
 

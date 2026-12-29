@@ -163,6 +163,8 @@ module MiniLean
       in [["sort", u], ["sort", v]]
         return Levels.equal?(u, v)
       in [[tag, d, x, *], [^tag, e, y, *]] if %w[lam pi].include?(tag)
+        # 束縛名と暗黙引数の指定だけが違う場合は、内部の比較を繰り返さない。
+        return true if @comparisons.same_syntax?(d, e) && @comparisons.same_syntax?(x, y)
         return compare_binders(left, right, ctx)
       in [["mdata", _, x], ["mdata", _, y]]
         return under_metadata(x, y) { |a, b| equal_terms?(a, b, ctx) }
@@ -229,7 +231,6 @@ module MiniLean
     def reduce_spine(term, ctx)
       seen = nil
       loop do
-        @budget&.tick
         term, head, args = expose_head(term)
         return whnf(term, ctx) if args.empty?
         if head.first == "const"
@@ -247,7 +248,7 @@ module MiniLean
           # 中途半端な適用を先に簡約すると、返された関数の展開順が変わる。
           if (rec = @recursors[head[1]])
             return term if args.size < rec.arity
-            result = reduce_recursor(head, args.take(rec.arity), ctx)
+            result = reduce_recursor(head, args.take(rec.arity), ctx, apply_rule: true)
             return term unless result
             record_unfold(head[1])
             return whnf(app(result, *args.drop(rec.arity)), ctx)

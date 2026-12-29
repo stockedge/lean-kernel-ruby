@@ -34,6 +34,11 @@ axiom ProbeProp : Prop
   let betaFn := mkApp (mkLambda `T .default (mkSort .one) x) fn
   let firstType := mkLambda `T .default (mkSort .one) (mkLambda `U .default (mkSort .one) (mkBVar 1))
   let calls := combinePair (mkApp x z) (mkApp x (mkRawNatLit 1))
+  let bool := mkConst ``Bool
+  let chooseType := fun a b c =>
+    mkApp4 (mkConst ``Bool.rec [.succ .one]) (mkLambda `b .default bool (mkSort .one)) a b c
+  let on := mkConst ``Bool.true
+  let off := mkConst ``Bool.false
   let cases := [
     callFn "letFn" letFn, callFn "betaFn" betaFn,
     callFn "nestedLetFn" (mkLet `T (mkSort .one) letFn x),
@@ -53,7 +58,12 @@ axiom ProbeProp : Prop
     ("sameTag", n, twice tagged),
     ("twoDomains", mkForall `a .default n (mkForall `b .default (tag n) n),
       mkLambda `a .default n (mkLambda `b .default (tag n) x)),
-    ("taggedType", mkForall `x .default (tag n) n, mkLambda `x .default (tag n) x)]
+    ("taggedType", mkForall `x .default (tag n) n, mkLambda `x .default (tag n) x),
+    callFn "recFalse" (chooseType fn n off),
+    callFn "recTrue" (chooseType n fn on),
+    callFn "recTwice" (chooseType n (chooseType fn n off) on),
+    callFn "recTagged" (chooseType n (tag fn) on),
+    ("recUnused", (useFn (chooseType n fn on)).1, mkLambda `f .default (chooseType n fn on) z)]
   let definitions := cases.map fun (label, type, value) =>
     (label, Declaration.defnDecl {
       name := `beatProbe, levelParams := [], type, value,
@@ -71,7 +81,7 @@ axiom ProbeProp : Prop
       ("singleUnsafe", group .unsafe [`probeA]),
       ("sharedUnsafe", group .unsafe [`probeA, `probeB]),
       ("sharedPartial", group .partial [`probeA, `probeB, `probeC])] do
-    for b in [1:51] do
+    for b in [1:101] do
       let result := (Task.spawn (prio := .dedicated) fun _ =>
         outcome (env.addDeclCore b.toUSize 100000 decl none)).get
       if result != "timeout" then

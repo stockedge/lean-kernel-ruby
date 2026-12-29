@@ -40,6 +40,8 @@ module MiniLean
       depth = @budget&.depth
       loop do
         head, args = spine(term)
+        # whnf_core は適用全体の次に、その関数部分を一度調べる。
+        @budget&.tick unless args.empty?
         case head
         in ["lam", _, _, *] if !args.empty?
           @budget&.enter

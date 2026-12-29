@@ -86,7 +86,8 @@ class ResourceTest < Minitest::Test
                  body: 16, shadow: 13, dependent: 9, borrowed: 17,
                  innerFirst: 15, outerFirst: 15, sameTag: 14, twoDomains: 17, taggedType: 15,
                  opaqueId: 8, proofId: 10, taggedProof: 12,
-                 singleUnsafe: 9, sharedUnsafe: 12, sharedPartial: 15 }
+                 singleUnsafe: 9, sharedUnsafe: 12, sharedPartial: 15,
+                 recFalse: 49, recTrue: 49, recTwice: 75, recTagged: 51, recUnused: 38 }
     rows = expected.map { |name, beats| "COST #{name} #{beats} ok" }
     assert_equal rows, LimitProbe.expression_costs
   end

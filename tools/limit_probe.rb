@@ -82,25 +82,50 @@ module LimitProbe
       declarations << [label, :mutual, { members: members }]
     end
     declarations.map do |label, kind, decl|
-      cost = Thread.new do
-        k.add_decl_core(kind, **decl)
-        MiniLean::Budget.kernel_counter.total
-      end.value
-      # 各スレッドの累積カウンタをゼロから始め、境界の両側を検査する。
-      [cost - 1, cost].zip(%w[timeout ok]).each do |limit, expected|
-        actual = Thread.new do
-          outcome { k.add_decl_core(kind, **decl, max_heartbeats: limit) }
-        end.value
-        raise "#{label} at #{limit}: expected #{expected}, got #{actual}" unless actual == expected
-      end
-      "COST #{label} #{cost} ok"
+      measure_cost(k, label, kind, decl)
+    end + recursor_costs
+  end
+
+  # モジュール再検査と同じ簡約経路で、関数型を返す再帰子を測る。
+  def recursor_costs
+    k = MiniLean::Checker.new(lean_nat: true)
+    n, bool = const("Nat"), const("Bool")
+    k.polymorphic("Nat", [], sort(1))
+    k.inductive({ "Bool" => [sort(1), { "Bool.false" => bool, "Bool.true" => bool }] })
+    fn = pi(n, n)
+    choose = app(const("Bool.rec", 2), lam(bool, sort(1)))
+    on, off = const("Bool.true"), const("Bool.false")
+    left = app(choose, fn, n, off)
+    domains = { recFalse: left, recTrue: app(choose, n, fn, on),
+                recTwice: app(choose, n, left, on),
+                recTagged: app(choose, n, ["mdata", { flag: true }, fn], on),
+                recUnused: app(choose, n, fn, on) }
+    domains.map do |label, domain|
+      body = label == :recUnused ? nat(0) : app(var(0), nat(0))
+      decl = { name: "beatProbe", type: pi(domain, n), hint: :opaque, value: lam(domain, body) }
+      measure_cost(k, label, :definition, decl)
     end
+  end
+
+  def measure_cost(k, label, kind, decl)
+    cost = Thread.new do
+      k.add_decl_core(kind, **decl)
+      MiniLean::Budget.kernel_counter.total
+    end.value
+    # 各スレッドの累積カウンタをゼロから始め、境界の両側を検査する。
+    [cost - 1, cost].zip(%w[timeout ok]).each do |limit, expected|
+      actual = Thread.new do
+        outcome { k.add_decl_core(kind, **decl, max_heartbeats: limit) }
+      end.value
+      raise "#{label} at #{limit}: expected #{expected}, got #{actual}" unless actual == expected
+    end
+    "COST #{label} #{cost} ok"
   end
 
   def compare_heartbeats(checker, lines)
     costs = lines.grep(/^COST /).map(&:strip)
     actual_costs = expression_costs
-    abort "Lean #{costs - actual_costs} Ruby #{actual_costs - costs}" unless costs == actual_costs
+    abort "Lean #{costs - actual_costs} Ruby #{actual_costs - costs}" unless costs.tally == actual_costs.tally
     puts costs
     expected = lines.grep(/^(SHARED|FRESH) /).map(&:strip)
     shared = Thread.new do

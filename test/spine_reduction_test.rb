@@ -60,6 +60,15 @@ class SpineReductionTest < Minitest::Test
     assert_equal nat(2**32 + 32), @kernel.whnf(call)
   end
 
+  def test_nested_recursor_rules_share_the_reduction_stack
+    bit = const("Bit")
+    off, on = const("off"), const("on")
+    @kernel.inductive({ "Bit" => [sort(1), { "off" => bit, "on" => bit }] })
+    flip = app(const("Bit.rec", 1), lam(bit, bit), on, off)
+    nested = 257.times.reduce(off) { |arg, _| app(flip, arg) }
+    assert_equal on, @kernel.whnf(nested)
+  end
+
   def test_public_inference_still_rejects_an_invalid_argument
     invalid = app(const("Nat.add"), nat(1), sort(0))
     error = assert_raises(MiniLean::Error) { @kernel.check(invalid, @nat) }
