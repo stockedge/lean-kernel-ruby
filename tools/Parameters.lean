@@ -26,6 +26,31 @@ private def probe (wrapDomain wrapArgument : Bool) : CoreM Unit := do
 #eval probe false true
 #eval probe true true
 
+axiom FieldWrapper : Type → Type
+
+#eval show CoreM Unit from do
+  let env ← getEnv
+  let t := mkConst `FieldTree
+  let n := mkConst ``Nat
+  let u := mkSort .one
+  let erase := mkLambda `x .default u n
+  let erased := mkApp erase t
+  for (label, field, result) in [("wrapped", mkApp (mkConst ``FieldWrapper) t, t),
+      ("negative", bindParam t n, t), ("erased", erased, t),
+      ("negativeErased", bindParam erased n, t), ("universe", u, t),
+      ("wrong", n, n), ("order", bindParam t n, n), ("positive", bindParam n t, t)] do
+    let ctor := Constructor.mk `FieldTree.mk (bindParam n (bindParam field result))
+    for flag in [false, true] do
+      let decl := Declaration.inductDecl [] 0 [⟨`FieldTree, u, [ctor]⟩] flag
+      let answer := match env.addDeclCore 1000000 1000 decl none with
+        | .ok checked =>
+          match checked.find? `FieldTree.rec with
+          | some info => s!"ok {info.type.bindingBody!.bindingDomain!.getNumHeadForalls}"
+          | none => "missing recursor"
+        | .error (.other msg) => msg
+        | _ => "unexpected"
+      IO.println s!"PARAM field {label} {flag} {answer}"
+
 #eval show CoreM Unit from do
   let env ← getEnv
   let u := mkSort .one

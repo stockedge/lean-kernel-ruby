@@ -29,12 +29,26 @@ class PositivityTest < Minitest::Test
     assert_equal nat(5), @k.whnf(app(rec, value))
   end
 
+  def test_unsafe_wrapper_has_no_induction_hypothesis
+    wrapper = @k.declare("Wrapper", pi(sort(1), sort(1)))
+    field = app(wrapper, @tree)
+    family = { "Arbor" => [sort(1), { "node" => pi(field, @tree) }] }
+    error = assert_raises(MiniLean::Error) { @k.inductive(family) }
+    assert_equal "arg #1 of 'node' contains a non valid occurrence of the datatypes being declared", error.message
+    @k.inductive(family, unsafe: true)
+    recursor = @k.find_constant("Arbor.rec")
+    assert_equal :unsafe, recursor.safety
+    branch = recursor.type[2][1]
+    assert_equal 1, telescope(branch).first.size
+    assert_raises(MiniLean::Error) { @k.infer(@tree) }
+  end
+
   def test_hidden_negative
     field = alias_for("Negative", pi(var(0), @n))
     error = assert_raises(MiniLean::Error) do
       @k.inductive({ "Arbor" => [sort(1), { "bad" => pi(field, @tree) }] })
     end
-    assert_match(/negative occurrence/, error.message)
+    assert_equal "arg #1 of 'bad' has a non positive occurrence of the datatypes being declared", error.message
     assert_raises(MiniLean::Error) { @k.infer(@tree) }
   end
 end

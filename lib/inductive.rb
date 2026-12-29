@@ -227,24 +227,24 @@ module MiniLean
         next if args.size < size
         next unless app(head, *args.take(args.size - size)) == family.specialization
         indices = args.last(size)
-        raise Error, "recursive index" if occurs?(indices, group)
+        return nil if occurs?(indices, group)
         return [family, indices]
       end
       target = group.find { |f| head == const(f.name, *levels) }
-      raise Error, "unexpected family" unless target
+      return nil unless target && args.size == params.size + target.indices.size
       # 戻り値では型の比較と異なり、同じ変数そのものを要求する。
-      raise Error, "nonuniform parameters" unless args.take(params.size) == params.map(&:first)
+      return nil unless args.take(params.size) == params.map(&:first)
       indices = args.drop(params.size)
-      raise Error, "recursive index" if occurs?(indices, group)
+      return nil if occurs?(indices, group)
       [target, indices]
     end
 
     # 各 Π の手前で型の別名を展開する。引数側は負の位置なので展開前に調べる。
-    def recursive_domain(domain, group)
+    def recursive_domain(domain, group, argument)
       telescope(domain) do |part|
         type = whnf(part)
         if @safety != :unsafe && type.first == "pi" && occurs?(type[1], group)
-          raise Error, "negative occurrence"
+          raise Error, "#{argument} has a non positive occurrence of the datatypes being declared"
         end
         type
       end
@@ -252,20 +252,27 @@ module MiniLean
 
     def analyze_branch(group, owner, params, name, type, levels)
       fields, result = telescope(open_params(type, params))
-      target, indices = family_use(result, group, params, levels)
-      raise Error, "wrong constructor result" unless target == owner
       calls = []
       fields.each_with_index do |(_, domain), position|
+        argument = "arg ##{params.size + position + 1} of '#{name}'"
         u = field_level(params + fields.take(position), domain)
         unless Levels.equal?(owner.level, 0) || Levels.leq?(u, owner.level)
-          raise Error, "field universe too large"
+          raise Error, "universe level of type_of(arg ##{params.size + position + 1}) of '#{name}' " \
+                       "is too big for the corresponding inductive datatype"
         end
         next unless occurs?(domain, group)
-        arguments, codomain = recursive_domain(domain, group)
+        arguments, codomain = recursive_domain(domain, group, argument)
         next unless occurs?(codomain, group)
         child, child_indices = family_use(codomain, group, params, levels)
+        unless child
+          # unsafe では正値性を要求しない。再帰先が決まらない場合、帰納法の仮定も作らない。
+          next if @safety == :unsafe
+          raise Error, "#{argument} contains a non valid occurrence of the datatypes being declared"
+        end
         calls << Call.new(position, arguments, child, child_indices)
       end
+      target, indices = family_use(result, group, params, levels)
+      raise Error, "invalid return type for '#{name}'" unless target == owner
       Branch.new(name, fields, indices, calls)
     end
 

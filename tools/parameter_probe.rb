@@ -37,6 +37,32 @@ module ParameterProbe
     false
   end
 
+  def field_cases
+    k = MiniLean::Prelude.new
+    n = const("Nat")
+    t = const("FieldTree")
+    u = sort(1)
+    wrapper = k.declare("FieldWrapper", pi(u, u))
+    erased = app(lam(u, n), t)
+    fields = {
+      wrapped: [app(wrapper, t), t], negative: [pi(t, n), t], erased: [erased, t],
+      negativeErased: [pi(erased, n), t], universe: [u, t], wrong: [n, n],
+      order: [pi(t, n), n], positive: [pi(n, t), t]
+    }
+    fields.flat_map do |label, (field, result)|
+      family = [u, { "FieldTree.mk" => pi(n, pi(field, result)) }]
+      [false, true].map do |flag|
+        prefix = "PARAM field #{label} #{flag}"
+        checked = k.add_decl_core(:inductive, families: { "FieldTree" => family }, unsafe: flag)
+        branch = checked.find_constant("FieldTree.rec").type[2][1]
+        "#{prefix} ok #{telescope(branch).first.size}"
+      rescue MiniLean::Error => error
+        raise unless error.kind == :other
+        "#{prefix} #{error.message}"
+      end
+    end
+  end
+
   def header_cases
     n = const("Nat")
     plain = pi(n, sort(1))
@@ -152,6 +178,7 @@ module ParameterProbe
     end
     [false, true].each { |d| expected << "PARAM mutual #{d} #{mutual?(d)}" }
     expected.concat(header_cases)
+    expected.concat(field_cases)
     [%i[u], %i[u u_1], %i[result], %i[succ max imax], %i[u u]].each do |params|
       expected << "PARAM fresh #{params.join(',')} #{fresh_level(params)}"
     end
