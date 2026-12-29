@@ -29,6 +29,9 @@ module LevelProbe
     File.write("tmp/RunLevels.lean", (["import Lean.CoreM"] + parts).join("\n"))
     out, status = Open3.capture2e("lean", "tmp/RunLevels.lean")
     abort out.lines.first(6).join unless status.success?
+    deep = 2048.times.reduce(:u) { |level, _| [:succ, level] }
+    replaced = MiniLean::Levels.replace(sort(deep), u: 1)
+    abort "deep level mismatch" unless out.lines.map(&:strip).include?("DEEP true") && replaced == sort(2049)
     rows = out.lines.grep(/^LEVEL /).map do |line|
       _, data, bits = line.split
       level = Signature.new("probe", ["sort", JSON.parse(data)], %w[u v w]).type.last

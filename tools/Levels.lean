@@ -9,6 +9,12 @@ private def acceptsField (env : Kernel.Environment) (a b : Level) : Bool := Id.r
   let decl := Declaration.inductDecl params 1 [⟨`Box, family, [⟨`Box.mk, intro⟩]⟩] false
   return (env.addDeclCore 1000000 1000 decl none).isOk
 
+#eval show CoreM Unit from do
+  let mut level := Level.param `u
+  for _ in [:2048] do level := .succ level
+  let t := (mkSort level).instantiateLevelParams [`u] [.one]
+  IO.println s!"DEEP {t == mkSort (Level.ofNat 2049)}"
+
 set_option maxHeartbeats 0 in
 #eval show CoreM Unit from do
   let u := Level.param `u

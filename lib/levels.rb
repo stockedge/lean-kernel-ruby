@@ -12,26 +12,52 @@ module MiniLean
       [:imax, u, v]
     end
 
-    def params(level)
-      case level
-      in Integer if level >= 0 then []
-      in Symbol then [level]
-      in [:mvar, String | Symbol] then []
-      in [:succ, a] then params(a)
-      in [:max | :imax, a, b] then params(a) | params(b)
-      else raise Error, "invalid universe #{level.inspect}"
+    # 子を左から先に処理し、親の計算に使う。共有された部分は一度だけ訪れる。
+    def each_level(root)
+      seen = {}.compare_by_identity
+      stack = [root]
+      until stack.empty?
+        level = stack.last
+        if seen.key?(level)
+          stack.pop
+          next
+        end
+        case level
+        in [:succ, a]
+          stack << a unless seen.key?(a)
+        in [:max | :imax, a, b]
+          stack << b unless seen.key?(b)
+          stack << a unless seen.key?(a)
+        in [:mvar, String | Symbol] | Symbol
+          # 変数名は子のレベルではない。
+        in Integer if level >= 0
+          # 数値は葉。
+        else raise Error, "invalid universe #{level.inspect}"
+        end
+        next unless stack.last.equal?(level)
+
+        yield level
+        seen[level] = true
+        stack.pop
       end
+    end
+
+    def params(level)
+      return [] if level.is_a?(Integer) && level >= 0
+      return [level] if level.is_a?(Symbol)
+
+      names = []
+      each_level(level) { |part| names << part if part.is_a?(Symbol) }
+      names
     end
 
     # 未解決の宇宙レベルはパラメータとは別物。宣言への登録時に検出する。
     def has_mvar?(level)
       return false unless level.is_a?(Array)
-      case level.first
-      when :mvar then true
-      when :succ then has_mvar?(level[1])
-      when :max, :imax then has_mvar?(level[1]) || has_mvar?(level[2])
-      else false
+      each_level(level) do |part|
+        return true if part.is_a?(Array) && part.first == :mvar
       end
+      false
     end
 
     def offset(level)
@@ -58,8 +84,25 @@ module MiniLean
       offset(a).last.positive?
     end
 
-    def components(a)
-      maximum?(a) ? components(a[1]) + components(a[2]) : [a]
+    # max(x, x) = x なので、共有された枝は最初の一回だけ展開する。
+    def components(root)
+      return [root] unless maximum?(root)
+
+      parts = []
+      seen = {}.compare_by_identity
+      stack = [root]
+      until stack.empty?
+        level = stack.pop
+        next if seen.key?(level)
+
+        seen[level] = true
+        if maximum?(level)
+          stack.push(level[2], level[1])
+        else
+          parts << level
+        end
+      end
+      parts
     end
 
     def order(level)
@@ -151,12 +194,26 @@ module MiniLean
     def replace_level(level, mapping)
       return mapping.fetch(level, level) unless level.is_a?(Array)
 
-      return level if params(level).empty?
+      # パラメータを含まない部分は正規化せず、元の形を保つ。
+      changed = {}.compare_by_identity
+      each_level(level) do |part|
+        if part.is_a?(Symbol)
+          changed[part] = mapping.fetch(part, part)
+          next
+        end
+        next unless part.is_a?(Array) && part.first != :mvar
+        op, left, right = part
+        next unless changed.key?(left) || changed.key?(right)
 
-      op, *args = level
-      a, b = args.map { |u| replace_level(u, mapping) }
-      return succ(a) if op == :succ
-      op == :max ? make_max(a, b) : imax(a, b)
+        a = changed.fetch(left, left)
+        b = changed.fetch(right, right)
+        changed[part] = case op
+                        when :succ then succ(a)
+                        when :max then make_max(a, b)
+                        when :imax then imax(a, b)
+                        end
+      end
+      changed.fetch(level, level)
     end
   end
 end

@@ -15,6 +15,21 @@ class DiagnosticTest < Minitest::Test
     @n = const("Nat")
   end
 
+  def test_deep_and_shared_universe_levels
+    deep = 20_000.times.reduce(:u) { |level, _| [:succ, level] }
+    assert_equal [:u], MiniLean::Levels.params(deep)
+    refute MiniLean::Levels.has_mvar?(deep)
+    assert_equal 20_001, MiniLean::Levels.replace_level(deep, u: 1)
+
+    shared = 80.times.reduce([:max, :v, :u]) { |level, _| [:max, level, level] }
+    assert_equal %i[v u], MiniLean::Levels.params(shared)
+    assert_equal [:max, :u, :v], MiniLean::Levels.normal(shared)
+    chain = 20_000.times.reduce(:v) { |level, _| [:max, level, :u] }
+    assert_equal [:max, :u, :v], MiniLean::Levels.normal(chain)
+    assert_equal 3, MiniLean::Levels.replace_level(shared, u: 2, v: 3)
+    assert MiniLean::Levels.has_mvar?([:imax, shared, [:mvar, "missing"]])
+  end
+
   def test_max_normalizes_to_a_right_associated_tree
     last = [:succ, [:mvar, "u"]]
     pair = [:max, :u, :v]
