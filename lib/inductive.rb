@@ -163,34 +163,49 @@ module MiniLean
     end
 
     def prepare_families(families, count, levels)
-      raise Error, "empty group" if families.empty? || count.negative?
+      if families.empty?
+        raise Error, "invalid empty (mutual) inductive datatype declaration, it must contain at least one inductive type."
+      end
+      # 入れ子の展開に使う最初の型のパラメータは、簡約前から Π である必要がある。
       params = telescope(families.first.last.first).first.take(count)
-      raise Error, "missing parameters" unless params.size == count
+      unless params.size == count
+        raise Error, "invalid inductive datatype declaration, incorrect number of parameters"
+      end
+      result_level = nil
       group = families.map do |name, (type, _)|
         check_name(name)
         check_name("#{name}.rec")
         universe(type) # 相互参照はコンストラクタからのみ許す
-        # 共通パラメータの後は、各添字と最後の Sort を弱頭簡約で見つける。
-        indices, result = telescope(open_params(type, params)) { |part| whnf(part) }
+        # 型の照合時には、共通パラメータを含む各 Π を弱頭簡約で見つける。
+        rest = open_params(type, params, family_header: true)
+        indices, result = telescope(rest) { |part| whnf(part) }
         raise Error, "family must end in Sort" unless result.first == "sort"
+        result_level ||= result.last
+        unless Levels.equal?(result.last, result_level)
+          raise Error, "mutually inductive types must live in the same universe"
+        end
         Family.new(name, indices, result.last, local, [])
-      end
-      group.each do |family|
-        raise Error, "different universes" unless Levels.equal?(family.level, group.first.level)
       end
       families.each { |name, (type, _)| polymorphic(name, levels, type) }
       [group, params]
     end
 
-    def open_params(type, params)
+    def open_params(type, params, family_header: false)
       params.each_with_index do |(x, domain), i|
-        raise Error, "parameter mismatch" unless type.first == "pi"
+        type = whnf(type) if family_header
+        unless type.first == "pi"
+          raise Error, "number of parameters mismatch in inductive datatype declaration" if family_header
+          raise Error, "invalid inductive datatype declaration, incorrect number of parameters"
+        end
         # 先行引数を束縛し直すと、依存する型も通常の等価判定に渡せる。
         unless type[1] == domain
           prefix = params.take(i)
           actual = close(prefix, type[1])
           expected = close(prefix, domain)
-          raise Error, "parameter mismatch" unless equal_terms?(actual, expected)
+          unless equal_terms?(actual, expected)
+            raise Error, "parameters of all inductive datatypes must match" if family_header
+            raise Error, "parameter mismatch"
+          end
         end
         type = substitute(type[2], x)
       end

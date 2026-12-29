@@ -33,8 +33,28 @@ module ParameterProbe
     MiniLean::Prelude.new.inductive(families, parameters: 2)
     true
   rescue MiniLean::Error => e
-    raise unless e.message == "parameter mismatch"
+    raise unless e.message == "parameters of all inductive datatypes must match"
     false
+  end
+
+  def header_cases
+    n = const("Nat")
+    plain = pi(n, sort(1))
+    beta = app(lam(sort(2), var(0)), plain)
+    zeta = bind(sort(2), plain, var(0))
+    cases = {
+      betaFirst: [beta, plain], betaSecond: [plain, beta],
+      letFirst: [zeta, plain], letSecond: [plain, zeta], short: [plain, sort(1)],
+      wrongDomain: [plain, pi(sort(1), sort(1))], wrongSort: [plain, pi(n, sort(2))]
+    }
+    cases.map do |label, (left, right)|
+      group = { "FirstFamily" => [left, {}], "SecondFamily" => [right, {}] }
+      MiniLean::Prelude.new.add_decl_core(:inductive, families: group, parameters: 1)
+      "PARAM header #{label} ok"
+    rescue MiniLean::Error => error
+      raise unless error.kind == :other
+      "PARAM header #{label} #{error.message}"
+    end
   end
 
   def fresh_level(params)
@@ -131,6 +151,7 @@ module ParameterProbe
       "PARAM #{domain} #{argument} #{accepts?(domain, argument)}"
     end
     [false, true].each { |d| expected << "PARAM mutual #{d} #{mutual?(d)}" }
+    expected.concat(header_cases)
     [%i[u], %i[u u_1], %i[result], %i[succ max imax], %i[u u]].each do |params|
       expected << "PARAM fresh #{params.join(',')} #{fresh_level(params)}"
     end

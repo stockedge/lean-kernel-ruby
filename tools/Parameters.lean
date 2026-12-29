@@ -26,6 +26,25 @@ private def probe (wrapDomain wrapArgument : Bool) : CoreM Unit := do
 #eval probe false true
 #eval probe true true
 
+#eval show CoreM Unit from do
+  let env ← getEnv
+  let u := mkSort .one
+  let n := mkConst ``Nat
+  let plain := bindParam n u
+  let high := mkSort (.succ .one)
+  let beta := identityApp high plain
+  let zeta := mkLet `t high plain (mkBVar 0)
+  for (label, left, right) in [("betaFirst", beta, plain), ("betaSecond", plain, beta),
+      ("letFirst", zeta, plain), ("letSecond", plain, zeta), ("short", plain, u),
+      ("wrongDomain", plain, bindParam u u), ("wrongSort", plain, bindParam n high)] do
+    let group := [InductiveType.mk `FirstFamily left [], InductiveType.mk `SecondFamily right []]
+    let result := env.addDeclCore 1000000 1000 (.inductDecl [] 1 group false) none
+    let answer := match result with
+      | .ok _ => "ok"
+      | .error (.other msg) => msg
+      | _ => "unexpected"
+    IO.println s!"PARAM header {label} {answer}"
+
 -- 同じ二つの型パラメータを取る相互帰納型。第二の型では別表記を使う。
 private def mutualProbe (different : Bool) : CoreM Unit := do
   let u := mkSort (.succ .zero)

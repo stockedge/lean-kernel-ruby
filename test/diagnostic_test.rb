@@ -15,6 +15,19 @@ class DiagnosticTest < Minitest::Test
     @n = const("Nat")
   end
 
+  def test_mutual_headers_reduce_after_parameter_extraction
+    plain = pi(@n, sort(1))
+    hidden = bind(sort(2), plain, var(0))
+    first = ["LeftFamily", [plain, {}]]
+    second = ["RightFamily", [hidden, {}]]
+    error = assert_raises(MiniLean::Error) { @k.inductive([second, first], parameters: 1) }
+    assert_equal "invalid inductive datatype declaration, incorrect number of parameters", error.message
+    @k.inductive([first, second], parameters: 1)
+    assert_equal hidden, @k.infer(const("RightFamily"))
+    assert @k.find_constant("RightFamily.rec")
+    assert_equal sort(1), @k.infer(app(const("RightFamily"), nat(0)))
+  end
+
   def test_inductive_name_collisions_preserve_input_order
     ctor = ["shared", const("ProbeA")]
     a = ["ProbeA", [sort(1), [ctor]]]
