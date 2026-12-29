@@ -7,6 +7,32 @@ require "tempfile"
 class SharingTest < Minitest::Test
   include MiniLean::Terms
 
+  def test_shift_reuses_only_sufficiently_deep_bindings
+    k = MiniLean::Checker.new
+    open_term = app(const("f"), var(0))
+    closed = lam(const("Nat"), open_term)
+    k.send(:with_comparisons) do |cache|
+      assert_same closed, k.shift(closed, 2)
+      assert cache.closed_at?(closed, 0)
+      assert cache.closed_at?(open_term, 1)
+      refute cache.closed_at?(open_term, 0)
+      assert_equal app(const("f"), var(2)), k.shift(open_term, 2)
+      assert_equal app(const("f"), nat(3)), k.substitute(open_term, nat(3))
+    end
+  end
+
+  def test_identity_substitution_does_not_prove_closedness
+    k = MiniLean::Checker.new
+    x = var(0)
+    term = app(const("f"), x)
+    k.send(:with_comparisons) do |cache|
+      assert_same term, k.substitute(term, x)
+      assert_same term, k.shift(term, 0)
+      refute cache.closed_at?(term, 0)
+      assert_equal app(const("f"), var(1)), k.shift(term, 1)
+    end
+  end
+
   def test_local_variables_for_eager_reduction
     index = MiniLean::TermIndex.new
     n = const("Nat")

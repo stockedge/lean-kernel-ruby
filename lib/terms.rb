@@ -74,6 +74,11 @@ module MiniLean
           layer[term] = term
         elsif rebuild
           layer[term] = rebuild_children(term, children, current, memo)
+          # 非ゼロの shift が何も変えなければ、外側の変数を参照していない。
+          # 同じ変数を代入する場合にも式は変わらないので、通常の代入では記録しない。
+          if memo[:shifting] && layer[term].equal?(term)
+            @comparisons&.remember_closed(term, current)
+          end
         else
           stack << [term, current, true]
           children.reverse_each do |index, increment|
@@ -97,7 +102,9 @@ module MiniLean
 
     def shift(term, amount)
       return term if amount.zero?
-      map_vars(term, 0, { skip_bound: true }) { |i, depth| var(i < depth ? i : i + amount) }
+      map_vars(term, 0, { skip_bound: true, shifting: true }) do |i, depth|
+        var(i < depth ? i : i + amount)
+      end
     end
 
     # 引数を左から並べる。最後の引数が最も内側の束縛に対応する。

@@ -7,6 +7,7 @@ module MiniLean
     def initialize
       # 一時的な式は検査中にも回収できる。番号は下の構造表で一意に決まる。
       @by_object = ObjectSpace::WeakMap.new
+      @closed_depth = ObjectSpace::WeakMap.new
       @by_shape = {}
       @ranges = []
       @has_fvar = []
@@ -64,7 +65,15 @@ module MiniLean
 
     def closed_at?(term, depth)
       key = @by_object[term]
-      key && @ranges[key] <= depth
+      return @ranges[key] <= depth if key
+
+      bound = @closed_depth[term]
+      bound && bound <= depth
+    end
+
+    # 番号をまだ振っていない中間式でも、shift で確認した深さを使える。
+    def remember_closed(term, depth)
+      @closed_depth[term] = depth
     end
 
     def loose_variable?(term, depth)
