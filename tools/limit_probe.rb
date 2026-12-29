@@ -49,10 +49,19 @@ module LimitProbe
       taggedType: [pi(tag.call(n), n), lam(tag.call(n), x)]
     }
     cases.map do |label, (type, value)|
-      Thread.new do
-        k.add_decl_core(:definition, name: "beatProbe", type: type, value: value, hint: :opaque)
-        "COST #{label} #{MiniLean::Budget.kernel_counter.total} ok"
+      decl = { name: "beatProbe", type: type, value: value, hint: :opaque }
+      cost = Thread.new do
+        k.add_decl_core(:definition, **decl)
+        MiniLean::Budget.kernel_counter.total
       end.value
+      # 各スレッドの累積カウンタをゼロから始め、境界の両側を検査する。
+      [cost - 1, cost].zip(%w[timeout ok]).each do |limit, expected|
+        actual = Thread.new do
+          outcome { k.add_decl_core(:definition, **decl, max_heartbeats: limit) }
+        end.value
+        raise "#{label} at #{limit}: expected #{expected}, got #{actual}" unless actual == expected
+      end
+      "COST #{label} #{cost} ok"
     end
   end
 
