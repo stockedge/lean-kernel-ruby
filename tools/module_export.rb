@@ -8,7 +8,7 @@ require_relative "../lib/import_graph"
 # 宣言の列と、その列を出力した Lean 環境のモジュール番号を一緒に運ぶ。
 # Array の各要素は従来どおり [モジュール名, 宣言]。
 class ModuleExport < Array
-  ImportHeader = Data.define(:names, :origins, :extras, :expected_extras)
+  ImportHeader = Data.define(:names, :origins, :extras, :expected_extras, :has_imports)
   attr_reader :module_names, :origins, :extra_origins, :extras, :access
 
   # 宣言のファイルだけが書き換わったとき、古いモジュール番号を混ぜない。
@@ -55,7 +55,7 @@ class ModuleExport < Array
 
   private
 
-  def read_import_header(lines)
+  def read_import_header(lines, roots)
     header = lines.find { |line| line.start_with?("IMODULES ") }
     return unless header
 
@@ -67,7 +67,7 @@ class ModuleExport < Array
       extras[name] = index
       expected[name] = result
     end
-    @import_header = ImportHeader.new(names, {}, extras, expected)
+    @import_header = ImportHeader.new(names, {}, extras, expected, !roots.empty?)
     names.each_with_index.to_h
   end
 
@@ -88,7 +88,7 @@ class ModuleExport < Array
     raise "import graph mismatch: #{(actual.to_a - expected.to_a).first} vs #{(expected.to_a - actual.to_a).first}" unless actual == expected
     public_names = {}
     internal_names = {}
-    indices = read_import_header(lines)
+    indices = read_import_header(lines, roots)
     lines.grep(/^SURFACE /).each do |line|
       source, declarations = JSON.parse(line.delete_prefix("SURFACE "))
       access = @access[source]

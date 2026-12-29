@@ -2,6 +2,7 @@
 
 require "minitest/autorun"
 require_relative "../lib/import_graph"
+require_relative "../tools/import_graph_probe"
 
 class ImportGraphTest < Minitest::Test
   def setup
@@ -29,6 +30,11 @@ class ImportGraphTest < Minitest::Test
     refute access.fetch("Internal").exported
     refute access.fetch("Internal").all
     refute access.fetch("API").all
+  end
+
+  def test_quotient_reduction_with_an_empty_module_and_no_quot_declaration
+    assert_equal ["IMPORTQUOT 0 false false false", "IMPORTQUOT 1 true false true"],
+                 ImportGraphProbe.quotient_rows
   end
 
   def test_no_import_and_missing_module_are_distinct

@@ -7477,3 +7477,32 @@ flowchart LR
 
 `ruby tools/module_replay.rb Init.Core --steps=2000000` で、宣言の再検査に続いて
 利用側の宣言名と補助名の出所を公式版の `getModuleIdxFor?` と照合できます。
+
+### 空のモジュールを読み込むと商型の簡約が有効になる
+
+Lean 4.37.1 の `finalizeImport` は、通常は `Init.Prelude` が商型を初期化すると想定し、
+直接の import が一つでもあれば `quotInit` を有効にします。この前提を調べるため、
+自動で `Init` を読み込まない [EmptyImport.lean](../tools/EmptyImport.lean) を用意しました。
+このファイル自身も宣言を一つも追加しません。
+
+```mermaid
+flowchart TD
+  I["直接 import した数"] -->|0| A["quotInit は false"]
+  I -->|空のモジュールを1つ| B["quotInit は true"]
+  A --> C["Quot.ind の適用が残る"]
+  B --> D["Quot.mk の代表元 7 を取り出す"]
+  B --> E["Quot の名前検索は nil"]
+```
+
+[比較試験](../tools/import_graph_probe.rb) では `Quot.ind` の場合分けの関数に
+恒等関数を渡し、代表元を 7 にした式を直接組み立てます。
+この式は、型検査を省いて弱頭簡約の動作だけを観察するための入力です。
+7 が得られても、空のモジュールに `Quot` の型情報が追加されたことにはなりません。
+
+`ruby tools/import_graph_probe.rb` を実行すると、試験用モジュールを一時ディレクトリに
+コンパイルし、次の 4 項目を `IMPORTQUOT` 行に出力します。
+
+| 直接 import した数 | 商型の簡約が有効 | Quot を検索できる | 結果が 7 |
+|---:|---|---|---|
+| 0 | false | false | false |
+| 1 | true | false | true |
