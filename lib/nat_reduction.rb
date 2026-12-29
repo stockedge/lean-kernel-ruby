@@ -20,6 +20,10 @@ module MiniLean
       @textbook_add && !@lean_nat
     end
 
+    def textbook_addition_call?(head, args)
+      textbook_addition? && head == const("Nat.add") && args.size == 2
+    end
+
     def nat_zero?(term)
       case term
       in ["nat", 0] | ["const", "Nat.zero", []] then true
@@ -45,7 +49,8 @@ module MiniLean
       in ["app", ["const", "Nat.succ", []], pred]
         app(const("Nat.succ"), app(const("Nat.add"), left, pred))
       else
-        app(const("Nat.add"), left, right)
+        # 右引数が未知なら省略規則は使えない。呼び出し元で検査済みの本体を開く。
+        nil
       end
     end
 

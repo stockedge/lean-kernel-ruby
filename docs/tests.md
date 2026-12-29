@@ -409,6 +409,11 @@ Lean と Ruby で照合する。中断要求の有無を変えた二例の読み
 部分適用と、右引数が 0、2、変数のときの弱頭正規形を調べる。
 Ruby だけで二つの入口を比較するには `ruby test/nat_reduction_test.rb` を使う。
 
+第188節の η 展開は `ruby test/nat_reduction_test.rb -n /eta_expansion/` で確認する。
+両方向の比較、未知の右引数での簡約、二つの定理登録 API、引数を入れ替えた反例を調べる。
+`ruby tools/upstream.rb` では公式の `etaFirst.lean` から取り出した `tst2` から
+`tst10` の証明項を Ruby で再検査する。
+
 | 証明の型 | 宣言した型 | 判定 |
 |---|---|---|
 | `P (Nat.add x 0)` | `P x` | 型不一致 |

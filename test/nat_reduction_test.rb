@@ -41,6 +41,23 @@ class NatReductionTest < Minitest::Test
     refute k.kernel_is_def_eq?(add(x, nat(1)), succ(x))
   end
 
+  # 公式テスト etaFirst.lean の tst2 と同じ証明を組み立てる。
+  def test_eta_expansion_of_addition_with_an_unknown_right_operand
+    fn = const("Nat.add")
+    expanded = lam(@n, lam(@n, add(var(1), var(0))))
+    assert @k.equal_terms?(expanded, fn)
+    assert @k.equal_terms?(fn, expanded)
+    assert_equal @k.kernel_whnf(add(@x, @y)), @k.whnf(add(@x, @y))
+
+    type = pi(@n, pi(@n, @n))
+    claim = app(const("Eq", 1), type, expanded, fn)
+    proof = app(const("Eq.refl", 1), type, expanded)
+    @k.theorem("etaAdd", claim, proof)
+    assert_equal :theorem, @k.constant_info("etaAdd").kind
+    assert @k.add_decl_core(:theorem, name: "etaChecked", type: claim, value: proof)
+    refute @k.equal_terms?(lam(@n, lam(@n, add(var(0), var(1)))), fn)
+  end
+
   def test_only_right_argument_controls_reduction
     assert_equal @x, @k.whnf(add(@x, nat(0)))
     refute @k.equal_terms?(add(nat(0), @x), @x)

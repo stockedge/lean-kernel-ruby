@@ -6842,3 +6842,37 @@ Ruby で `k.constant_info("Nat.add").value` を読むと、検査済みのラム
 Lean 4.37.1 の標準ライブラリは加算に `Nat.brecOn` を使います。
 その定義での停止位置を調べる場合は、[モジュール再検査](../tools/module_replay.rb) で
 標準ライブラリの宣言を読み込んでください。
+
+## 188. 引数を二つ書くと同じ関数になるか
+
+[公式テスト etaFirst.lean](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/tests/elab/etaFirst.lean)
+の `tst2` は、関数をいったん二つの引数に適用してから、その二つをラムダ式で
+束縛し直す例です。この操作を関数の η 展開と呼びます。
+
+```lean
+theorem tst2 : (fun a b => Nat.add a b) = Nat.add :=
+  Eq.refl (fun a b => Nat.add a b)
+```
+
+証明 `Eq.refl f` の型は `f = f` です。これを上の定理の証明に使えるか判断するために、
+カーネルは `fun a b => Nat.add a b` と `Nat.add` を比較します。
+教材の加算では次のように両側を同じ形にできます。
+
+```mermaid
+flowchart TD
+  L["左辺のラムダ式"] --> A["本体は Nat.add a b"]
+  A --> B{"b を 0 または succ の形にできる？"}
+  B -->|できる| C["教材用の規則で一段計算"]
+  B -->|"今回は変数なのでできない"| D["登録した加算の本体を開く"]
+  R["右辺の定数 Nat.add"] --> E["定義を開いてラムダ式を得る"]
+  D --> F["両辺の本体が Nat.rec motive a step b で一致"]
+  E --> F
+```
+
+Ruby の [reduce_add](../lib/nat_reduction.rb) は、右引数がまだ分からないとき
+`nil` を返します。[whnf_core](../lib/kernel_reduction.rb) はそれを受けて定義の展開に進みます。
+ここで元の式を返すと、呼び出し元は簡約結果が得られたと判断し、左辺にだけ
+`Nat.add` が残ります。第187節のように右引数が 2 なら、従来どおり短い式を返せます。
+
+引数を入れ替えた `fun a b => Nat.add b a` では、再帰を進める引数も変わります。
+加算の交換法則を証明できても、この二つの関数は定義的等価性だけでは一致しません。
