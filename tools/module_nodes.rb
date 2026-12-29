@@ -31,6 +31,13 @@ class ModuleNodes
 
   def each(&block) = nodes.each(&block)
 
+  # ファイルを開くのは再検査中に一度だけ。式そのものは必要な行だけ復元する。
+  def read_from(files)
+    file = files[@path] ||= File.open(@path, "rb")
+    file.seek(@offset)
+    decode(file.read(@size))
+  end
+
   # 異なるモジュールから届いた同名の宣言は、式の内容で比較する。
   def ==(other)
     equal?(other) || (other.is_a?(ModuleNodes) && nodes == other.nodes)
@@ -39,7 +46,12 @@ class ModuleNodes
   protected
 
   def nodes
-    line = File.binread(@path, @size, @offset)
+    decode(File.binread(@path, @size, @offset))
+  end
+
+  private
+
+  def decode(line)
     unless line && Digest::SHA256.digest(line) == @digest
       raise "module export changed during replay"
     end

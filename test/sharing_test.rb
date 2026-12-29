@@ -73,6 +73,8 @@ class SharingTest < Minitest::Test
       assert_equal ["assumed"], replay.run.fetch("命題")
 
       file.truncate(0)
+      result = ModuleReplay.new(entries).run.fetch("命題")
+      assert_equal ["failed", "module export changed during replay"], result
       error = assert_raises(RuntimeError) { entries.first.fetch("nodes").each(&:first) }
       assert_match(/changed during replay/, error.message)
     end

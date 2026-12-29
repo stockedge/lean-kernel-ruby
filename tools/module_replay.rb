@@ -68,6 +68,7 @@ class ModuleReplay
   end
 
   def run(roots: @entries.keys, compare_metadata: false)
+    @files = {}
     roots.each { |name| @entries.fetch(name) }
     @progress = block_given? ? proc { |*args| yield(*args) } : nil
     roots.sort.each { |name| visit(name) }
@@ -77,13 +78,18 @@ class ModuleReplay
       @checker.record_module_origin(name, @origins.fetch(name)) if @origins.key?(name)
     end
     @results
+  ensure
+    @files.each_value(&:close)
+    @files = nil
   end
 
   private
 
   def signature(entry)
+    nodes = entry["nodes"]
+    nodes = nodes.read_from(@files) if @files && nodes.is_a?(ModuleNodes)
     Signature.new(entry["name"], entry["type"], entry["levels"], entry["body"],
-                  nodes: entry["nodes"], atoms: @atoms)
+                  nodes: nodes, atoms: @atoms)
   end
 
   def visit(name)
