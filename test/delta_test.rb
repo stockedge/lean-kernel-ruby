@@ -40,12 +40,15 @@ class DeltaTest < Minitest::Test
     end
   end
 
-  def test_alternating_projection_and_successor_does_not_grow_comparison_depth
+  def test_alternating_projection_and_successor_tracks_kernel_depth
     box = const("WrappedFn")
     @k.inductive({ "WrappedFn" => [sort(1), { "wrap" => pi(@fn, box) }] })
     succ = proj("WrappedFn", 0, app(const("wrap"), const("Nat.succ")))
     term = 1024.times.reduce(nat(0)) { |arg, _| app(succ, arg) }
     @k.with_limits(max_rec_depth: 12, max_heartbeats: 100_000) do
+      assert_raises(MiniLean::DepthExceeded) { @k.equal_terms?(term, nat(1024)) }
+    end
+    @k.with_limits(max_rec_depth: 128, max_heartbeats: 100_000) do
       assert @k.equal_terms?(term, nat(1024))
       refute @k.equal_terms?(term, nat(1025))
     end
@@ -58,6 +61,9 @@ class DeltaTest < Minitest::Test
       proj("WrappedNat", 0, app(const("wrap"), app(const("Nat.succ"), arg)))
     end
     @k.with_limits(max_rec_depth: 12, max_heartbeats: 100_000) do
+      assert_raises(MiniLean::DepthExceeded) { @k.equal_terms?(term, nat(1024)) }
+    end
+    @k.with_limits(max_rec_depth: 128, max_heartbeats: 100_000) do
       assert @k.equal_terms?(term, nat(1024))
       refute @k.equal_terms?(term, nat(1025))
     end

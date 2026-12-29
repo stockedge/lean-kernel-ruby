@@ -33,6 +33,33 @@ class ResourceTest < Minitest::Test
     end
   end
 
+  def test_projected_successors_distinguish_depth_from_mismatch
+    expected = [true, false].flat_map do |use_fn|
+      ["PROJECTED #{use_fn} 1024 12 depth", "PROJECTED #{use_fn} 1024 128 ok",
+       "PROJECTED #{use_fn} 1025 12 depth", "PROJECTED #{use_fn} 1025 128 mismatch"]
+    end
+    assert_equal expected, LimitProbe.projected_depths
+  end
+
+  def test_offset_comparison_depth_matches_kernel_boundaries
+    expected = (8..33).flat_map do |count|
+      [1, 2].map do |depth|
+        last_success = depth == 1 ? 13 : 29
+        "OFFSET #{count} #{depth} #{count <= last_success ? 'ok' : 'depth'}"
+      end
+    end
+    assert_equal expected, LimitProbe.offset_depths
+  end
+
+  def test_offset_loop_restores_depth_after_failure_and_success
+    @k.with_limits(max_rec_depth: 1) do |budget|
+      assert_raises(MiniLean::DepthExceeded) { @k.equal_terms?(deep(32), nat(32)) }
+      assert_equal 0, budget.depth
+      assert @k.equal_terms?(deep(4), nat(4))
+      assert_equal 0, budget.depth
+    end
+  end
+
   def test_exact_depth_and_recovery
     @k.with_limits(max_rec_depth: 1) do |budget|
       assert_equal @n, @k.infer(deep(15))

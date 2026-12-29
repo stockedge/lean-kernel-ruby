@@ -97,7 +97,7 @@ module MiniLean
         inferred = infer(type, context)
         case inferred.first == "sort" ? inferred : whnf(inferred, context)
         in ["sort", u] then u
-        else reject(:typeExpected, "expected a type: #{type.inspect}", term: type)
+        else reject(:typeExpected, "expected a type: #{term_preview(type)}", term: type)
         end
       end
     rescue Error => error
@@ -178,7 +178,7 @@ module MiniLean
       in ["let", _, _, _, *]
         infer_let(term, context)
       else
-        raise Error, "invalid term: #{term.inspect}"
+        raise Error, "invalid term: #{term_preview(term)}"
       end
     end
 
@@ -225,20 +225,25 @@ module MiniLean
       @eager_reduce = previous
     end
 
-    # f (g (... x)) の途中で待つ型を Ruby のコールスタックから配列に移す。
+    # f (g (... x)) の途中に射影があっても、同じ配列で戻り先を管理する。
     def infer_application(application, context)
       initial = @budget&.depth
       pending = []
       actual = nil
       loop do
-        _, fn, arg = application
-        type = infer(fn, context)
-        type = whnf(type, context) unless type.first == "pi"
-        unless type.first == "pi"
-          reject(:funExpected, "expected a function", term: fn, application: application)
+        arg = application.last
+        if application.first == "proj"
+          pending << [nil, application]
+        else
+          fn = application[1]
+          type = infer(fn, context)
+          type = whnf(type, context) unless type.first == "pi"
+          unless type.first == "pi"
+            reject(:funExpected, "expected a function", term: fn, application: application)
+          end
+          pending << [type, application]
         end
-        pending << [type, application]
-        break unless arg.is_a?(Array) && arg.first == "app" && arg.size == 3
+        break unless arg in ["app", _, _] | ["proj", _, _, _]
         # 右側の適用は反復処理で降りるため、infer の入口を通らない。
         # 公式の infer_type_core はキャッシュを読む前に深さと計算量を確認する。
         @budget&.enter
@@ -253,12 +258,20 @@ module MiniLean
       actual ||= infer(application.last, context)
       until pending.empty?
         type, application = pending.pop
-        _, domain, result = type
         value = application.last
-        unless argument_matches?(value, actual, domain, context)
-          mismatch(:appTypeMismatch, value, domain, actual, application: application, fun_type: type)
+        if application.first == "proj"
+          _, name, index, _ = application
+          # infer を直接呼ぶ教材用の経路でも、射影の型を調べる間はキャッシュを用意する。
+          actual = with_comparisons do
+            projected_field_type(name, index, value, whnf(actual, context), context)
+          end
+        else
+          _, domain, result = type
+          unless argument_matches?(value, actual, domain, context)
+            mismatch(:appTypeMismatch, value, domain, actual, application: application, fun_type: type)
+          end
+          actual = substitute(result, value)
         end
-        actual = substitute(result, value)
         unless pending.empty?
           @comparisons&.inferred_type(application, context) { actual }
         end

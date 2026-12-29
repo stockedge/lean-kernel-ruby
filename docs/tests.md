@@ -13,7 +13,8 @@ ruby tools/upstream.rb
 
 | ファイル | 使う箇所 | Ruby が確認すること |
 |---|---|---|
-| kernelMaxRecDepth.lean | mkDeepNat の定義 | 深さ20件、ハートビートの両端2件と境界10件 |
+| kernelMaxRecDepth.lean | mkDeepNat の定義 | 推論の深さ20件、自然数の比較の深さ52件、ハートビートの両端2件と境界10件 |
+| Limits.lean | 射影を挟む自然数の比較 | 1,024段の深さ超過・一致・型不一致を8件で照合 |
 | kernelInterrupt.lean | ファイル全体を Lean で実行 | 中断済みの宣言を拒否 |
 | inductive1.lean | L1 と L2 と各コンストラクタ | Ruby が生成した再帰子2個の型と公式の型を比較 |
 | kernel1.lean | a1〜a3 と期待値2件 | 100 + 100 は 200 と等しく、20 と異なる |

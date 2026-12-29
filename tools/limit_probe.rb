@@ -465,12 +465,64 @@ module LimitProbe
     puts actual
   end
 
+  def projected_depths
+    k = MiniLean::Prelude.new
+    n = const("Nat")
+    k.polymorphic("ProbeAt", [:u], pi(n, sort(MiniLean::Levels.succ(:u))))
+    index = const("ProbeAt", 1)
+    succ = const("Nat.succ")
+    [true, false].flat_map do |use_fn|
+      name = use_fn ? "OffsetFn" : "OffsetNat"
+      field_type = use_fn ? pi(n, n) : n
+      ctor = "#{name}.mk"
+      k.inductive({ name => [sort(1), { ctor => pi(field_type, const(name)) }] })
+      project = ->(arg) { proj(name, 0, app(const(ctor), arg)) }
+      projected = project.call(succ)
+      term = 1024.times.reduce(nat(0)) do |arg, _|
+        use_fn ? app(projected, arg) : project.call(app(succ, arg))
+      end
+      checked = k.add_decl_core(:axiom, name: "projectionWitness", type: app(index, term))
+      [1024, 1025].product([12, 128]).map do |target, depth|
+        status = outcome do
+          checked.add_decl_core(:definition, name: "offset", type: app(index, nat(target)),
+                                value: const("projectionWitness"), hint: :opaque, max_rec_depth: depth)
+        end
+        "PROJECTED #{use_fn} #{target} #{depth} #{status}"
+      end
+    end
+  end
+
+  def offset_depths
+    k = MiniLean::Prelude.new
+    k.polymorphic("ProbeAt", [:u], pi(const("Nat"), sort(MiniLean::Levels.succ(:u))))
+    index = const("ProbeAt", 1)
+    (8..33).flat_map do |count|
+      deep = count.times.reduce(const("Nat.zero")) { |x, _| app(const("Nat.succ"), x) }
+      checked = k.add_decl_core(:axiom, name: "offsetWitness", type: app(index, deep))
+      [1, 2].map do |depth|
+        status = outcome do
+          checked.add_decl_core(:definition, name: "offset", type: app(index, nat(count)),
+                                value: const("offsetWitness"), hint: :opaque, max_rec_depth: depth)
+        end
+        "OFFSET #{count} #{depth} #{status}"
+      end
+    end
+  end
+
   def compare(source)
     generator = source[/^private partial def mkDeepNat .*?\n\n/m]
     abort "missing mkDeepNat" unless generator
     parts = ["import Lean.CoreM", "open Lean", generator, File.read("tools/Limits.lean", encoding: "UTF-8")]
     File.write("tmp/RunLimits.lean", parts.join("\n"), encoding: "UTF-8")
     lines = run("tmp/RunLimits.lean").lines
+    offsets = lines.grep(/^OFFSET /).map(&:strip)
+    actual = offset_depths
+    abort "offset depth Lean #{offsets - actual} Ruby #{actual - offsets}" unless offsets == actual
+    puts offsets
+    projected = lines.grep(/^PROJECTED /).map(&:strip)
+    actual = projected_depths
+    abort "projected depth Lean #{projected} Ruby #{actual}" unless projected == actual
+    puts projected
     rows = lines.grep(/^(DEPTH|BEATS|BINDER) /)
     abort "missing limit results" unless rows.size == 24
     checker = MiniLean::Prelude.new

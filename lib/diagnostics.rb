@@ -152,8 +152,29 @@ module MiniLean
       raise Error.new(message, kind: kind, **details)
     end
 
+    # 例外の詳細には式全体を残す。表示だけは深い配列や共有された木の展開を制限する。
+    def term_preview(term)
+      remaining = 128
+      render = lambda do |node, depth|
+        return "…" if depth.zero? || remaining.zero?
+        remaining -= 1
+        return node.inspect unless node.is_a?(Array)
+
+        parts = []
+        node.each do |item|
+          if remaining.zero?
+            parts << "…"
+            break
+          end
+          parts << render.call(item, depth - 1)
+        end
+        "[#{parts.join(', ')}]"
+      end
+      render.call(term, 16)
+    end
+
     def mismatch(kind, term, expected, actual, **details)
-      reject(kind, "expected #{expected.inspect}, inferred #{actual.inspect}",
+      reject(kind, "expected #{term_preview(expected)}, inferred #{term_preview(actual)}",
              term: term, expected: expected, actual: actual, **details)
     end
 

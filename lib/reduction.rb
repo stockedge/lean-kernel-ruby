@@ -88,14 +88,18 @@ module MiniLean
     end
 
     def compare_terms(left, right, ctx)
+      initial_depth = @budget&.depth
       loop do
         result = compare_once(left, right, ctx)
         return result unless result.is_a?(NextPair)
 
-        @budget&.tick
+        # 公式の is_def_eq_core が再帰する位置。Ruby のループでも深さを一段進める。
+        @budget&.enter
         left, right = result.left, result.right
         return true if @comparisons.known_equal?(left, right, ctx)
       end
+    ensure
+      @budget.restore(initial_depth) if initial_depth
     end
 
     # true と false は判定済み。nil のときだけ別の規則を試す。

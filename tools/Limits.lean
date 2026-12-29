@@ -9,6 +9,11 @@ private def outcome : Except Kernel.Exception Environment → String
   | .error _ => "other"
 
 -- Nat.add の引数には borrowed 注釈が付く。注釈の影響を分けて測る。
+structure OffsetFn where
+  fn : Nat → Nat
+structure OffsetNat where
+  val : Nat
+
 axiom combine : Nat → Nat → Nat
 axiom ProbeProp : Prop
 axiom ProbeLevel.{u} : Type u
@@ -317,6 +322,33 @@ axiom probeBox : ProbeBox
       name := `deepBinder, levelParams := [], type, value,
       hints := .opaque, safety := .safe }
     IO.println s!"BINDER {count} 1 {outcome (env.addDeclCore 0 1 decl none)}"
+  -- 深い項は先に公理の型として登録し、比較だけに小さな深さ上限を設定する。
+  let index := mkConst ``ProbeAt [.one]
+  for count in [8:34] do
+    let witness := Declaration.axiomDecl
+      ⟨⟨`offsetWitness, [], mkApp index (mkDeepNat count)⟩, false⟩
+    let .ok checked := env.addDeclCore 0 100000 witness none | throwError "missing witness"
+    let decl := Declaration.defnDecl {
+      name := `offset, levelParams := [], type := mkApp index (mkRawNatLit count),
+      value := mkConst `offsetWitness, hints := .opaque, safety := .safe }
+    for depth in [1, 2] do
+      IO.println s!"OFFSET {count} {depth} {outcome (checked.addDeclCore 0 depth decl none)}"
+  let succ := mkConst ``Nat.succ
+  let projected := mkProj ``OffsetFn 0 (mkApp (mkConst ``OffsetFn.mk) succ)
+  for useFn in [true, false] do
+    let mut term := mkRawNatLit 0
+    for _ in [:1024] do
+      term := if useFn then mkApp projected term else
+        mkProj ``OffsetNat 0 (mkApp (mkConst ``OffsetNat.mk) (mkApp succ term))
+    let witness := Declaration.axiomDecl
+      ⟨⟨`projectionWitness, [], mkApp index term⟩, false⟩
+    let .ok checked := env.addDeclCore 0 100000 witness none | throwError "missing projection witness"
+    for target in [1024, 1025] do
+      let decl := Declaration.defnDecl {
+        name := `offset, levelParams := [], type := mkApp index (mkRawNatLit target),
+        value := mkConst `projectionWitness, hints := .opaque, safety := .safe }
+      for depth in [12, 128] do
+        IO.println s!"PROJECTED {useFn} {target} {depth} {outcome (checked.addDeclCore 0 depth decl none)}"
   for count in [15, 16, 31, 32, 8000] do
     let decl := Declaration.defnDecl {
       name := `deep, levelParams := [], type := mkConst ``Nat, value := mkDeepNat count,
