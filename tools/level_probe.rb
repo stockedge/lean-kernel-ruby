@@ -53,6 +53,24 @@ module LevelProbe
     puts "COLLISION distinct constants and parameters"
   end
 
+  def cache_cases
+    k = MiniLean::Checker.new
+    u = :u
+    other = MiniLean::Levels::Parameter.new(:u)
+    raw = sort([:max, u, 0])
+    k.polymorphic("CachedSort", %i[u v], raw)
+    cases = { same: [u, other], nested: [[:succ, u], [:succ, other]],
+              distinct: [u, :w], equivalent: [u, [:max, u, 0]] }
+    cases.flat_map do |label, (x, y)|
+      [[u, other], [other, u]].map do |a, b|
+        term = lam(const("CachedSort", a, x), const("CachedSort", b, y))
+        result = k.kernel_check(term).fetch(2)
+        levels = MiniLean::Levels
+        "LEVELCACHE #{label} #{levels.same_tree?(result, raw)} #{levels.same_tree?(result, sort(u))}"
+      end
+    end
+  end
+
   def merge_cases
     k = MiniLean::Checker.new
     u = MiniLean::Levels::Parameter.new(:u)
@@ -109,6 +127,10 @@ module LevelProbe
     out, status = Open3.capture2e("lean", "tmp/RunLevels.lean")
     abort out.lines.first(6).join unless status.success?
     compare_names(out)
+    cached = out.lines.grep(/^LEVELCACHE /).map(&:strip)
+    actual = cache_cases
+    abort "universe cache: #{actual} vs #{cached}" unless actual == cached
+    puts cached
     merged = out.lines.grep(/^MERGE /).map(&:strip)
     actual = merge_cases
     abort "universe merge: #{actual} vs #{merged}" unless actual == merged

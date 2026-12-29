@@ -1,5 +1,20 @@
 @[noinline] private def freshLevelParam (n : Name) : Level := .param n
 
+-- 同じ照会内で、引数型を調べた結果が本体でも使われるかを確認する。
+#eval show IO Unit from do
+  let env ← mkEmptyEnvironment
+  let u := Level.param `u
+  let other := freshLevelParam `u
+  let raw := mkSort (.max u .zero)
+  let decl := Declaration.axiomDecl ⟨⟨`CachedSort, [`u, `v], raw⟩, false⟩
+  let .ok base := env.addDeclCore 0 10000 decl none | throw <| IO.userError "CachedSort"
+  for (label, x, y) in [("same", u, other), ("nested", .succ u, .succ other),
+      ("distinct", u, .param `w), ("equivalent", u, .max u .zero)] do
+    for (a,b) in [(u,other),(other,u)] do
+      let term := mkLambda `x .default (mkConst `CachedSort [a,x]) (mkConst `CachedSort [b,y])
+      let .ok (.forallE _ _ result _) := Kernel.check base {} term | throw <| IO.userError "check"
+      IO.println s!"LEVELCACHE {label} {result == raw} {result == mkSort u}"
+
 -- 同名の二つの節をまとめた後、どちらが残ったかを次の代入で観察する。
 #eval show IO Unit from do
   let env ← mkEmptyEnvironment

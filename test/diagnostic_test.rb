@@ -198,6 +198,21 @@ class DiagnosticTest < Minitest::Test
     refute MiniLean::Levels.leq?(field, [:max, :u, :w])
   end
 
+  def test_inference_reuses_equal_parameter_names_but_preserves_substitution_identity
+    other = MiniLean::Levels::Parameter.new(:u)
+    raw = sort([:max, :u, 0])
+    @k.polymorphic("CachedSort", %i[u v], raw)
+    first = const("CachedSort", :u, [:succ, :u])
+    second = const("CachedSort", other, [:succ, other])
+    different = const("CachedSort", other, [:succ, [:max, :u, 0]])
+
+    assert_equal raw, @k.kernel_check(lam(first, second))[2]
+    assert_equal sort(other), @k.kernel_check(lam(second, first))[2]
+    assert_equal sort(other), @k.kernel_check(lam(first, different))[2]
+    assert_equal sort(other), @k.kernel_check(second)
+    assert_equal raw, @k.kernel_check(first)
+  end
+
   def test_universe_merge_preserves_the_left_node_for_later_substitution
     levels = MiniLean::Levels
     u = levels::Parameter.new(:u)

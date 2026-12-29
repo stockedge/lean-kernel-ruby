@@ -7543,6 +7543,44 @@ p levels.equal?(result, second)  # true
 `Merge` と `Wrap` の二つの宣言を使い、`Kernel.check` が返す型を調べます。
 `imax` に同名のパラメータを渡した場合も含めて、引数の組を各 4 通り試します。
 
+### 型を再利用するときは宇宙変数の名前を見る
+
+前節では、宇宙代入でどの節を作り直すかを調べました。代入を実行する前に、
+型をすでに求めていればその結果を使えます。このときに照合するのは式の構造です。
+同じ名前の宇宙変数なら、別のオブジェクトでも同じ構造として扱います。
+
+```ruby
+require_relative "lib/checker"
+include MiniLean::Terms
+k = MiniLean::Checker.new
+other = MiniLean::Levels::Parameter.new(:u)
+raw = sort([:max, :u, 0])
+k.polymorphic("Wrap", [:u], raw)
+a = const("Wrap", :u)
+b = const("Wrap", other)
+p k.kernel_check(lam(a, b))[2] == raw          # true
+p k.kernel_check(lam(b, a))[2] == sort(other)  # true
+p k.kernel_check(b) == sort(other)             # true
+```
+
+ここで `[2]` は、ラムダの型として得た Π の結果型を取り出します。
+
+```mermaid
+flowchart TD
+  A["fun x : a => b の型を調べる"] --> B["先に a の型を推論"]
+  B --> C["Wrap.{u} の型として Sort (max u 0) を保存"]
+  C --> D["本体 b の型を照会"]
+  D --> E{"定数名と宇宙引数の構造が一致するか"}
+  E -->|はい| F["保存していた型を返す"]
+  E -->|いいえ| G["新しい宇宙引数を代入する"]
+```
+
+[TermIndex](../lib/term_index.rb) は索引を作るときだけ名前を取り出します。
+そのため、単独で `b` を調べるときには `other` が元の節と異なることが分かります。
+また `u` と `max u 0` は定義的に等しくても、構造が違うので別々に記録します。
+[比較試験](../tools/Levels.lean) の `LEVELCACHE` は、型に現れない第二の宇宙引数も
+変えて、どの場合に記録を再利用するかを調べます。
+
 ### モジュールを読み戻しても二つの u を区別する
 
 [TermTable.lean](../tools/TermTable.lean) は宣言ごとに宇宙変数へ連番を付けます。

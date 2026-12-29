@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "terms"
+require_relative "levels"
 
 module MiniLean
   # 同じ形の部分式に同じ番号を振る。配列を丸ごとハッシュ化すると、
@@ -153,7 +154,9 @@ module MiniLean
     def shape_component(child)
       return @by_object[child] if composite?(child)
       return [:literal, child] if child.is_a?(Integer)
-      child
+      # 索引では :u と Parameter.new(:u) は同じ名前。代入で参照を
+      # 比べられるように、元の式に含まれる節は置き換えない。
+      Levels.parameter_name(child)
     end
 
     # 必要な外側の束縛の個数。λ、Π、let は本体にだけ束縛を一つ供給する。
