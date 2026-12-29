@@ -102,7 +102,9 @@ class ResourceTest < Minitest::Test
                  sameOuter: 41, sameInner: 41, differentLocal: 52,
                  etaRight: 34, etaLeft: 31 }
     rows = expected.map { |name, beats| "COST #{name} #{beats} ok" }
-    assert_equal rows, LimitProbe.expression_costs
+    rejected = { otherPair: 33, otherField: 24, unknownFieldType: 15 }
+    rows.concat(rejected.map { |name, beats| "COST #{name} #{beats} mismatch" })
+    assert_equal rows.sort, LimitProbe.expression_costs.sort
   end
 
   def test_kernel_heartbeats_belong_to_the_thread

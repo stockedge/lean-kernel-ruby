@@ -118,16 +118,6 @@ module MiniLean
         end
         a = priority(f)
         b = priority(g)
-        # 両側の射影から同じ定義が現れれば、展開前に引数を比較できる。
-        if !projection && !a && !b && (f.first == "proj" || g.first == "proj")
-          return true if matching_projections?(left, right, ctx)
-          # この段階では射影の反対側も含めて両辺を調べ直す。
-          x = core_child(left, ctx)
-          y = core_child(right, ctx)
-          unless @comparisons.same_syntax?(left, x) && @comparisons.same_syntax?(right, y)
-            return NextPair.new(x, y)
-          end
-        end
         return [left, right] unless a || b
 
         if a && !b && (projected = projected_call(right, g, ctx))

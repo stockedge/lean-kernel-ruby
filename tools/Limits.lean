@@ -4,6 +4,7 @@ private def outcome : Except Kernel.Exception Environment → String
   | .error .deepRecursion => "depth"
   | .error .deterministicTimeout => "timeout"
   | .error .interrupted => "interrupt"
+  | .error (.declTypeMismatch ..) => "mismatch"
   | .error _ => "other"
 
 -- Nat.add の引数には borrowed 注釈が付く。注釈の影響を分けて測る。
@@ -31,6 +32,7 @@ structure ProbeHolder where
   item : ProbeTypes
 
 axiom probePair : ProbeTypes
+axiom otherPair : ProbeTypes
 axiom IndexedByPair : ProbeTypes → Type
 axiom pairWitness : IndexedByPair probePair
 axiom firstWitness : probePair.first
@@ -148,6 +150,9 @@ def concretePair : ProbeTypes := ⟨Nat, Nat⟩
     ("pairAlias", indexed (mkConst ``pairAlias), mkConst ``pairWitness),
     ("fieldAlias", field 0 (mkConst ``pairAlias), mkConst ``firstWitness),
     ("fieldNat", field 0 (mkConst ``concretePair), z),
+    ("otherPair", field 0 (mkConst ``otherPair), mkConst ``firstWitness),
+    ("otherField", field 1 pair, mkConst ``firstWitness),
+    ("unknownFieldType", field 0 pair, z),
     callFn "deltaOne" (mkApp (mkConst ``ProbeFn) z),
     callFn "deltaTwo" (mkApp (mkConst ``ProbeOuter) z),
     callFn "deltaAlias" (mkApp (mkConst ``ProbeAlias) z),

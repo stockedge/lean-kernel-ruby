@@ -4613,3 +4613,39 @@ flowchart TD
 
 [比較用の Lean コード](../tools/Safety.lean) の `familyProbe` と
 [Ruby コード](../tools/safety_probe.rb) の `family_cases` でこの表を再現できる。
+
+## 140. 射影の型が一致しないと、いつ検査が終わるか
+
+レコード `ProbeTypes` のフィールド `first` と `second` には型が入る。
+ここでは `p` と `q` を別々の公理として宣言し、中身を伏せておく。
+`x : p.first` が与えられても、`x` を `q.first` の値として使える根拠はない。
+両方のフィールド名が同じでも、型が等しいと確認できないからだ。
+
+```mermaid
+flowchart TD
+  A["p.first と q.first を比較"] --> B["同じ型名とフィールド番号か"]
+  B -->|はい| C["対象 p と q を比較"]
+  C -->|等しい| D["成功"]
+  C -->|確認できない| E["射影の対象を展開してみる"]
+  B -->|いいえ| E
+  E -->|式が変わった| F["変化後の式で比較を再開"]
+  E -->|変化なし| G["残りの等価性規則を試す"]
+  G --> H["この例では型不一致"]
+```
+
+[定義の展開](../lib/delta.rb) が止まると、[比較器](../lib/reduction.rb) に
+両辺が戻る。`matching_projections?` は対象の比較を担当し、`core_child` は
+射影の計算を試す。計算しても式が変化しなければ、対象の比較を繰り返さない。
+
+次の値は、型不一致を報告できる最小のハートビート予算。予算を一つ減らすと
+エラーの種類が時間切れに変わる。実行にかかった秒数とは別の指標だ。
+
+| 試験 | 与えた値 | 要求した型 | 修正前の Ruby | 修正後の Ruby | Lean 4.37.1 |
+| --- | --- | --- | ---: | ---: | ---: |
+| otherPair | x | q.first | 39 | 33 | 33 |
+| otherField | x | p.second | 26 | 24 | 24 |
+| unknownFieldType | 0 | p.first | 17 | 15 | 15 |
+
+[Lean の試験](../tools/Limits.lean) では `p` を `probePair`、`q` を
+`otherPair`、`x` を `firstWitness` と呼ぶ。[Ruby の試験](../tools/limit_probe.rb)
+では各予算を別スレッドで試し、直前の試行の消費量が混ざるのを防いでいる。

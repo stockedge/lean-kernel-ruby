@@ -126,8 +126,20 @@ module MiniLean
       reduced = lazy_delta(left, right, ctx)
       return reduced unless reduced.is_a?(Array)
       left, right = reduced
-      a = whnf(left, ctx)
-      b = whnf(right, ctx)
+      # 同じ射影なら対象を先に比較する。その後、射影の簡約を許して両辺を
+      # 一度だけ調べ、どちらかが変化したときだけ比較をやり直す。
+      return true if matching_projections?(left, right, ctx)
+      if @lean_nat || spine(left).first.first == "proj" || spine(right).first.first == "proj"
+        a = core_child(left, ctx)
+        b = core_child(right, ctx)
+        unless @comparisons.same_syntax?(left, a) && @comparisons.same_syntax?(right, b)
+          return NextPair.new(a, b)
+        end
+      else
+        # 教材用の環境では Nat の演算を whnf で計算する。
+        a = whnf(left, ctx)
+        b = whnf(right, ctx)
+      end
       return true if @comparisons.same_syntax?(a, b)
       return true if nat_zero?(a) && nat_zero?(b)
       offset = cancel_offsets(a, b)
@@ -155,8 +167,6 @@ module MiniLean
         Levels.equal?(u, v)
       in [["const", n, us], ["const", ^n, vs]]
         us.size == vs.size && us.zip(vs).all? { |u, v| Levels.equal?(u, v) }
-      in [["proj", n, i, x], ["proj", ^n, ^i, y]]
-        equal_terms?(x, y, ctx)
       in [[tag, d, x, *], [^tag, e, y, *]] if %w[lam pi].include?(tag)
         compare_binders(a, b, ctx)
       else false

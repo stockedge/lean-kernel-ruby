@@ -22,6 +22,9 @@ module LimitProbe
     "timeout"
   rescue MiniLean::Interrupted
     "interrupt"
+  rescue MiniLean::Error => error
+    raise unless error.kind == :declTypeMismatch
+    "mismatch"
   end
 
   def expression_costs
@@ -214,6 +217,7 @@ module LimitProbe
     value = const("probePair")
     index = const("IndexedByPair")
     k.polymorphic("probePair", [], pair)
+    k.polymorphic("otherPair", [], pair)
     k.polymorphic("IndexedByPair", [], pi(pair, sort(1)))
     k.polymorphic("pairWitness", [], app(index, value))
     k.definition("pairAlias", pair, value)
@@ -226,7 +230,10 @@ module LimitProbe
     cases = { pairEta: [app(index, rebuilt), const("pairWitness")],
               pairAlias: [app(index, const("pairAlias")), const("pairWitness")],
               fieldAlias: [proj("ProbeTypes", 0, const("pairAlias")), const("firstWitness")],
-              fieldNat: [proj("ProbeTypes", 0, const("concretePair")), nat(0)] }
+              fieldNat: [proj("ProbeTypes", 0, const("concretePair")), nat(0)],
+              otherPair: [proj("ProbeTypes", 0, const("otherPair")), const("firstWitness")],
+              otherField: [proj("ProbeTypes", 1, value), const("firstWitness")],
+              unknownFieldType: [first, nat(0)] }
     cases.map do |label, (type, witness)|
       decl = { name: "beatProbe", type: type, hint: :opaque, value: witness }
       measure_cost(k, label, :definition, decl)
@@ -260,18 +267,18 @@ module LimitProbe
   end
 
   def measure_cost(k, label, kind, decl)
-    cost = Thread.new do
-      k.add_decl_core(kind, **decl)
-      MiniLean::Budget.kernel_counter.total
+    cost, result = Thread.new do
+      status = outcome { k.add_decl_core(kind, **decl) }
+      [MiniLean::Budget.kernel_counter.total, status]
     end.value
     # 各スレッドの累積カウンタをゼロから始め、境界の両側を検査する。
-    [cost - 1, cost].zip(%w[timeout ok]).each do |limit, expected|
+    [cost - 1, cost].zip(["timeout", result]).each do |limit, expected|
       actual = Thread.new do
         outcome { k.add_decl_core(kind, **decl, max_heartbeats: limit) }
       end.value
       raise "#{label} at #{limit}: expected #{expected}, got #{actual}" unless actual == expected
     end
-    "COST #{label} #{cost} ok"
+    "COST #{label} #{cost} #{result}"
   end
 
   def compare_heartbeats(checker, lines)
