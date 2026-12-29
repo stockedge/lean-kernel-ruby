@@ -149,9 +149,30 @@ module LimitProbe
     shared = pi(proj("ProbeTypes", 0, item), proj("ProbeTypes", 1, item))
     domains = { projFirst: proj("ProbeTypes", 0, types), projTagged: proj("ProbeTypes", 1, types),
                 projNested: proj("ProbeTypes", 0, item), projShared: shared }
-    domains.map do |label, domain|
+    calls = domains.map do |label, domain|
       body = label == :projShared ? nat(0) : app(var(0), nat(0))
       decl = { name: "beatProbe", type: pi(domain, n), hint: :opaque, value: lam(domain, body) }
+      measure_cost(k, label, :definition, decl)
+    end
+    calls + record_costs(k, pair)
+  end
+
+  def record_costs(k, pair)
+    value = const("probePair")
+    index = const("IndexedByPair")
+    k.polymorphic("probePair", [], pair)
+    k.polymorphic("IndexedByPair", [], pi(pair, sort(1)))
+    k.polymorphic("pairWitness", [], app(index, value))
+    k.definition("pairAlias", pair, value)
+    first = proj("ProbeTypes", 0, value)
+    k.definition("ProbeTypes.first", pi(pair, sort(1)), lam(pair, proj("ProbeTypes", 0, var(0))))
+    k.polymorphic("firstWitness", [], app(const("ProbeTypes.first"), value))
+    rebuilt = app(const("ProbeTypes.mk"), first, proj("ProbeTypes", 1, value))
+    cases = { pairEta: [app(index, rebuilt), const("pairWitness")],
+              pairAlias: [app(index, const("pairAlias")), const("pairWitness")],
+              fieldAlias: [proj("ProbeTypes", 0, const("pairAlias")), const("firstWitness")] }
+    cases.map do |label, (type, witness)|
+      decl = { name: "beatProbe", type: type, hint: :opaque, value: witness }
       measure_cost(k, label, :definition, decl)
     end
   end

@@ -27,6 +27,12 @@ structure ProbeTypes where
 structure ProbeHolder where
   item : ProbeTypes
 
+axiom probePair : ProbeTypes
+axiom IndexedByPair : ProbeTypes → Type
+axiom pairWitness : IndexedByPair probePair
+axiom firstWitness : probePair.first
+noncomputable def pairAlias := probePair
+
 #eval show CoreM Unit from do
   let env ← getEnv
   let n := mkConst ``Nat
@@ -66,6 +72,9 @@ structure ProbeHolder where
   let types := mkApp2 (mkConst ``ProbeTypes.mk) fn (tag fn)
   let item := mkProj ``ProbeHolder 0 (mkApp (mkConst ``ProbeHolder.mk) types)
   let field := fun i term => mkProj ``ProbeTypes i term
+  let pair := mkConst ``probePair
+  let rebuild := mkApp2 (mkConst ``ProbeTypes.mk) (field 0 pair) (field 1 pair)
+  let indexed := fun arg => mkApp (mkConst ``IndexedByPair) arg
   let shared := mkForall `a .default (field 0 item) (field 1 item)
   let cases := [
     callFn "letFn" letFn, callFn "betaFn" betaFn,
@@ -100,6 +109,9 @@ structure ProbeHolder where
     callFn "projFirst" (field 0 types),
     callFn "projTagged" (field 1 types),
     callFn "projNested" (field 0 item),
+    ("pairEta", indexed rebuild, mkConst ``pairWitness),
+    ("pairAlias", indexed (mkConst ``pairAlias), mkConst ``pairWitness),
+    ("fieldAlias", field 0 (mkConst ``pairAlias), mkConst ``firstWitness),
     callFn "deltaOne" (mkApp (mkConst ``ProbeFn) z),
     callFn "deltaTwo" (mkApp (mkConst ``ProbeOuter) z),
     callFn "deltaAlias" (mkApp (mkConst ``ProbeAlias) z),

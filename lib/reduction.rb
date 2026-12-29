@@ -84,9 +84,6 @@ module MiniLean
       @comparisons = nil if outermost
     end
 
-    # 射影と succ の除去が交互に続いても、比較の呼び出しを積み重ねない。
-    NextPair = Data.define(:left, :right)
-
     def compare_terms(left, right, ctx)
       loop do
         result = compare_once(left, right, ctx)
@@ -120,7 +117,7 @@ module MiniLean
         return proof_result unless proof_result.nil?
       end
 
-      reduced = lazy_delta(left, right, ctx) { |x, y| NextPair.new(x, y) }
+      reduced = lazy_delta(left, right, ctx)
       return reduced unless reduced.is_a?(Array)
       left, right = reduced
       a = whnf(left, ctx)

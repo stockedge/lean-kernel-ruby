@@ -482,6 +482,18 @@ class DiagnosticTest < Minitest::Test
     assert_equal nat(0), @k.whnf(app(const("Nat.mul"), nat(5), zero))
   end
 
+  def test_projection_alias_preserves_the_field_and_the_subject
+    pair = const("Coordinates")
+    @k.inductive({ "Coordinates" => [sort(1), { "Coordinates.mk" => pi(@n, pi(@n, pair)) }] })
+    point = @k.declare("point", pair)
+    other = @k.declare("otherPoint", pair)
+    @k.definition("aliasPoint", pair, point)
+    first = proj("Coordinates", 0, const("aliasPoint"))
+    assert @k.equal_terms?(first, proj("Coordinates", 0, point))
+    refute @k.equal_terms?(first, proj("Coordinates", 1, point))
+    refute @k.equal_terms?(first, proj("Coordinates", 0, other))
+  end
+
   def test_matching_projections_only_compare_the_selected_field
     k = MiniLean::Prelude.new(nat_max_bytes: 8)
     box = const("PairBox")

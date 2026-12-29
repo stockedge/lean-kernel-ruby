@@ -91,6 +91,7 @@ class ResourceTest < Minitest::Test
                  natRecZero: 59, natRecCtor: 60, natRecOne: 67, natRecSucc: 73,
                  natRecThree: 83, recUnused: 38,
                  projFirst: 26, projTagged: 27, projNested: 35, projShared: 29,
+                 pairEta: 44, pairAlias: 24, fieldAlias: 21,
                  deltaOne: 18, deltaTwo: 22, deltaAlias: 24, deltaConstant: 19,
                  compareArrow: 12, compareAlias: 24, compareConstant: 19,
                  etaRight: 34, etaLeft: 31 }

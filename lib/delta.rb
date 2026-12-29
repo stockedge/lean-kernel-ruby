@@ -58,17 +58,18 @@ module MiniLean
     end
 
     # レコードから関数を取り出せるなら、反対側の定義をまだ展開しない。
-    def projected_call(head, args, ctx)
+    def projected_call(term, head, ctx)
       return unless head.first == "proj"
-      field = reduce_projection(*head.drop(1), ctx)
-      app(field, *args) if field
+      reduced = core_child(term, ctx)
+      reduced unless @comparisons.same_syntax?(term, reduced)
     end
 
     # x.i と y.i の比較。x と y を別々に最後まで計算する前に共通の定義を探す。
     def matching_projections?(left, right, ctx)
       return false unless [left, right] in [["proj", name, index, x], ["proj", ^name, ^index, y]]
 
-      subjects = lazy_delta(x, y, ctx)
+      # 射影の対象は、まず定義の展開だけを一段ずつ試す。
+      subjects = unfold_pair(x, y, ctx, projection: true)
       return subjects unless subjects.is_a?(Array)
 
       a, b = subjects
@@ -85,44 +86,48 @@ module MiniLean
       seen[key] = true
     end
 
-    # 判定できたら真偽値、ほかの比較規則が必要なら簡約後の二項を返す。
+    # 射影と succ の除去が交互に続いても、比較の呼び出しを積み重ねない。
+    NextPair = Data.define(:left, :right)
+
     def lazy_delta(left, right, ctx)
-      seen = nil
       # 最初は両側を調べ、以降は定義を開いた側だけを簡約する。
       left = core_child(left, ctx, true)
       right = core_child(right, ctx, true)
+      unfold_pair(left, right, ctx, projection: false)
+    end
+
+    def unfold_pair(left, right, ctx, projection:)
+      seen = nil
       loop do
         f, xs = spine(left)
         g, ys = spine(right)
         return true if @comparisons.same_syntax?(left, right)
-        return true if nat_zero?(left) && nat_zero?(right)
-        return false if left.first == "nat" && right.first == "nat"
-        if (x = predecessor(left)) && (y = predecessor(right))
-          return yield(x, y) if block_given?
-          return equal_terms?(x, y, ctx)
-        end
-        if @lean_nat && (@eager_reduce || !(@comparisons.has_local?(left) || @comparisons.has_local?(right)))
-          return equal_terms?(x, right, ctx) if (x = literal_call(f, xs, ctx))
-          return equal_terms?(left, y, ctx) if (y = literal_call(g, ys, ctx))
+        unless projection
+          return true if nat_zero?(left) && nat_zero?(right)
+          return false if left.first == "nat" && right.first == "nat"
+          if (x = predecessor(left)) && (y = predecessor(right))
+            return NextPair.new(x, y)
+          end
+          if @lean_nat && (@eager_reduce || !(@comparisons.has_local?(left) || @comparisons.has_local?(right)))
+            return equal_terms?(x, right, ctx) if (x = literal_call(f, xs, ctx))
+            return equal_terms?(left, y, ctx) if (y = literal_call(g, ys, ctx))
+          end
         end
         a = priority(f)
         b = priority(g)
         # 両側の射影から同じ定義が現れれば、展開前に引数を比較できる。
-        if !a && !b && (f.first == "proj" || g.first == "proj")
+        if !projection && !a && !b && (f.first == "proj" || g.first == "proj")
           return true if matching_projections?(left, right, ctx)
-          x = projected_call(f, xs, ctx)
-          y = projected_call(g, ys, ctx)
-          if x || y
-            return yield(x || left, y || right) if block_given?
-            return equal_terms?(x || left, y || right, ctx)
-          end
+          x = projected_call(left, f, ctx)
+          y = projected_call(right, g, ctx)
+          return NextPair.new(x || left, y || right) if x || y
         end
         return [left, right] unless a || b
 
-        if a && !b && (projected = projected_call(g, ys, ctx))
+        if a && !b && (projected = projected_call(right, g, ctx))
           right = projected
           next
-        elsif b && !a && (projected = projected_call(f, xs, ctx))
+        elsif b && !a && (projected = projected_call(left, f, ctx))
           left = projected
           next
         end
