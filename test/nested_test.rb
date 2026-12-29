@@ -12,6 +12,25 @@ class NestedTest < Minitest::Test
     @n = const("Nat")
   end
 
+  def test_restoration_uses_outer_parameter_and_keeps_remaining_arguments
+    templates = { "Aux" => [app(const("Row"), var(0)), "type"] }
+    term = pi(sort(1), pi(@n, app(const("Aux"), var(0), var(0))), name: "A")
+    expected = pi(sort(1), pi(@n, app(const("Row"), var(1), var(0))), name: "A")
+    assert_equal expected, @k.send(:restore_nested_term, term, 1, templates, {})
+  end
+
+  def test_restoration_rejects_missing_binders_and_arguments
+    error = assert_raises(MiniLean::Error) { @k.send(:restore_nested_term, @n, 1, {}, {}) }
+    assert_match(/fewer binders than parameters/, error.message)
+    %w[type constructor].each do |kind|
+      templates = { "Aux" => [var(0), kind] }
+      error = assert_raises(MiniLean::Error) do
+        @k.send(:restore_nested_term, lam(sort(1), const("Aux")), 1, templates, {})
+      end
+      assert_includes error.message, "auxiliary #{kind} is not applied to all parameters"
+    end
+  end
+
   def test_nested_constructor_must_have_the_container_prefix
     %w[makeBag BagTestX.mk «BagTest.mk»].each do |ctor|
       error = assert_raises(MiniLean::Error) { NestedNamesProbe.register("BagTest", ctor) }

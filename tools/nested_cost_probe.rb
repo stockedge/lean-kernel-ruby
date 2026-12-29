@@ -20,10 +20,17 @@ module NestedCostProbe
     type = sort(1)
     children = app(const("List", 0), app(tree, var(0)))
     ctor = pi(type, pi(children, app(tree, var(1))))
-    families = { "CostTree" => [pi(type, type), { "CostTree.mk" => ctor }] }
-    result = LimitProbe.measure_cost(k, :parameter, :inductive, { families: families, parameters: 1 })
+    costs << parameter_cost(k, :parameter, 1, pi(type, type), ctor)
+    children = app(const("List", 0), app(tree, var(1), var(0)))
+    ctor = pi(type, pi(type, pi(children, app(tree, var(2), var(1)))))
+    costs << parameter_cost(k, :pair, 2, pi(type, pi(type, type)), ctor)
+  end
+
+  def parameter_cost(k, label, count, signature, ctor)
+    families = { "CostTree" => [signature, { "CostTree.mk" => ctor }] }
+    result = LimitProbe.measure_cost(k, label, :inductive, { families: families, parameters: count })
     raise result unless result.end_with?(" ok")
-    costs << "NESTCOST parameter #{result.split.fetch(2)}"
+    "NESTCOST #{label} #{result.split.fetch(2)}"
   end
 
   def compare

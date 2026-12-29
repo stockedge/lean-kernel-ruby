@@ -30,3 +30,8 @@ private def minimumBudget (env : Environment) (decl : Declaration) : IO Nat := d
   let ctor := Constructor.mk `CostTree.mk (arrow type (arrow (list applied) (mkApp tree (mkBVar 1))))
   let decl := Declaration.inductDecl [] 1 [⟨`CostTree, arrow type type, [ctor]⟩] false
   IO.println s!"NESTCOST parameter {← minimumBudget env decl}"
+  let pair := mkApp2 tree (mkBVar 1) (mkBVar 0)
+  let fields := arrow (list pair) (mkApp2 tree (mkBVar 2) (mkBVar 1))
+  let ctor := Constructor.mk `CostTree.mk (arrow type (arrow type fields))
+  let decl := Declaration.inductDecl [] 2 [⟨`CostTree, arrow type (arrow type type), [ctor]⟩] false
+  IO.println s!"NESTCOST pair {← minimumBudget env decl}"

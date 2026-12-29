@@ -167,29 +167,49 @@ module MiniLean
       signature
     end
 
+    # テンプレートの #0 は最後の共通パラメータ。内側の束縛だけを数えてずらす。
+    def restore_nested_term(term, count, templates, names)
+      tag = term.first
+      binders = Array.new(count) do
+        unless %w[pi lam].include?(term.first)
+          raise Error, "failed to restore nested inductive types, fewer binders than parameters"
+        end
+        binder = term
+        term = binder[2]
+        binder
+      end
+
+      replace = lambda do |node, depth|
+        next unless node.first == "app" || node.first == "const"
+        head, args = spine(node)
+        next unless head.first == "const" && templates.key?(head[1])
+        template, kind = templates.fetch(head[1])
+        if args.size < count
+          raise Error, "failed to restore nested inductive types, auxiliary #{kind} is not applied to all parameters"
+        end
+        app(shift(template, depth), *args.drop(count))
+      end
+      body = rewrite_atoms(term, 0, {}, replace: replace) do |atom, _|
+        atom.first == "const" && names.key?(atom[1]) ? const(names.fetch(atom[1]), *atom[2]) : atom
+      end
+      binders.reverse_each { |binder| body = [tag, binder[1], body, *binder.drop(3)] }
+      body
+    end
+
     # 補助型・補助構成子には共通パラメータを代入し、再帰子には公開名を付ける。
     def restore_nested(group, auxiliaries, params)
       templates = {}
       names = {}
       auxiliaries.each do |name, aux|
         head, args = spine(aux.instance)
-        templates[name] = abstract_params(aux.instance, params)
+        templates[name] = [abstract_params(aux.instance, params), "type"]
         aux.constructors.each do |temporary, original|
-          templates[temporary] = abstract_params(app(const(original, *head[2]), *args), params)
+          ctor = app(const(original, *head[2]), *args)
+          templates[temporary] = [abstract_params(ctor, params), "constructor"]
         end
         names[Inductive.append_name(name, "rec")] = aux.recursor
       end
-      replace = lambda do |term, _|
-        next unless term.first == (params.empty? ? "const" : "app")
-        head, args = spine(term)
-        next unless head.first == "const" && args.size == params.size && templates.key?(head[1])
-        substitute_many(templates.fetch(head[1]), args)
-      end
-      restore = lambda do |term|
-        rewrite_atoms(term, 0, {}, replace: replace) do |atom, _|
-          atom.first == "const" && names.key?(atom[1]) ? const(names.fetch(atom[1]), *atom[2]) : atom
-        end
-      end
+      restore = ->(term) { restore_nested_term(term, params.size, templates, names) }
       group.each do |family|
         aux = auxiliaries[family.name]
         old = recursor_name(family)
