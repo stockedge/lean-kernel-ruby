@@ -32,9 +32,12 @@ module MiniLean
       check_uniform_occurrences(families, parameters, levels)
       parents = group = nil
       details = with_levels(levels) do
-        parents, params = prepare_families(families, parameters, levels)
+        params = common_parameters(families, parameters)
+        containers = discover_containers(families, params, container)
+        validate_parameters(levels)
+        parents = prepare_families(families, params)
         register_family_headers(families, levels)
-        nested = nested_families(families, parents, params, container)
+        nested = nested_families(containers, parents.first, params)
         group = parents + nested
         check_constructors(families, parents, group, params, levels)
         nested.each { |family| specialize_container(group, family, params, levels) }
@@ -229,7 +232,7 @@ module MiniLean
       end
     end
 
-    def prepare_families(families, count, levels)
+    def common_parameters(families, count)
       if families.empty?
         raise Error, "invalid empty (mutual) inductive datatype declaration, it must contain at least one inductive type."
       end
@@ -239,10 +242,12 @@ module MiniLean
       if count > params.size
         raise Error, "invalid inductive datatype declaration, incorrect number of parameters"
       end
-      # 公式版は共通引数を取り出してから、型の検査に入る前に宇宙名を調べる。
-      validate_parameters(levels)
+      params
+    end
+
+    def prepare_families(families, params)
       result_level = nil
-      group = families.each_with_index.map do |(name, (type, _)), index|
+      families.each_with_index.map do |(name, (type, _)), index|
         check_name(name)
         check_name("#{name}.rec")
         with_comparisons { infer(type) } # 相互参照はコンストラクタからのみ許す
@@ -253,7 +258,6 @@ module MiniLean
         result_level ||= level
         Family.new(name, indices, level, local, [])
       end
-      [group, params]
     end
 
     # 通常の型と入れ子から作る補助型は、同じ相互帰納型のメンバー。
@@ -319,8 +323,12 @@ module MiniLean
     end
 
     def occurs?(tree, group)
+      mentions_family?(tree, group.map(&:name))
+    end
+
+    def mentions_family?(tree, names)
       each_subterm(tree) do |term|
-        return true if term.first == "const" && group.any? { |family| family.name == term[1] }
+        return true if term.first == "const" && names.include?(term[1])
       end
       false
     end

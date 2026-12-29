@@ -253,6 +253,29 @@ module ParameterProbe
     end
   end
 
+  def early_cases
+    parent = MiniLean::Prelude.new
+    type, n = sort(1), const("Nat")
+    header = pi(type, type)
+    duplicate = %i[u u]
+    captured = app(const("List", 0), app(const("Early", *duplicate), var(0)))
+    cases = {
+      duplicate: ["Early", duplicate, 1, header, n],
+      wrapped: ["Early", duplicate, 1, header, ["mdata", {}, pi(type, n)]],
+      unknown: ["Early", [], 1, pi(type, const("MissingHeader")), n],
+      occupied: ["Nat", [], 1, header, type],
+      capture: ["Early", duplicate, 0, pi(n, type), pi(n, pi(captured, n))],
+      complete: ["Early", duplicate, 1, header, pi(type, n)]
+    }
+    cases.map do |label, (name, levels, count, signature, ctor)|
+      group = { name => [signature, { "Early.mk" => ctor }] }
+      parent.add_decl_core(:inductive, families: group, parameters: count, levels: levels)
+      raise "accepted #{label}"
+    rescue MiniLean::Error => e
+      "PARAM early #{label} #{e.kind == :other ? e.message : e.kind}"
+    end
+  end
+
   def snapshot_cases
     parent = MiniLean::Prelude.new
     names = %w[SnapA SnapB SnapA.mk SnapB.mk SnapA.rec SnapB.rec]
@@ -393,6 +416,7 @@ module ParameterProbe
     expected.concat(header_cases)
     expected.concat(invalid_cases)
     expected.concat(priority_cases)
+    expected.concat(early_cases)
     expected.concat(snapshot_cases)
     expected.concat(index_box_cases)
     expected << nested_universe_error

@@ -361,7 +361,7 @@ flowchart TD
   A -->|atom| U["1"]
 ```
 
-リストを使うのは二番目の型だが、補助再帰子には最初に宣言した型の名前が付く。[inductive](../lib/inductive.rb) は両方の型名を仮登録し、[nested_families](../lib/nested.rb) が両方の宣言から容器を集める。親二つと補助型一つがそろうと、三つの再帰子が同じ分岐を共有できる。
+リストを使うのは二番目の型だが、補助再帰子には最初に宣言した型の名前が付く。[discover_containers](../lib/nested.rb) は両方の宣言から容器を集める。[inductive](../lib/inductive.rb) が両方の型名を仮登録すると、補助型の型を推論できる。親二つと補助型一つがそろうと、三つの再帰子が同じ分岐を共有できる。
 
 [回帰テスト](../test/mutual_parent_test.rb) ではリスト、ブロック、式のどこから数えても atom が二つになることを確認する。二番目の型で正値性検査に失敗した場合は、一番目の型とコンストラクタも取り消してから同じ名前で再登録する。
 
@@ -567,7 +567,7 @@ flowchart TD
 
 Lean.Syntax.node は複数の子を Array で保持する。node の型を読むだけでは、
 Array の内部で子がどう並ぶかは分からない。Array.mk の型パラメータに Lean.Syntax を
-代入すると、初めて List が現れる。そこで [nested_families](../lib/nested.rb) は
+代入すると、初めて List が現れる。そこで [discover_containers](../lib/nested.rb) は
 見つけた容器を配列に追加し、追加分のコンストラクタも順に調べる。
 
 ~~~mermaid
@@ -1383,7 +1383,7 @@ flowchart TD
   D -->|その他| X
 ```
 
-[prepare_families](../lib/inductive.rb) は telescope にブロックを渡して、
+[family_indices](../lib/inductive.rb) は telescope にブロックを渡して、
 添字を一つ開くたびに弱頭簡約を行う。コンストラクタの戻り値の検査は別で、
 `Wrapped n` を `id (Wrapped n)` で包んだ例はどちらの設定でも拒否される。
 
@@ -3226,7 +3226,7 @@ flowchart TD
   E --> F["引数型を Nat と照合し、結果の宇宙を確認"]
 ```
 
-[prepare_families](../lib/inductive.rb) は最初に `telescope` で共通部分を取り出す。
+[common_parameters](../lib/inductive.rb) は最初に `telescope` で共通部分を取り出す。
 その後、各型の `open_params` に `family_header: true` を渡すと、引数を
 一つ読むたびに `whnf` が働く。構成子の先頭の共通パラメータは準備段階で
 読み取るため、このオプションを使わない。
@@ -5481,7 +5481,7 @@ flowchart TD
 
 `T : Type → Type` のコンストラクタを `node : (α : Type) → T α → T α` とします。
 最初の引数 α は型族とコンストラクタに共通です。
-[prepare_families と open_params](../lib/inductive.rb) は最初の型族から
+[common_parameters と open_params](../lib/inductive.rb) は最初の型族から
 パラメータの型を読み取り、ほかの型族とコンストラクタではその型と定義的に等しいかを調べます。
 Ruby の配列として同じ形でも、等価性判定に入る回数が計算予算に影響します。
 
@@ -6225,7 +6225,10 @@ flowchart TD
   B -->|いいえ| C["空の相互帰納型を拒否"]
   B -->|はい| D{"先頭から指定個数の Π を開けるか"}
   D -->|いいえ| E["共通引数の個数が不正"]
-  D -->|はい| F{"宇宙名が重複しているか"}
+  D -->|はい| J{"各構成子にも指定個数の Π があるか"}
+  J -->|いいえ| E
+  J -->|はい| K["入れ子の型を探し、局所変数の持ち出しを検査"]
+  K --> F{"宇宙名が重複しているか"}
   F -->|はい| G["重複した名前を報告"]
   F -->|いいえ| H["各型の検査へ"]
 ```
@@ -6234,9 +6237,25 @@ flowchart TD
 今度は `u` の重複が報告されます。この Π 全体を `mdata` で包むと再び個数のエラーです。
 この段階では弱頭簡約を行わず、式の先頭に Π が見えているかを調べるためです。
 
-実装は [prepare_families](../lib/inductive.rb) から [telescope](../lib/binders.rb) を
+実装は [common_parameters](../lib/inductive.rb) から [telescope](../lib/binders.rb) を
 `limit: count` 付きで呼びます。たとえば `T : Type → Nat → Type` で共通引数が一つなら、
 ここで開くのは最初の `Type` だけです。後ろの `Nat` は添字として、型を検査するときに開きます。
+
+### コンストラクタの引数はいつ調べるか
+
+今度は型の側を `pi(sort(1), sort(1))` に直し、コンストラクタを一つ追加します。
+宇宙名は重複したままにして、コンストラクタの型だけを変えます。
+
+| コンストラクタの型 | 最初に報告する誤り |
+| --- | --- |
+| `Nat` | 共通引数が足りない |
+| 注釈で全体を包んだ `Type → Nat` | 共通引数が足りない |
+| `Type → Nat` | 宇宙名が重複している |
+
+最後の行でも戻り値 `Nat` は宣言中の型と異なります。ここでは Π を一つ開けたので、
+戻り値を検査する前に宇宙名の重複が見つかります。
+[discover_containers](../lib/nested.rb) の段階で必要なのは親の名前と式の形だけです。
+親の型を登録した後、`nested_families` が初めて容器に親を適用した式の型を推論します。
 
 ## 175. 登録に失敗したとき、例外からは何が見えるか
 
@@ -6336,7 +6355,7 @@ flowchart TD
 
 [find_containers](../lib/nested.rb) の `:prune` は、その部分式の子を今は調べないという指示です。
 Ruby の `Array#each` は、同じ配列の末尾に追加した要素にも順番に進みます。
-`nested_families` の `containers.each` がこの性質を使い、見つけた順に容器の構成子を調べます。
+`discover_containers` の `containers.each` がこの性質を使い、見つけた順に容器の構成子を調べます。
 すでに列にある型を追加しないので、`List.cons` の末尾を何度もたどることはありません。
 
 この個数は宣言の受理にも影響します。`QueueTree.rec_2` が既に使われている環境では、

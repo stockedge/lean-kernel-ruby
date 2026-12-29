@@ -256,6 +256,29 @@ private def mutualProbe (different : Bool) : CoreM Unit := do
     | .error (.other msg) => IO.println s!"PARAM priority {label} {msg}"
     | _ => throwError "expected a kernel error for {label}"
 
+-- 補助型を探す前処理は、型名・宇宙名・ヘッダの型検査よりも先に行われる。
+#eval show CoreM Unit from do
+  let env := (← getEnv).toKernelEnv
+  let type := mkSort .one
+  let n := mkConst ``Nat
+  let header := bindParam type type
+  let absent := bindParam type (mkConst `MissingHeader)
+  let dup := [`u, `u]
+  let self := mkConst `Early [.param `u, .param `u]
+  let captured := mkApp (mkConst ``List [.zero]) (mkApp self (mkBVar 0))
+  let cases := [
+    ("duplicate", `Early, dup, 1, header, n),
+    ("wrapped", `Early, dup, 1, header, Expr.mdata {} (bindParam type n)),
+    ("unknown", `Early, [], 1, absent, n),
+    ("occupied", ``Nat, [], 1, header, type),
+    ("capture", `Early, dup, 0, bindParam n type, bindParam n (bindParam captured n)),
+    ("complete", `Early, dup, 1, header, bindParam type n)]
+  for (label, name, levels, count, sig, ctor) in cases do
+    let decl := Declaration.inductDecl levels count [⟨name, sig, [⟨`Early.mk, ctor⟩]⟩] false
+    let .error (.other msg) := env.addDeclCore 1000000 1000 decl none
+      | throwError "unexpected result for {label}"
+    IO.println s!"PARAM early {label} {msg}"
+
 -- 登録失敗時の例外に含まれる環境と、呼び出し前の環境を区別する。
 #eval show CoreM Unit from do
   let original := (← getEnv).toKernelEnv

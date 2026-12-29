@@ -12,13 +12,15 @@ module MiniLean
     private
 
     # 相互帰納型の全フィールドを同じ順序で走査し、補助型の重複を除く。
-    def nested_families(families, parents, params, container)
+    def discover_containers(families, params, container)
+      # 型の登録前なので、この段階で参照できるのは宣言に書かれた名前だけ。
+      names = families.map(&:first)
       containers = []
       add_container_group(container, containers) if container
       families.each do |_, (_, constructors)|
         constructors.each do |_, signature|
           # この段階では先頭の Π を開くだけ。引数型の照合は構成子の型検査後に行う。
-          find_containers(open_params(signature, params, check_domains: false), parents, containers)
+          find_containers(open_params(signature, params, check_domains: false), names, containers)
         end
       end
       # Array T のコンストラクタには List T が現れる。新しく見つけた
@@ -27,10 +29,14 @@ module MiniLean
         head, actuals = spine(term)
         @containers.fetch(head[1]).constructors.each do |ctor|
           signature = specialize_signature(ctor, head, actuals)
-          find_containers(signature, parents, containers)
+          find_containers(signature, names, containers)
         end
       end
-      first = parents.first
+      containers
+    end
+
+    # 親の型を登録してから、容器の型を推論して補助型の添字を求める。
+    def nested_families(containers, first, params)
       containers.each_with_index.map do |term, i|
         signature = infer(close(params, term, "lam"))
         indices, level = family_indices(open_params(signature, params), first.level)
@@ -39,7 +45,7 @@ module MiniLean
     end
 
     # 外側から探索する。List (List T) には別々の motive が二つ要る。
-    def find_containers(term, parents, found)
+    def find_containers(term, names, found)
       each_subterm(term) do |node|
         next unless node.first == "app"
         head, args = spine(node)
@@ -49,7 +55,7 @@ module MiniLean
         # 添字を除いた共通引数だけで容器を選ぶ。公式の replace_if_nested と同じく、
         # 置き換えた部分の内側は、後で容器の構成子に現れたときに探索する。
         instance = app(head, *args.take(template.arity))
-        next unless occurs?(instance, parents)
+        next unless mentions_family?(instance, names)
         add_container_group(instance, found)
         :prune
       end

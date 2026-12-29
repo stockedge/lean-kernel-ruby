@@ -440,6 +440,10 @@ TAGAPP 行では同じ21通りについて、各適用の引数を `Expr.mdata` 
 予約名の7例で最初のエラーの種類と本文を照合する。
 Ruby 単独では `ruby test/parameter_test.rb -n /common_parameters_are_extracted/` を実行する。
 
+`PARAM early` の6例ではコンストラクタの共通引数不足や局所変数の持ち出しと、
+宇宙名の重複、未知の定数、登録済みの型名を組み合わせて最初の診断を比較する。
+Ruby 単独では `ruby test/parameter_test.rb -n /constructor_shape_and_nested_capture/` を実行する。
+
 ### 相互帰納型の仮登録と例外（発展編第175節）
 
 `ruby tools/parameter_probe.rb` の `PARAM snapshot` では、未知の定数、構成子の重複、

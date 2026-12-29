@@ -24,6 +24,15 @@ class ParameterTest < Minitest::Test
     ], ParameterProbe.queue_cases
   end
 
+  def test_constructor_shape_and_nested_capture_precede_header_checks
+    rows = ParameterProbe.early_cases
+    %w[duplicate wrapped unknown occupied].each do |label|
+      assert_includes rows, "PARAM early #{label} invalid inductive datatype declaration, incorrect number of parameters"
+    end
+    assert_match(/nested inductive datatypes parameters cannot contain local variables/, rows.fetch(4))
+    assert_match(/duplicate universe level parameter/, rows.fetch(5))
+  end
+
   def test_exception_records_only_installed_members
     assert_equal [
       "PARAM snapshot unknown MissingSnap inductive inductive - - - -",
