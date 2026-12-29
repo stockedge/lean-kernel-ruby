@@ -29,7 +29,7 @@ module LevelProbe
         _, _, bits, name = line.chomp.split(" ", 4)
         [kind == "param" ? name.to_sym : [:mvar, name], bits]
       end
-      abort "incomplete #{kind} name matrix" unless rows.size == 19 && rows.map(&:first).uniq.size == 19
+      abort "incomplete #{kind} name matrix" unless rows.size == 25 && rows.map(&:first).uniq.size == 25
       rows.each do |left, expected|
         actual = rows.map do |right, _|
           pair = [:max, left, right]
@@ -41,6 +41,18 @@ module LevelProbe
     end
   end
 
+  def compare_collision(output)
+    row = output.lines.find { |line| line.start_with?("COLLISION ") }
+    abort "missing name collision probe" unless row
+    names, left, right, type, same = JSON.parse(row.delete_prefix("COLLISION "))
+    checker = MiniLean::Checker.new
+    names.each { |name| checker.polymorphic(name, [], sort(1)) }
+    abort "name collision" unless !same && checker.kernel_is_def_eq?(left, right) == same
+    signature = Signature.new("pair", type, names)
+    abort "parameter collision" unless signature.type == sort([:max, :level0, :level1])
+    puts "COLLISION distinct constants and parameters"
+  end
+
   def compare
     FileUtils.mkdir_p("tmp")
     parts = %w[Export Levels].map { |file| File.read("tools/#{file}.lean", encoding: "UTF-8") }
@@ -48,6 +60,7 @@ module LevelProbe
     out, status = Open3.capture2e("lean", "tmp/RunLevels.lean")
     abort out.lines.first(6).join unless status.success?
     compare_names(out)
+    compare_collision(out)
     deep = 2048.times.reduce(:u) { |level, _| [:succ, level] }
     replaced = MiniLean::Levels.replace(sort(deep), u: 1)
     scheme = 2048.times.reduce(sort(:u)) { |body, _| pi(sort(:u), body) }

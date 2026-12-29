@@ -15,12 +15,12 @@ private def exportEntry (c : ConstantInfo) : Json := Id.run do
     details := Json.mkObj [
       ("params", toJson i.numParams), ("indices", toJson i.numIndices),
       ("nested", toJson i.numNested), ("recursive", toJson i.isRec),
-      ("reflexive", toJson i.isReflexive), ("constructors", toJson (i.ctors.map Name.toString))]
+      ("reflexive", toJson i.isReflexive), ("constructors", toJson (i.ctors.map exportName))]
   | .ctorInfo i =>
     kind := "constructor"
     group := [i.induct]
     details := Json.mkObj [
-      ("inductive", toJson i.induct.toString), ("index", toJson i.cidx),
+      ("inductive", toJson (exportName i.induct)), ("index", toJson i.cidx),
       ("params", toJson i.numParams), ("fields", toJson i.numFields)]
   | .recInfo i =>
     kind := "recursor"
@@ -59,15 +59,15 @@ private def exportEntry (c : ConstantInfo) : Json := Id.run do
     for rule in recInfo.rules do
       let (rhs, updated) := (internTerm rule.rhs).run nodes
       nodes := updated
-      rules := rules.push (Json.arr #[toJson rule.ctor.toString, toJson rule.nfields, rhs])
+      rules := rules.push (Json.arr #[toJson (exportName rule.ctor), toJson rule.nfields, rhs])
   let deps := c.type.getUsedConstants ++ (body.map Expr.getUsedConstants).getD #[]
   return Json.mkObj [
-    ("name", toJson c.name.toString), ("kind", toJson kind), ("hint", hint),
-    ("levels", toJson (c.levelParams.map Name.toString)), ("type", typeRef), ("nodes", .arr nodes.nodes),
+    ("name", toJson (exportName c.name)), ("kind", toJson kind), ("hint", hint),
+    ("levels", toJson (c.levelParams.map exportName)), ("type", typeRef), ("nodes", .arr nodes.nodes),
     ("rules", .arr rules), ("details", details),
     ("body", toJson bodyRef), ("params", toJson params),
-    ("group", toJson (group.map Name.toString)), ("ctors", toJson (ctors.map Name.toString)),
-    ("deps", toJson (deps.map Name.toString)), ("unsafe", toJson c.isUnsafe),
+    ("group", toJson (group.map exportName)), ("ctors", toJson (ctors.map exportName)),
+    ("deps", toJson (deps.map exportName)), ("unsafe", toJson c.isUnsafe),
     ("partial", toJson c.isPartial)]
 
 set_option maxHeartbeats 0 in
@@ -83,7 +83,7 @@ set_option maxHeartbeats 0 in
       for dep in env.header.moduleData[idx]!.imports do
         needed := needed.insert dep.module
   let file ← IO.FS.Handle.mk s!"tmp/{target}/modules.jsonl" .write
-  IO.println ("MODULES " ++ (toJson (env.header.moduleNames.map Name.toString)).compress)
+  IO.println ("MODULES " ++ (toJson (env.header.moduleNames.map exportName)).compress)
   -- 対象外のモジュールにも同名の宣言がある場合、先に登録された出所を記録する。
   let mut wanted : NameSet := {}
   for name in env.header.moduleNames, data in env.header.moduleData do
@@ -94,13 +94,13 @@ set_option maxHeartbeats 0 in
     for n in data.extraConstNames do
       if wanted.contains n then
         let origin := (env.toKernelEnv.getModuleIdxFor? n).map ModuleIdx.toNat
-        let row := Json.arr #[toJson name.toString, toJson n.toString, toJson origin,
+        let row := Json.arr #[toJson (exportName name), toJson (exportName n), toJson origin,
           toJson (env.toKernelEnv.find? n).isSome]
         IO.println ("CODEGEN " ++ row.compress)
     unless needed.contains name do
       for c in data.constants do
         if wanted.contains c.name then
-          IO.println ("EXTRA " ++ (toJson [name.toString, c.name.toString]).compress)
+          IO.println ("EXTRA " ++ (toJson [exportName name, exportName c.name]).compress)
   let mut count := 0
   for name in env.header.moduleNames, data in env.header.moduleData do
     unless needed.contains name do continue
@@ -108,7 +108,7 @@ set_option maxHeartbeats 0 in
     for c in entries do
       let origin := (env.toKernelEnv.getModuleIdxFor? c.name).map ModuleIdx.toNat
       let entry := (exportEntry c).setObjVal! "origin" (toJson origin)
-      file.putStrLn (Json.arr #[toJson name.toString, entry]).compress
+      file.putStrLn (Json.arr #[toJson (exportName name), entry]).compress
     count := count + entries.size
   file.flush
   IO.println s!"EXPORTED {count}"

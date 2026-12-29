@@ -55,6 +55,6 @@ private def kind : ConstantInfo → String
     for rule in r.rules do
       let levels := r.levelParams.map fun _ => Level.one
       let rhs := rule.rhs.instantiateLevelParams r.levelParams levels
-      let row := Json.arr #[toJson recName.toString, toJson rule.ctor.toString,
+      let row := Json.arr #[toJson (exportName recName), toJson (exportName rule.ctor),
         toJson rule.nfields, encodeTerm rhs]
       IO.println ("RULE " ++ row.compress)

@@ -15,7 +15,9 @@ private def acceptsField (env : Kernel.Environment) (a b : Level) : Bool := Id.r
     .anonymous, `a, `z, `a.a, `z.a, `a.z, .num `a 2, .num `a 10,
     .num `z 1, .num .anonymous 3, .str `a "2", .str .anonymous "a.b",
     .str .anonymous "", .str .anonymous "λ", .str (.num `z 1) "tail",
-    .num `a.b 12, .num (.num `z 10) 3, .str `a "a b", .str `z "a.b"]
+    .num `a.b 12, .num (.num `z 10) 3, .str `a "a b", .str `z "a.b",
+    .str .anonymous "«a.b»", .str .anonymous "~#«a.b%BB", .str `z "a.b»",
+    .str .anonymous "»", .str .anonymous "«2»", .str .anonymous "2"]
   for kind in ["param", "mvar"] do
     let level := fun n => if kind == "param" then Level.param n else Level.mvar ⟨n⟩
     for a in names do
@@ -23,7 +25,20 @@ private def acceptsField (env : Kernel.Environment) (a b : Level) : Bool := Id.r
       for b in names do
         let pair := Level.max (level a) (level b)
         row := row.push (if pair.normalize == pair then '1' else '0')
-      IO.println s!"NAMEORDER {kind} {row} {a}"
+      IO.println s!"NAMEORDER {kind} {row} {exportName a}"
+
+-- 表示が同じ二つの公理を環境に登録し、その参照と宇宙パラメータを送る。
+#eval show CoreM Unit from do
+  let a := Name.str .anonymous "a.b"
+  let b := Name.str .anonymous "«a.b»"
+  unless a.toString == b.toString do throwError "expected a display collision"
+  let ax := fun name => Declaration.axiomDecl { name, levelParams := [], type := mkSort .one, isUnsafe := false }
+  let env ← ofExceptKernelException ((← getEnv).addDeclCore 100000 1000 (ax a) none)
+  let env ← ofExceptKernelException (env.addDeclCore 100000 1000 (ax b) none)
+  let same ← ofExceptKernelException (Kernel.isDefEq env {} (mkConst a) (mkConst b))
+  let row := Json.arr #[toJson ([a, b].map exportName), encodeTerm (mkConst a), encodeTerm (mkConst b),
+    encodeTerm (mkSort (.max (.param a) (.param b))), toJson same]
+  IO.println ("COLLISION " ++ row.compress)
 
 #eval show CoreM Unit from do
   let mut level := Level.param `u

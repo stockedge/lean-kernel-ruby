@@ -23,14 +23,33 @@ private def roundTrip : Bool := Id.run do
 #guard roundTrip
 end ReplayMetadata
 
+-- Name.toString は文字列自体に » があると引用を省く。
+-- 親子の区切りを保ったまま、この成分と予約済みの接頭辞だけを保護する。
+private def protectName : Name → Name
+  | .anonymous => .anonymous
+  | .num parent i => .num (protectName parent) i
+  | .str parent part =>
+    let text := if part.contains '»' || part.startsWith "~#" then
+      "~#" ++ ((part.replace "%" "%25").replace "»" "%BB")
+    else part
+    .str (protectName parent) text
+
+private def exportName (name : Name) : String :=
+  let text := name.toString
+  if text.contains '»' || text.contains "~#" then (protectName name).toString else text
+
+#guard exportName (.str .anonymous "a.b") == "«a.b»"
+#guard exportName (.str .anonymous "«a.b»") == "«~#«a.b%BB»"
+#guard exportName (.str .anonymous "~#«a.b%BB") == "«~#~#«a.b%25BB»"
+
 private def node (tag : String) (xs : List Json) : Json :=
   Json.arr ((toJson tag :: xs).toArray)
 
 private partial def encodeLevel (l : Level) : Json :=
   if l.isExplicit then toJson l.toNat
   else match l with
-    | .param n => node "param" [toJson n.toString]
-    | .mvar id => node "levelMVar" [toJson id.name.toString]
+    | .param n => node "param" [toJson (exportName n)]
+    | .mvar id => node "levelMVar" [toJson (exportName id.name)]
     | .succ a => node "succ" [encodeLevel a]
     | .max a b => node "max" [encodeLevel a, encodeLevel b]
     | .imax a b => node "imax" [encodeLevel a, encodeLevel b]
@@ -43,21 +62,21 @@ private def encodeBinder : BinderInfo → Json
   | .instImplicit => toJson "instImplicit"
 
 private def encodeLet (n : Name) (a v b : Json) (nondep : Bool) : Json :=
-  node "let" ([a, v, b, toJson n.toString] ++ if nondep then [toJson true] else [])
+  node "let" ([a, v, b, toJson (exportName n)] ++ if nondep then [toJson true] else [])
 
 private partial def encodeTerm : Expr → Json
   | .bvar i => node "var" [toJson i]
-  | .mvar id => node "mvar" [toJson id.name.toString]
-  | .fvar id => node "fvar" [toJson id.name.toString]
+  | .mvar id => node "mvar" [toJson (exportName id.name)]
+  | .fvar id => node "fvar" [toJson (exportName id.name)]
   | .sort l => node "sort" [encodeLevel l]
-  | .const n ls => node "const" [toJson n.toString, toJson (ls.map encodeLevel)]
+  | .const n ls => node "const" [toJson (exportName n), toJson (ls.map encodeLevel)]
   | .app f a => node "app" [encodeTerm f, encodeTerm a]
-  | .lam n a b i => node "lam" [encodeTerm a, encodeTerm b, toJson n.toString, encodeBinder i]
-  | .forallE n a b i => node "pi" [encodeTerm a, encodeTerm b, toJson n.toString, encodeBinder i]
+  | .lam n a b i => node "lam" [encodeTerm a, encodeTerm b, toJson (exportName n), encodeBinder i]
+  | .forallE n a b i => node "pi" [encodeTerm a, encodeTerm b, toJson (exportName n), encodeBinder i]
   | .letE n a v b d => encodeLet n (encodeTerm a) (encodeTerm v) (encodeTerm b) d
   | .lit (.natVal n) => node "nat" [toJson n]
   | .lit (.strVal s) => node "str" [toJson s]
-  | .proj n i e => node "proj" [toJson n.toString, toJson i, encodeTerm e]
+  | .proj n i e => node "proj" [toJson (exportName n), toJson i, encodeTerm e]
   | .mdata data e => node "mdata" [ReplayMetadata.encode data, encodeTerm e]
 
 private def dumpDecl (name : Name) (u : Nat) : CoreM Unit := do
@@ -75,19 +94,19 @@ private def dumpDecl (name : Name) (u : Nat) : CoreM Unit := do
     | .axiomInfo _ => ("axiom", Json.null)
     | .opaqueInfo _ => ("opaque", Json.null)
     | _ => ("unsupported", Json.null)
-  let row := Json.arr #[toJson name.toString, encode info.type,
+  let row := Json.arr #[toJson (exportName name), encode info.type,
     toJson ((info.value? true).map encode), toJson kind, hint]
   IO.println ("EXPORT " ++ row.compress)
 
 private def dumpSignature (name : Name) : CoreM Unit := do
   let info ← getConstInfo name
-  let params := info.levelParams.map Name.toString
-  let row := Json.arr #[toJson name.toString, encodeTerm info.type, toJson params]
+  let params := info.levelParams.map exportName
+  let row := Json.arr #[toJson (exportName name), encodeTerm info.type, toJson params]
   IO.println ("EXPORT " ++ row.compress)
 
 private def dumpProof (name : Name) : CoreM Unit := do
   let info ← getConstInfo name
   let some proof := info.value? true | throwError "missing proof"
-  let row := Json.arr #[toJson name.toString, encodeTerm info.type,
-    toJson (info.levelParams.map Name.toString), encodeTerm proof]
+  let row := Json.arr #[toJson (exportName name), encodeTerm info.type,
+    toJson (info.levelParams.map exportName), encodeTerm proof]
   IO.println ("EXPORT " ++ row.compress)

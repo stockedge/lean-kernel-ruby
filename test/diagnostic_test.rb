@@ -131,6 +131,14 @@ class DiagnosticTest < Minitest::Test
     assert_equal sort(:u), domain
   end
 
+  def test_exported_name_components_keep_literal_quotes
+    levels = MiniLean::Levels
+    assert_equal [[1], ["a.b"]], levels.name_order_key("«a.b»")
+    assert_equal [[1], ["«a.b»"]], levels.name_order_key("«~#«a.b%BB»")
+    assert_equal [[1], ["~#«a.b%BB"]], levels.name_order_key("«~#~#«a.b%25BB»")
+    assert_equal [[0, 1], ["a.b»", 2]], levels.name_order_key("«~#a.b%BB».2")
+  end
+
   def test_universe_name_order
     names = %i[[anonymous] 3 z.10.3 a.2 a.10 z.1 a.b.12 «» a «a.b» z «λ» z.1.tail a.«2» a.a a.z z.a]
     names.each_cons(2) do |a, b|

@@ -155,6 +155,9 @@ module MiniLean
       parts = name.scan(/«[^»]*»|[^.]+/).map do |part|
         if part.match?(/\A[0-9]+\z/)
           part.to_i
+        elsif part.start_with?("«~#") && part.end_with?("»")
+          # Export.lean の保護を値の比較時だけ外す。%25BB は文字列 %BB に戻す。
+          part[3...-1].gsub("%BB", "»").gsub("%25", "%")
         elsif part.start_with?("«") && part.end_with?("»")
           part[1...-1]
         else

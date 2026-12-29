@@ -522,7 +522,11 @@ Ruby 単独では `ruby test/parameter_test.rb -n /hypotheses_keep_name_componen
 ### 宇宙レベルの名前の順序
 
 `ruby tools/level_probe.rb` は [名前の比較](advanced.md#181-宇宙レベルの名前はどちらが先か)
-を宇宙パラメータとメタ変数で各361組調べる。[Lean 側](../tools/Levels.lean) で
+を宇宙パラメータとメタ変数で各625組調べる。[Lean 側](../tools/Levels.lean) で
 `max a b` が正規化後もそのままなら1、並べ替えや重複除去で変われば0と記録する。
-Ruby で同じ組を正規化し、19個の結果をまとめて一行ずつ照合する。
+Ruby で同じ組を正規化し、25個の結果をまとめて一行ずつ照合する。
 短い回帰テストは `ruby test/diagnostic_test.rb -n /universe_name_order/` で実行できる。
+
+`ruby tools/level_probe.rb` は [表示が同じ名前](advanced.md#182-同じ表示の二つの公理を区別する)
+も検査する。`COLLISION distinct constants and parameters` は、両カーネルが二つの公理を
+異なる定数と判定し、Ruby が二つの宇宙パラメータの参照を保持したことを示す。

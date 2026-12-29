@@ -9,10 +9,10 @@ private partial def internTerm (e : Expr) : StateM TermTable Json := do
   if let some i := (← get).ids[ExprStructEq.mk e]? then return node "ref" [toJson i]
   let row ← match e with
     | .app f a => pure (node "app" [← internTerm f, ← internTerm a])
-    | .lam n a b i => pure (node "lam" [← internTerm a, ← internTerm b, toJson n.toString, encodeBinder i])
-    | .forallE n a b i => pure (node "pi" [← internTerm a, ← internTerm b, toJson n.toString, encodeBinder i])
+    | .lam n a b i => pure (node "lam" [← internTerm a, ← internTerm b, toJson (exportName n), encodeBinder i])
+    | .forallE n a b i => pure (node "pi" [← internTerm a, ← internTerm b, toJson (exportName n), encodeBinder i])
     | .letE n a v b d => pure (encodeLet n (← internTerm a) (← internTerm v) (← internTerm b) d)
-    | .proj n i x => pure (node "proj" [toJson n.toString, toJson i, ← internTerm x])
+    | .proj n i x => pure (node "proj" [toJson (exportName n), toJson i, ← internTerm x])
     | .mdata data x => pure (node "mdata" [ReplayMetadata.encode data, ← internTerm x])
     | _ => pure (encodeTerm e)
   let i := (← get).nodes.size
