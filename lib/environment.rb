@@ -4,10 +4,15 @@ module MiniLean
   module Environment
     attr_reader :module_names
 
+    # 型や本体のコピーを作らず、登録の有無だけを調べる。
+    def contains_constant?(name)
+      @schemes.key?(name) || @types.each_key.any? { |key| key[1] == name }
+    end
+
     # 検査を通過した宣言だけに読み込み元を結び付ける。
     def record_module_origin(name, index)
       validate_module_index(index)
-      unless @schemes.key?(name) || @types.each_key.any? { |key| key[1] == name }
+      unless contains_constant?(name)
         reject(:unknownConstant, "unknown: #{name}", name: name)
       end
       raise Error, "conflicting source for #{name}" if @origins.key?(name) && @origins[name] != index

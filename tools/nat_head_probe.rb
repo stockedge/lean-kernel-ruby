@@ -34,6 +34,12 @@ module NatHeadProbe
     keys = names.product(%w[nz zn nn ns sn ss nt tn tt])
     abort "incomplete comparisons" unless cases.map { |row| row.take(2) }.sort == keys.sort
     checker = prepare(rows, names)
+    if rows.is_a?(ModuleExport)
+      names.each do |name|
+        raise "missing module for #{name}" unless checker.module_name_for(name)
+      end
+      puts "ORIGINS #{names.size} operations"
+    end
     failures = []
     cases.each do |name, label, term, type, head|
       abort "type mismatch: #{name} #{label}" unless checker.kernel_check(term) == type
@@ -58,6 +64,6 @@ if $PROGRAM_NAME == __FILE__
   Dir.chdir(File.expand_path("..", __dir__))
   reuse = ARGV.delete("--reuse")
   abort "usage: ruby tools/nat_head_probe.rb [--reuse]" unless ARGV.empty?
-  rows = reuse ? ModuleNodes.read_rows("tmp/Init.Data.Nat/modules.jsonl") : ModuleReplay.export("Init.Data.Nat").first
+  rows = reuse ? ModuleExport.read("tmp/Init.Data.Nat/modules.jsonl") : ModuleReplay.export("Init.Data.Nat").first
   NatHeadProbe.compare(rows, *NatHeadProbe.official)
 end

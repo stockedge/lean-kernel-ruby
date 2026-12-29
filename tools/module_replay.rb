@@ -6,6 +6,7 @@ require "fileutils"
 require_relative "../lib/checker"
 require_relative "signature"
 require_relative "module_nodes"
+require_relative "module_export"
 
 # 公式モジュールの宣言を空の環境から再構築する。依存先を飛ばして公理化しない。
 class ModuleReplay
@@ -41,6 +42,7 @@ class ModuleReplay
   # 選択した宣言から再帰的に環境を作る。途中まで登録できた環境は返さない。
   # 公理を使う場合は、呼び出し元が名前を明示する。
   def self.checked_environment(rows, roots:, allowed_axioms: [], **options)
+    options = rows.environment_options.merge(options) if rows.is_a?(ModuleExport)
     replay = new(merge_modules(rows), **options)
     results = replay.run(roots: roots, compare_metadata: true)
     results.each do |name, (status, detail)|
@@ -94,7 +96,13 @@ class ModuleReplay
     @results.each do |name, (status, _)|
       next unless %w[checked assumed generated primitive].include?(status)
       verify_metadata(@entries.fetch(name)) if compare_metadata
-      @checker.record_module_origin(name, @origins.fetch(name)) if @origins.key?(name)
+    end
+    # 帰納型を登録すると、依存先として訪れていない構成子や再帰子も生成される。
+    @origins.each do |name, index|
+      next unless @checker.contains_constant?(name)
+      @checker.record_module_origin(name, index)
+      expected = @entries.fetch(name)["origin"]
+      raise "module mismatch: #{name}" if expected && @checker.module_index_for(name) != expected
     end
     @results
   ensure
@@ -264,7 +272,9 @@ def ModuleReplay.export(target)
   abort out unless status.success?
   rows = ModuleNodes.read_rows(path)
   abort "incomplete export" unless out.lines.map(&:strip).include?("EXPORTED #{rows.size}") && rows.any?
-  [rows, out]
+  exported = ModuleExport.new(rows, out)
+  ModuleExport.save_header(path, out)
+  [exported, out]
 end
 
 if $PROGRAM_NAME == __FILE__
@@ -287,24 +297,12 @@ if $PROGRAM_NAME == __FILE__
   target = targets.first || "Init.Prelude"
   abort "expected one Init or Std module" unless targets.size <= 1 && ModuleReplay::TARGET.match?(target)
   directory = "tmp/#{target}"
-  rows, out = ModuleReplay.export(target)
+  rows, = ModuleReplay.export(target)
   entries = ModuleReplay.merge_modules(rows)
-  module_names = JSON.parse(out.lines.find { |line| line.start_with?("MODULES ") }.delete_prefix("MODULES "))
-  indices = module_names.each_with_index.to_h
-  origins = {}
-  rows.each do |source, entry|
-    origins[entry.fetch("name")] ||= indices.fetch(source)
-  end
-  out.lines.grep(/^EXTRA /).each do |line|
-    source, name = JSON.parse(line.delete_prefix("EXTRA "))
-    origins[name] = [origins.fetch(name), indices.fetch(source)].min if origins.key?(name)
-  end
-  extras = out.lines.grep(/^CODEGEN /).map { |line| JSON.parse(line.delete_prefix("CODEGEN ")) }
-  extra_origins = {}
-  extras.each do |source, name, _, _|
-    extra_origins[name] ||= indices.fetch(source)
-  end
-  options = { steps: steps, module_names: module_names, origins: origins, extra_origins: extra_origins }
+  options = rows.environment_options.merge(steps: steps)
+  origins = rows.origins
+  extras = rows.extras
+  extra_origins = rows.extra_origins
   entries.each do |entry|
     name = entry.fetch("name")
     next if extra_origins.key?(name) # 二つの表にある名前の優先順位は登録後に照合する。

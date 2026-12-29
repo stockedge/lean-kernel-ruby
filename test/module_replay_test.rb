@@ -44,6 +44,44 @@ class ModuleReplayTest < Minitest::Test
     end
   end
 
+  def test_export_preserves_module_indices_and_distinguishes_auxiliary_names
+    metadata = { "unsafe" => false, "partial" => false, "details" => {}, "nodes" => [] }
+    base = row("A", "axiom", sort(1)).merge(metadata, "origin" => 0)
+    unused = row("Unused", "axiom", sort(1)).merge(metadata, "origin" => 1)
+    rows = [["Later", base], ["Later", unused]]
+    header = <<~TEXT
+      MODULES ["Earlier","Later"]
+      EXTRA ["Earlier","A"]
+      CODEGEN ["Later","A._boxed",1,false]
+      EXPORTED 2
+    TEXT
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "modules.jsonl")
+      File.write(path, rows.map { |pair| JSON.generate(pair) }.join("\n"))
+      ModuleExport.save_header(path, header)
+      [ModuleExport.new(rows, header), ModuleExport.read(path)].each do |export|
+        k = ModuleReplay.checked_environment(export, roots: ["A"], allowed_axioms: ["A"])
+        assert_equal "Earlier", k.module_name_for("A")
+        assert_equal 0, k.module_index_for("A")
+        assert_equal "Later", k.module_name_for("A._boxed")
+        refute k.contains_constant?("A._boxed")
+        assert_nil k.module_name_for("Unused")
+      end
+      File.write(path, "changed")
+      assert_raises(RuntimeError) { ModuleExport.read(path) }
+    end
+  end
+
+  def test_checked_environment_rejects_inconsistent_module_indices
+    entry = row("A", "axiom", sort(1)).merge("unsafe" => false, "partial" => false,
+                                           "details" => {}, "origin" => 1)
+    rows = ModuleExport.new([["Base", entry]], 'MODULES ["Base","Other"]')
+    error = assert_raises(RuntimeError) do
+      ModuleReplay.checked_environment(rows, roots: ["A"], allowed_axioms: ["A"])
+    end
+    assert_equal "module mismatch: A", error.message
+  end
+
   def test_auxiliary_origins_do_not_create_declarations
     k = MiniLean::Checker.new(module_names: %w[Base Extra])
     k.record_extra_origin("f._boxed", 1)

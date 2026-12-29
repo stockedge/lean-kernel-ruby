@@ -4870,3 +4870,48 @@ flowchart TD
 公式の `Kernel.check` と `Kernel.whnf` が返した型と弱頭正規形を
 Ruby の結果と比較する。上の表示例のように先頭だけに切り詰めず、
 束縛名や注釈まで含む木全体が一致することを要求する。
+
+## 145. 定数を定義したモジュールを調べる
+
+`Nat` を登録すると、`Nat.zero` と `Nat.succ`、再帰子 `Nat.rec` も
+使えるようになる。どれも出所は `Init.Prelude` だ。一方、同じファイルに
+ある掛け算の定義は、`Nat` だけを検査した段階ではまだ使えない。
+
+```ruby
+require_relative "tools/module_replay"
+
+rows, = ModuleReplay.export("Init.Prelude")
+kernel = ModuleReplay.checked_environment(rows, roots: ["Nat"])
+%w[Nat Nat.zero Nat.succ Nat.rec Nat.mul].each do |name|
+  p [name, kernel.contains_constant?(name), kernel.module_name_for(name)]
+end
+```
+
+先頭の4行では `true` と `"Init.Prelude"` が返る。最後の行では
+`false` と `nil` が返る。型検査器が定数を使えるかどうかと、
+その名前の出所を知っているかどうかは別々に調べる。
+
+```mermaid
+flowchart TD
+  A["公式のモジュール一覧"] --> B["読み込み順に番号を振る"]
+  B --> C["宣言名から番号を引く表"]
+  B --> D["コード生成用の補助名から番号を引く表"]
+  C --> E["環境に登録された宣言だけに出所を付ける"]
+  E --> F["module_index_for で番号を選ぶ"]
+  D --> F
+  F --> G["module_name_for でモジュール名に戻す"]
+```
+
+たとえばコード生成で追加された補助名には、出所だけがあり、型を持つ
+定数がないことがある。Ruby 版はその名前を勝手に公理として登録しない。
+両方の表に同じ名前がある場合の優先順位は
+[Environment#module_index_for](../lib/environment.rb) で確認できる。
+
+[ModuleExport](../tools/module_export.rb) は宣言の列と、元のモジュール一覧を
+一緒に保持する。選択した宣言だけに番号を振り直すと、公式の番号とずれる。
+同じ宣言が複数のモジュールに現れるときも、元の読み込み順で最初の番号を使う。
+
+一度出力した後は、上の `rows, = ...` の行を
+`rows = ModuleExport.read("tmp/Init.Prelude/modules.jsonl")` に替えて試せる。
+`modules.jsonl.header` に記録した SHA-256 と宣言ファイルの照合は、
+別の実行結果との取り違えを検出するためのものだ。ファイルの提供元は保証しない。
