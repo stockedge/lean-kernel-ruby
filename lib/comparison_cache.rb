@@ -11,6 +11,7 @@ module MiniLean
       @index = TermIndex.new
       @alpha_index = TermIndex.new(ignore_binder_names: true)
       @parents = {}
+      @nearest = {}
       @types = {}
       @known = {}
       @heads = {}
@@ -154,7 +155,8 @@ module MiniLean
       scope = @index.scope(context)
       skip = 0
       if @parents.key?(scope)
-        nearest = nearest_local(term, context.size)
+        # 最小の自由な変数番号は式だけで決まる。親をたどれる段数は文脈で変わる。
+        nearest = @nearest[id] ||= nearest_local(term)
         while skip < nearest && @parents.key?(scope)
           scope = @parents[scope]
           skip += 1
@@ -164,7 +166,8 @@ module MiniLean
       [[id, scope], skip]
     end
 
-    def nearest_local(term, limit)
+    def nearest_local(term)
+      limit = Float::INFINITY
       map_vars(term) do |i, depth|
         return 0 if i == depth
         limit = [limit, i - depth].min if i > depth

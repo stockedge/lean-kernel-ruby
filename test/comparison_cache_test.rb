@@ -33,6 +33,19 @@ class ComparisonCacheTest < Minitest::Test
     assert_equal nat(1), cache.reduced_head(term, []) { nat(1) }
   end
 
+  def test_same_index_can_reach_different_parents
+    cache = MiniLean::ComparisonCache.new
+    n = const("Nat")
+    outer = cache.extend_context([], n)
+    inner = cache.extend_context(outer, n)
+    # 同じ #1 でも、呼び出し側から渡された文脈には親の記録がない。
+    supplied = [n, n]
+    assert_equal n, cache.inferred_type(var(1), supplied) { n }
+    assert_nil cache.cached_type(var(1), inner)
+    assert_equal n, cache.inferred_type(var(1), inner) { n }
+    assert_equal n, cache.cached_type(var(0), outer)
+  end
+
   def test_outer_variable_and_its_dependent_type_move_together
     cache = MiniLean::ComparisonCache.new
     types = cache.extend_context([], sort(1))
