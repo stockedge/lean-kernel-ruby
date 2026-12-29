@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "async_declaration"
+
 module MiniLean
   # 登録したオブジェクト自身が拡張の識別子。同じ初期値を持つ拡張も区別する。
   class EnvExtension
@@ -90,25 +92,19 @@ module MiniLean
     # 宣言の検査は独立した枝で行う。Thread#value は成功時に新しい環境を返し、
     # 検査失敗時には例外を呼び出し元に伝える。
     def add_decl_async(kind, name:, **data, &prepare)
+      begin_async_declaration(kind, name: name).start(**data, &prepare)
+    end
+
+    def begin_async_declaration(kind, name:)
       raise Error, "expected a declaration name" unless name.is_a?(String) && !name.empty?
       if @async_prefix && !name.start_with?("#{@async_prefix}.")
         raise Error, "declaration outside async prefix"
       end
       name = name.dup.freeze
-      input = declaration_snapshot(data)
       parent = Branch.new(@extensions, @async_prefix, @worker_token)
       worker = dup
       worker.send(:enter_worker, name)
-      Thread.new do
-        Thread.current.report_on_exception = false
-        prepared = prepare ? prepare.call(worker) : worker
-        unless prepared.is_a?(Checker) && prepared.send(:worker_token).equal?(worker.send(:worker_token))
-          raise Error, "expected environment from this worker"
-        end
-        done = prepared.add_decl_core(kind, name: name, **input)
-        done.send(:finish_worker, parent, name)
-        done
-      end
+      AsyncDeclaration.new(name, kind, worker, parent)
     end
 
     # 各世代はゼロから始まり、追跡対象の書き込みごとに一つだけ増える。

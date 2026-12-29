@@ -17,7 +17,7 @@ module ExtensionProbe
       path = [dir, ENV["LEAN_PATH"]].compact.join(File::PATH_SEPARATOR)
       out, status = Open3.capture2e({ "LEAN_PATH" => path }, "lean", "tools/Extensions.lean")
       abort out unless status.success?
-      out.lines.grep(/^(EXT|ASYNC) /).map(&:strip)
+      out.lines.grep(/^(EXT|ASYNC|STAGE) /).map(&:strip)
     end
   end
 
@@ -70,9 +70,44 @@ module ExtensionProbe
     end
   end
 
+  def rejected?
+    yield
+    false
+  rescue MiniLean::Error
+    true
+  end
+
+  def declaration_rows
+    base = MiniLean::Checker.new
+    job = base.begin_async_declaration(:definition, name: "Example")
+    ty = base.sort(2)
+    value = base.sort(1)
+    pending = job.find_async("Example")
+    rows = ["STAGE name #{!pending.nil?} #{base.contains_constant?("Example")}"]
+    bad_name = rejected? { job.commit_signature(name: "Other", type: ty) }
+    rows << "STAGE wrongName #{bad_name}"
+    job.commit_signature(name: "Example", type: ty)
+    rows << "STAGE signature #{pending.signature.type == ty}"
+    candidates = {
+      kind: [:axiom, { type: ty }],
+      levels: [:definition, { type: ty, value: value, levels: [:u] }],
+      type: [:definition, { type: value, value: base.sort(0) }]
+    }
+    candidates.each do |label, (kind, data)|
+      candidate = job.worker.add_decl_core(kind, name: job.name, **data)
+      rows << "STAGE #{label} #{rejected? { job.commit_const(candidate) }}"
+    end
+    done = job.worker.add_decl_core(:definition, name: job.name, type: ty, value: value, hint: :opaque)
+    job.commit_const(done)
+    rows << "STAGE body #{pending.constant_info.value == value}"
+    job.commit_check_env(done)
+    rows << "STAGE checked #{job.value.to_kernel_env.contains_constant?(job.name)}"
+    rows
+  end
+
   def compare
     expected = official_rows
-    actual = ruby_rows + async_rows
+    actual = ruby_rows + async_rows + declaration_rows
     abort "extension mismatch: #{expected - actual} vs #{actual - expected}" unless expected == actual
     puts actual
   end

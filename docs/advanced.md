@@ -7176,5 +7176,61 @@ flowchart LR
 | `:async_worker` | 宣言名を指定し、その宣言を検査した枝の状態を読む |
 
 公式版の `addConstAsync` は型の公開、定数の公開、検査完了を別の段階で扱います。
-ここで照合したのは検査完了後の状態です。Ruby 版には途中で型だけを公開する機能や、
-検査中の宣言名を別タスクが参照して待機する機能はまだありません。
+Ruby 版では、その途中を観察するために `begin_async_declaration` を使います。
+
+### 型が読めても、まだ検査は終わっていない
+
+`Example : Sort 2 := Sort 1` を例にします。作業スレッドが本体を検査し始める前に、
+別のスレッドが型を読めることを、Ruby の `Queue` を使って確認します。
+待ち時間を秒数で指定すると実行環境で結果が変わるため、ここでは合図を送って先に進めます。
+
+```ruby
+require_relative "lib/checker"
+
+base = MiniLean::Checker.new
+job = base.begin_async_declaration(:definition, name: "Example")
+gate = Queue.new
+thread = job.start(type: base.sort(2), value: base.sort(1)) do |worker|
+  gate.pop
+  worker
+end
+
+pending = job.find_async("Example")
+p pending.signature.type              # ["sort", 2]
+p pending.ready?(:constant)           # false
+p base.contains_constant?("Example")  # false
+gate << true
+p pending.constant_info.value         # ["sort", 1]
+checked = thread.value
+p checked.kernel_check(base.const("Example")) # ["sort", 2]
+```
+
+```mermaid
+sequenceDiagram
+  participant R as 読み手
+  participant J as 宣言の公開窓口
+  participant W as 作業スレッド
+  W->>J: commit_signature で型を公開
+  R->>J: signature を読む
+  J-->>R: Sort 2
+  R->>W: gate に合図を送る
+  W->>W: 本体を検査する
+  alt 検査に成功
+    W->>J: commit_const で本体を公開
+    W->>J: commit_check_env で環境を公開
+    J-->>R: 本体と検査済み環境
+  else 検査に失敗
+    W->>J: fail_pending で待機中の読み手を起こす
+    J-->>R: 未公開の結果を求めた読み手に例外を返す
+  end
+```
+
+[AsyncDeclaration](../lib/async_declaration.rb) では、型・本体・環境のどれを待つかを
+指定して同じ条件変数を使います。通知を受けるたびに、必要な結果が公開済みかどうかを調べます。
+本体の公開時には宣言名、種類、宇宙パラメータ、型が先の通知と一致するかを確認します。
+公開された型だけでは証明や定義を利用できません。元の `base` は完了後も変化しません。
+
+手動で各段階を進める場合は [比較例](../tools/extension_probe.rb) の
+`declaration_rows` を参照してください。途中で処理を中止するときは `fail_pending` に例外を渡します。
+自動実行する `start` は例外の通知も行います。Ruby の `find_async` は個々のジョブを検索するため、
+複数の未完了宣言を一つの環境から名前で引く機能はまだありません。

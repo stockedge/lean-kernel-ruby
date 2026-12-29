@@ -81,6 +81,58 @@ class ExtensionTest < Minitest::Test
     assert_equal 1, state.get_state(base, mode: :sync)
   end
 
+  def test_signature_is_visible_before_body_and_checked_environment
+    base = MiniLean::Checker.new
+    job = base.begin_async_declaration(:definition, name: "Example")
+    assert_nil job.find_async("Other")
+    reader = Thread.new { job.find_async("Example").signature }
+    type = base.sort(2)
+    job.commit_signature(name: job.name, type: type)
+    type[1] = 0
+    assert reader.join(5)
+    assert_equal base.sort(2), reader.value.type
+    assert_raises(FrozenError) { reader.value.type.clear }
+    refute job.ready?(:constant)
+    refute base.contains_constant?(job.name)
+    done = job.worker.add_decl_core(:definition, name: job.name, type: base.sort(2), value: base.sort(1))
+    job.commit_const(done)
+    assert_equal base.sort(1), job.constant_info.value
+    assert_raises(FrozenError) { job.constant_info.value.clear }
+    refute job.ready?(:checked)
+    job.commit_check_env(done)
+    assert_equal base.sort(2), job.value.kernel_check(base.const(job.name))
+  ensure
+    job&.fail_pending(RuntimeError.new("test stopped")) unless reader&.join(0)
+  end
+
+  def test_rejected_body_releases_all_waiters_without_registering_the_signature
+    base = MiniLean::Checker.new
+    job = base.begin_async_declaration(:definition, name: "Broken")
+    gate = Queue.new
+    worker = job.start(type: base.sort(1), value: base.sort(1)) do |branch|
+      gate.pop
+      branch
+    end
+    assert_equal base.sort(1), job.signature.type
+    readers = [:constant_info, :value].map do |method|
+      Thread.new do
+        job.public_send(method)
+      rescue MiniLean::Error => e
+        e.kind
+      end
+    end
+    gate << true
+    assert_raises(MiniLean::Error) { worker.value }
+    readers.each do |thread|
+      assert thread.join(5)
+      assert_equal :declTypeMismatch, thread.value
+    end
+    refute job.ready?(:checked)
+    refute base.contains_constant?("Broken")
+  ensure
+    gate&.close
+  end
+
   def test_mutable_inputs_cannot_change_saved_state
     data = { labels: [String.new("x")] }
     ext = MiniLean::EnvExtension.new(data, track_gen: true)

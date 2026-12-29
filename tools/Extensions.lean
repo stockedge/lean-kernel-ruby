@@ -54,3 +54,39 @@ private def reportAsync (label : String) (env : Environment) : IO Unit := do
   let main := sharedCounter.modifyState main (· * 2)
   reportAsync "updated" main
   reportAsync "worker" done
+
+-- 名前、型、本体、検査済みの環境を別々の段階で読む。
+#eval show IO Unit from do
+  let base ← mkEmptyEnvironment
+  let job ← base.addConstAsync `Example .defn
+  let ty := mkSort (.succ .one)
+  let value := mkSort .one
+  let sig : ConstantVal := {name := `Example, levelParams := [], type := ty}
+  IO.println s!"STAGE name {job.mainEnv.contains `Example} {base.contains `Example}"
+  let wrongName ← try
+    job.commitSignature {sig with name := `Other}
+    pure false
+  catch _ => pure true
+  IO.println s!"STAGE wrongName {wrongName}"
+  job.commitSignature sig
+  let some pending := job.mainEnv.findAsync? `Example | throw <| IO.userError "signature"
+  IO.println s!"STAGE signature {pending.toConstantVal.type == ty}"
+  let defn := fun type body levels => Declaration.defnDecl {
+    name := `Example, type, levelParams := levels, value := body, hints := .opaque, safety := .safe }
+  let candidates := [
+    ("kind", Declaration.axiomDecl {sig with isUnsafe := false}),
+    ("levels", defn ty value [`u]),
+    ("type", defn value (mkSort .zero) [])]
+  for (label, d) in candidates do
+    let .ok env := job.asyncEnv.addDeclCore 0 10000 d none | throw <| IO.userError label
+    let rejected ← try
+      job.commitConst env
+      pure false
+    catch _ => pure true
+    IO.println s!"STAGE {label} {rejected}"
+  let .ok done := job.asyncEnv.addDeclCore 0 10000 (defn ty value []) none
+    | throw <| IO.userError "definition"
+  job.commitConst done
+  IO.println s!"STAGE body {pending.toConstantInfo.value? == some value}"
+  job.commitCheckEnv done
+  IO.println s!"STAGE checked {(job.mainEnv.toKernelEnv.find? `Example).isSome}"
