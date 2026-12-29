@@ -209,6 +209,28 @@ module DiagnosticProbe
     end
   end
 
+  def hole_cases
+    k = MiniLean::Prelude.new
+    u = [:mvar, "hole"]
+    cases = { term: ["mvar", "hole"], sort: sort(u), nested: sort([:max, :w, [:succ, u]]),
+              constant: const("List", u), absent: const("Absent", u),
+              mixed: app(["fvar", "x"], sort(u)) }
+    cases.map do |label, term|
+      check = begin
+        k.kernel_check(term) == sort([:succ, u]) ? "succ" : "ok"
+      rescue MiniLean::Error => error
+        error.kind == :unknownConstant ? "unknown" : error.message
+      end
+      rejected = begin
+        k.add_decl_core(:axiom, name: "Probe", type: term)
+        false
+      rescue MiniLean::Error => error
+        error.kind == :declHasMVars && error.kernel_arguments.drop(1) == ["Probe", term]
+      end
+      "HOLE #{label} #{rejected} #{check}"
+    end
+  end
+
   def compare
     out, status = Open3.capture2e("lean", File.join(__dir__, "Diagnostics.lean"))
     abort out unless status.success?
@@ -216,6 +238,10 @@ module DiagnosticProbe
     actual_order = error_order
     abort "error order: #{expected_order - actual_order} vs #{actual_order - expected_order}" unless expected_order == actual_order
     puts expected_order
+    holes = out.lines.grep(/^HOLE /).map(&:strip)
+    actual_holes = hole_cases
+    abort "metavariables: #{holes} vs #{actual_holes}" unless holes == actual_holes
+    puts holes
     official = out.lines.grep(/^DIAG /).map(&:strip)
     ruby = cases.map { |label, args| "DIAG #{label} #{diagnose(label, *args)}" }
     abort "Lean only: #{official - ruby}, Ruby only: #{ruby - official}" unless official.sort == ruby.sort

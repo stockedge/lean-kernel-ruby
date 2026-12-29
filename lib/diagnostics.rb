@@ -167,6 +167,10 @@ module MiniLean
           reserved ||= reference == "_nested" || reference.start_with?("_nested.")
         end
         case node
+        in ["sort", level] if Levels.has_mvar?(level)
+          reject(:declHasMVars, "metavariable in #{name}", name: name, term: term)
+        in ["const", _, levels] if levels.any? { |level| Levels.has_mvar?(level) }
+          reject(:declHasMVars, "metavariable in #{name}", name: name, term: term)
         in ["mvar", _]
           reject(:declHasMVars, "metavariable in #{name}", name: name, term: term)
         in ["fvar", _] then free = true

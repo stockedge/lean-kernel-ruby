@@ -86,6 +86,7 @@ class Signature
     in ["ref", *]
       raise "invalid term reference in #{name}"
     in ["param", key] then @mapping.fetch(key)
+    in ["levelMVar", key] then [:mvar, key]
     in ["succ", a] then [:succ, decode(a)]
     in ["max" | "imax" => op, a, b] then [op.to_sym, decode(a), decode(b)]
     in Array then tree.map { |child| decode(child) }

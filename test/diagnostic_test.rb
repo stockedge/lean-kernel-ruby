@@ -15,6 +15,22 @@ class DiagnosticTest < Minitest::Test
     @n = const("Nat")
   end
 
+  def test_universe_holes_are_distinct_from_parameters
+    u = [:mvar, "u"]
+    assert_equal sort([:succ, u]), @k.kernel_check(sort(u))
+    refute @k.kernel_is_def_eq?(sort(:u), sort(u))
+    assert @k.kernel_is_def_eq?(sort([:max, u, :u]), sort([:max, :u, u]))
+    assert_equal sort(u), Signature.new("T", ["sort", ["levelMVar", "u"]], []).type
+    assert_equal sort(u), MiniLean::Levels.replace(sort(u), u: 1)
+    term = const("List", [:imax, 1, u])
+    error = assert_raises(MiniLean::Error) do
+      @k.add_decl_core(:definition, name: "bad", type: sort(1), value: term)
+    end
+    assert_equal :declHasMVars, error.kind
+    assert_equal ["bad", term], error.kernel_arguments.drop(1)
+    assert_nil @k.find_constant("bad")
+  end
+
   def test_lookup_checks_name_then_arity_then_safety_then_universes
     rows = DiagnosticProbe.error_order
     assert_equal "ORDER absent unknownConstant Absent", rows.first

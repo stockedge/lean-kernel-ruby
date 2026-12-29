@@ -131,6 +131,7 @@ module MiniLean
     def infer_core(term, context)
       case term
       in ["fvar", _] then local_entry(term).first
+      in ["mvar", _] then raise Error, "kernel type checker does not support meta variables"
       in ["mdata", _, body] then infer(body, context)
       in ["sort", u]
         validate_level(u)

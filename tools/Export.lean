@@ -30,6 +30,7 @@ private partial def encodeLevel (l : Level) : Json :=
   if l.isExplicit then toJson l.toNat
   else match l with
     | .param n => node "param" [toJson n.toString]
+    | .mvar id => node "levelMVar" [toJson id.name.toString]
     | .succ a => node "succ" [encodeLevel a]
     | .max a b => node "max" [encodeLevel a, encodeLevel b]
     | .imax a b => node "imax" [encodeLevel a, encodeLevel b]
@@ -46,6 +47,8 @@ private def encodeLet (n : Name) (a v b : Json) (nondep : Bool) : Json :=
 
 private partial def encodeTerm : Expr → Json
   | .bvar i => node "var" [toJson i]
+  | .mvar id => node "mvar" [toJson id.name.toString]
+  | .fvar id => node "fvar" [toJson id.name.toString]
   | .sort l => node "sort" [encodeLevel l]
   | .const n ls => node "const" [toJson n.toString, toJson (ls.map encodeLevel)]
   | .app f a => node "app" [encodeTerm f, encodeTerm a]
@@ -56,7 +59,6 @@ private partial def encodeTerm : Expr → Json
   | .lit (.strVal s) => node "str" [toJson s]
   | .proj n i e => node "proj" [toJson n.toString, toJson i, encodeTerm e]
   | .mdata data e => node "mdata" [ReplayMetadata.encode data, encodeTerm e]
-  | _ => Json.null
 
 private def dumpDecl (name : Name) (u : Nat) : CoreM Unit := do
   let info ← getConstInfo name

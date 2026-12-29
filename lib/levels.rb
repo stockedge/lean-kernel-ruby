@@ -16,9 +16,21 @@ module MiniLean
       case level
       in Integer if level >= 0 then []
       in Symbol then [level]
+      in [:mvar, String | Symbol] then []
       in [:succ, a] then params(a)
       in [:max | :imax, a, b] then params(a) | params(b)
       else raise Error, "invalid universe #{level.inspect}"
+      end
+    end
+
+    # 未解決の宇宙レベルはパラメータとは別物。宣言への登録時に検出する。
+    def has_mvar?(level)
+      return false unless level.is_a?(Array)
+      case level.first
+      when :mvar then true
+      when :succ then has_mvar?(level[1])
+      when :max, :imax then has_mvar?(level[1]) || has_mvar?(level[2])
+      else false
       end
     end
 
@@ -55,6 +67,7 @@ module MiniLean
       case base
       in 0 then [0, k]
       in Symbol then [4, base.to_s, k]
+      in [:mvar, name] then [5, name.to_s, k]
       in [op, a, b] then [op == :max ? 2 : 3, order(a), order(b), k]
       end
     end

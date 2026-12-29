@@ -341,3 +341,20 @@ axiom EagerTake : EagerP 6 → Nat
     let .letE _ _ _ _ flag ← ofExceptKernelException (Kernel.check env {} dep)
       | throwError "expected dependent result"
     IO.println s!"LETEXPR {nondep} {reduced == z} {flag} {term == mkLet `x n z (mkBVar 0)}"
+#eval show CoreM Unit from do
+  let env ← getEnv
+  let u := Level.mvar ⟨`hole⟩
+  let nested := Level.max (.param `w) (.succ u)
+  for (label, e) in [("term", mkMVar ⟨`hole⟩), ("sort", mkSort u), ("nested", mkSort nested),
+      ("constant", mkConst ``List [u]), ("absent", mkConst `Absent [u]),
+      ("mixed", mkApp (mkFVar ⟨`x⟩) (mkSort u))] do
+    let check := match Kernel.check env {} e with
+      | .ok t => if t == mkSort (.succ u) then "succ" else "ok"
+      | .error (.other msg) => msg
+      | .error (.unknownConstant ..) => "unknown"
+      | _ => "other"
+    let d := Declaration.axiomDecl ⟨⟨`Probe, [], e⟩, false⟩
+    let rejected := match env.addDeclCore 0 0 d none with
+      | .error (.declHasMVars _ n t) => n == `Probe && t == e
+      | _ => false
+    IO.println s!"HOLE {label} {rejected} {check}"
