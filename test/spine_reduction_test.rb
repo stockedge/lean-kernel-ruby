@@ -60,6 +60,16 @@ class SpineReductionTest < Minitest::Test
     assert_equal nat(2**32 + 32), @kernel.whnf(call)
   end
 
+  def test_recursive_projection_stops_when_the_same_field_returns
+    cell = const("Cell")
+    @kernel.inductive({ "Cell" => [sort(1), { "Cell.mk" => pi(@nat, cell) }] })
+    field = proj("Cell", 0, const("loopCell"))
+    @kernel.definition("loopCell", cell, app(const("Cell.mk"), field), safety: :unsafe)
+    @kernel.with_limits(max_heartbeats: 100) do
+      assert_raises(MiniLean::DepthExceeded) { @kernel.kernel_whnf(field) }
+    end
+  end
+
   def test_nested_recursor_rules_share_the_reduction_stack
     bit = const("Bit")
     off, on = const("off"), const("on")

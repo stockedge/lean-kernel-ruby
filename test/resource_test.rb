@@ -89,7 +89,8 @@ class ResourceTest < Minitest::Test
                  singleUnsafe: 9, sharedUnsafe: 12, sharedPartial: 15,
                  recFalse: 49, recTrue: 49, recTwice: 75, recTagged: 51,
                  natRecZero: 59, natRecCtor: 60, natRecOne: 67, natRecSucc: 73,
-                 natRecThree: 83, recUnused: 38 }
+                 natRecThree: 83, recUnused: 38,
+                 projFirst: 26, projTagged: 27, projNested: 35, projShared: 29 }
     rows = expected.map { |name, beats| "COST #{name} #{beats} ok" }
     assert_equal rows, LimitProbe.expression_costs
   end

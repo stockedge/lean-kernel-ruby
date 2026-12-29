@@ -28,6 +28,7 @@ module MiniLean
     end
 
     private def whnf_core(term, ctx)
+      projections = nil
       # 代入後は whnf_core の中で処理を続ける。結果が Π でも一段分を数える。
       loop do
         case term.first
@@ -36,6 +37,15 @@ module MiniLean
         when "mdata"
           @budget&.enter
           term = term[2]
+        when "proj"
+          # unsafe の定義でフィールドが元の射影に戻る場合もある。
+          projections ||= {}
+          check_unfold_cycle(projections, @comparisons.syntax_id(term))
+          field = reduce_projection(*term.drop(1), ctx)
+          return term unless field
+          # 射影で得た式は whnf_core 内で続けて調べる。
+          @budget&.enter
+          term = field
         when "app"
           return reduce_spine(term, ctx) if @lean_nat
           head, args = spine(term)
@@ -56,9 +66,6 @@ module MiniLean
         value ? whnf(value, ctx) : term
       in ["const", _, _]
         unfold_constants(term, ctx)
-      in ["proj", name, i, value]
-        field = reduce_projection(name, i, value, ctx)
-        field ? whnf(field, ctx) : term
       in ["app", fn, arg]
         reduce_call(whnf(fn, ctx), arg, ctx)
       else term
@@ -246,6 +253,8 @@ module MiniLean
           end
           value = literal_call(head, args, ctx)
           return value if value
+          # 数値化できない構成子適用はすでに弱頭正規形。
+          return term if @declaration_kinds[head[1]] == :constructor
           if priority(head)
             if @restrictions.key?(head[1]) && !@remaining_delta
               seen ||= {}

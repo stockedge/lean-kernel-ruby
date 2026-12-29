@@ -83,7 +83,29 @@ module LimitProbe
     end
     declarations.map do |label, kind, decl|
       measure_cost(k, label, kind, decl)
-    end + recursor_costs
+    end + recursor_costs + projection_costs
+  end
+
+  def projection_costs
+    k = MiniLean::Checker.new(lean_nat: true)
+    n = const("Nat")
+    k.polymorphic("Nat", [], sort(1))
+    pair = const("ProbeTypes")
+    ctor = pi(sort(1), pi(sort(1), pair))
+    k.inductive({ "ProbeTypes" => [sort(2), { "ProbeTypes.mk" => ctor }] })
+    holder = pi(pair, const("ProbeHolder"))
+    k.inductive({ "ProbeHolder" => [sort(2), { "ProbeHolder.mk" => holder }] })
+    fn = pi(n, n)
+    types = app(const("ProbeTypes.mk"), fn, ["mdata", { flag: true }, fn])
+    item = proj("ProbeHolder", 0, app(const("ProbeHolder.mk"), types))
+    shared = pi(proj("ProbeTypes", 0, item), proj("ProbeTypes", 1, item))
+    domains = { projFirst: proj("ProbeTypes", 0, types), projTagged: proj("ProbeTypes", 1, types),
+                projNested: proj("ProbeTypes", 0, item), projShared: shared }
+    domains.map do |label, domain|
+      body = label == :projShared ? nat(0) : app(var(0), nat(0))
+      decl = { name: "beatProbe", type: pi(domain, n), hint: :opaque, value: lam(domain, body) }
+      measure_cost(k, label, :definition, decl)
+    end
   end
 
   # モジュール再検査と同じ簡約経路で、関数型を返す再帰子を測る。

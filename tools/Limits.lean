@@ -10,6 +10,13 @@ private def outcome : Except Kernel.Exception Environment → String
 axiom combine : Nat → Nat → Nat
 axiom ProbeProp : Prop
 
+structure ProbeTypes where
+  first : Type
+  second : Type
+
+structure ProbeHolder where
+  item : ProbeTypes
+
 #eval show CoreM Unit from do
   let env ← getEnv
   let n := mkConst ``Nat
@@ -42,6 +49,10 @@ axiom ProbeProp : Prop
   let natMotive := mkLambda `i .default n (mkSort .one)
   let carry := mkLambda `i .default n (mkLambda `ih .default (mkSort .one) x)
   let natType := fun i => mkApp4 (mkConst ``Nat.rec [.succ .one]) natMotive fn carry i
+  let types := mkApp2 (mkConst ``ProbeTypes.mk) fn (tag fn)
+  let item := mkProj ``ProbeHolder 0 (mkApp (mkConst ``ProbeHolder.mk) types)
+  let field := fun i term => mkProj ``ProbeTypes i term
+  let shared := mkForall `a .default (field 0 item) (field 1 item)
   let cases := [
     callFn "letFn" letFn, callFn "betaFn" betaFn,
     callFn "nestedLetFn" (mkLet `T (mkSort .one) letFn x),
@@ -71,6 +82,10 @@ axiom ProbeProp : Prop
     callFn "natRecOne" (natType (mkRawNatLit 1)),
     callFn "natRecSucc" (natType succ),
     callFn "natRecThree" (natType (mkRawNatLit 3)),
+    callFn "projFirst" (field 0 types),
+    callFn "projTagged" (field 1 types),
+    callFn "projNested" (field 0 item),
+    ("projShared", (useFn shared).1, mkLambda `f .default shared z),
     ("recUnused", (useFn (chooseType n fn on)).1, mkLambda `f .default (chooseType n fn on) z)]
   let definitions := cases.map fun (label, type, value) =>
     (label, Declaration.defnDecl {

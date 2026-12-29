@@ -192,18 +192,26 @@ module MiniLean
     # x.1.2 の型は、x、x.1、x.1.2 の順に求める。
     def projection_type(term, ctx, infer_only: false)
       initial_depth = @budget&.depth
-      with_comparisons do
+      with_comparisons do |cache|
         pending = []
         while term in ["proj", _, _, _]
-          @budget&.enter unless pending.empty?
+          unless pending.empty?
+            @budget&.enter
+            cached = cache.cached_type(term, ctx, infer_only: infer_only)
+            break if cached
+          end
           pending << term
           term = term[3]
         end
-        type = infer_only ? known_type(term, ctx) : infer(term, ctx)
+        type = cached || (infer_only ? known_type(term, ctx) : infer(term, ctx))
         until pending.empty?
-          _, name, index, value = pending.pop
+          projection = pending.pop
+          _, name, index, value = projection
           @budget&.restore(initial_depth + pending.size) if @budget
           type = projected_field_type(name, index, value, whnf(type, ctx), ctx)
+          next if pending.empty?
+
+          cache.remember_type(projection, ctx, type, infer_only: infer_only)
         end
         type
       end

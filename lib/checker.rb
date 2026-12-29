@@ -141,11 +141,7 @@ module MiniLean
       end
       result = cached || (infer_only ? known_type(body, context) : infer(body, context))
       pending.reverse_each do |node|
-        if infer_only
-          @comparisons.known_type(node, context) { result }
-        else
-          @comparisons&.inferred_type(node, context) { result }
-        end
+        @comparisons&.remember_type(node, context, result, infer_only: infer_only)
       end
       result
     ensure

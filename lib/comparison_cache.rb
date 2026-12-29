@@ -25,6 +25,12 @@ module MiniLean
       cache[term_key(term, context)]
     end
 
+    # 再帰をループに置き換えたときも、途中で確定した型を同じ表に残す。
+    def remember_type(term, context, type, infer_only: false)
+      cache = infer_only ? @known : @types
+      cache[term_key(term, context)] ||= type
+    end
+
     def closed_at?(term, depth) = @index.closed_at?(term, depth)
     def remember_closed(term, depth) = @index.remember_closed(term, depth)
     def loose_variable?(term, depth) = @index.loose_variable?(term, depth)
