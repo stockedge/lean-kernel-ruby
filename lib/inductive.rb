@@ -44,7 +44,7 @@ module MiniLean
         constructors.each { |ctor, signature| validate_closed(ctor, signature, inductive: true) }
       end
       check_uniform_occurrences(families, parameters, levels)
-      parents = group = nil
+      parents = group = expanded = nil
       details = with_levels(levels) do
         params = common_parameters(families, parameters)
         containers = discover_containers(families, params, container)
@@ -56,6 +56,7 @@ module MiniLean
         check_constructors(expanded, group, params, levels)
         recursive, reflexive = recursion_flags(group)
         install_recursors(group, params, levels, recursive)
+        expanded = nil
         restore_nested(group, auxiliaries, params) unless auxiliaries.empty?
         if parameters.positive?
           siblings = parents.map(&:name)
@@ -82,7 +83,8 @@ module MiniLean
       # 呼び出し側には失敗した宣言を残さない。例外には失敗時点の環境を渡す。
       if parents
         error.capture_environment(self)
-        error.environment&.send(:describe_partial_group, families, parents, group || parents,
+        # 復元前に失敗した場合、例外に残る環境には補助型も含まれる。
+        error.environment&.send(:describe_partial_group, expanded || families, parents, group || parents,
                                  parameters, saved.first, unsafe)
       end
       raise
@@ -99,7 +101,7 @@ module MiniLean
     def describe_partial_group(families, parents, group, count, previous_schemes, unsafe)
       @binder_types = @container_index = nil
       added = @schemes.keys - previous_schemes.keys
-      names = parents.map(&:name)
+      names = families.map(&:first)
       # 未検査の分岐も型の登録時点で再帰性に寄与する。
       recursive = reflexive = false
       families.each do |_, (_, constructors)|
@@ -121,11 +123,11 @@ module MiniLean
       end
 
       families.each_with_index do |(name, (_, constructors)), index|
-        publish.call(name, :inductive, params: count, indices: parents[index].indices.size,
+        publish.call(name, :inductive, params: count, indices: group[index].indices.size,
           all: names, constructors: constructors.map { |ctor, _| ctor },
           nested: group.size - parents.size, recursive: recursive, reflexive: reflexive)
       end
-      parents.each do |family|
+      group.take(families.size).each do |family|
         family.cases.each_with_index do |branch, index|
           publish.call(branch.name, :constructor, inductive: family.name, index: index,
             params: count, fields: branch.fields.size)

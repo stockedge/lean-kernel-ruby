@@ -11,25 +11,29 @@ module MiniLean
 
     private
 
+    # 同じ容器を共有するときは、最初に見つけた構成子の Π から束縛を引き継ぐ。
+    ContainerUse = Data.define(:instance, :source)
+
     # 相互帰納型の全フィールドを同じ順序で走査し、補助型の重複を除く。
     def discover_containers(families, params, container)
       # 型の登録前なので、この段階で参照できるのは宣言に書かれた名前だけ。
       names = families.map(&:first)
       containers = []
-      add_container_group(container, containers) if container
+      add_container_group(container, containers, families.first.last.first) if container
       families.each do |_, (_, constructors)|
         constructors.each do |_, signature|
           # この段階では先頭の Π を開くだけ。引数型の照合は構成子の型検査後に行う。
-          find_containers(open_params(signature, params, check_domains: false), names, containers)
+          body = open_params(signature, params, check_domains: false)
+          find_containers(body, names, containers, signature)
         end
       end
       # Array T のコンストラクタには List T が現れる。新しく見つけた
       # 容器も順番に調べ、同じ特殊化は add_container_group で一度だけ加える。
-      containers.each do |term|
-        head, actuals = spine(term)
+      containers.each do |use|
+        head, actuals = spine(use.instance)
         @containers.fetch(head[1]).constructors.each do |ctor|
           signature = specialize_signature(ctor, head, actuals)
-          find_containers(signature, names, containers)
+          find_containers(signature, names, containers, use.source)
         end
       end
       containers
@@ -44,18 +48,23 @@ module MiniLean
       expanded = families.to_a.dup
       auxiliaries = {}
       serial = 0
-      containers.each_with_index do |term, i|
+      containers.each_with_index do |use, i|
+        term = use.instance
         head, args = spine(term)
         begin
           serial += 1
           name = Names.nested_auxiliary(head[1], serial)
         end while contains_constant?(name)
-        type = close(params, specialize_signature(head[1], head, args))
+        specialize = lambda do |constant|
+          body = specialize_signature(constant, head, args)
+          map_nested_body(use.source, params.size) { abstract_params(body, params) }
+        end
+        type = specialize.call(head[1])
         constructors = {}
         signatures = @containers.fetch(head[1]).constructors.map do |ctor|
           temporary = Names.replace_prefix(ctor, head[1], name)
           constructors[temporary] = ctor
-          [temporary, close(params, specialize_signature(ctor, head, args))]
+          [temporary, specialize.call(ctor)]
         end
         expanded << [name, [type, signatures]]
         rec = Inductive.append_name(families.first.first, "rec_#{i + 1}")
@@ -74,7 +83,7 @@ module MiniLean
     end
 
     # 外側から探索する。List (List T) には別々の motive が二つ要る。
-    def find_containers(term, names, found)
+    def find_containers(term, names, found, source)
       each_subterm(term) do |node|
         next unless node.first == "app"
         head, args = spine(node)
@@ -85,14 +94,14 @@ module MiniLean
         # 置き換えた部分の内側は、後で容器の構成子に現れたときに探索する。
         instance = app(head, *args.take(template.arity))
         next unless mentions_family?(instance, names)
-        add_container_group(instance, found)
+        add_container_group(instance, found, source)
         :prune
       end
     end
 
     # 親のフィールドに OddBag しか現れなくても、EvenBag の分岐が必要になる。
     # motive の順序は出現順ではなく、元の mutual ブロックの宣言順で決まる。
-    def add_container_group(term, found)
+    def add_container_group(term, found, source)
       head, args = spine(term)
       template = @containers.fetch(head[1]) { raise Error, "unknown container" }
       raise Error, "container must be fully applied" unless template.arity == args.size
@@ -109,7 +118,8 @@ module MiniLean
       end
       template.siblings.each do |name|
         instance = app(const(name, *head[2]), *args)
-        found << instance unless found.any? { |other| same_container?(instance, other) }
+        next if found.any? { |other| same_container?(instance, other.instance) }
+        found << ContainerUse.new(instance, source)
       end
     end
 

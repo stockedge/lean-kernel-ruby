@@ -7661,6 +7661,33 @@ flowchart TD
 外側の束縛が足りない場合と、補助型や補助構成子の引数が足りない場合は、
 [別々のエラーとして検査します](../test/nested_test.rb)。
 
+### エラーが起きた時点の補助型を調べる
+
+型宣言では `(x : Type)`、最初の構成子では `{first : Type}`、次の構成子では
+`(later : Type)` と書いたとします。どちらの構成子にも、同じ木を格納するリストが
+登場します。波括弧は呼び出し時に省略できる暗黙引数を表します。
+
+```mermaid
+flowchart TD
+  A["SnapTree の引数は x"] --> B["node で List (SnapTree first) を発見"]
+  B --> C["補助型に first と暗黙指定を保存"]
+  C --> D["later でも同じ補助型を使う"]
+  D --> E["bad が未知の定数 MissingSnap を参照"]
+  E --> F["例外の環境に SnapTree と _nested.List_1 が残る"]
+  E --> G["呼び出し元は登録前の環境に戻る"]
+```
+
+[ContainerUse](../lib/nested.rb) は、容器の型を `instance` に、その型が初めて現れた
+構成子のシグネチャを `source` に保存します。共通パラメータの名前は容器の同一性を
+判定するときには無視しますが、補助型を組み立てるときには `source` から取り出します。
+このため補助型の引数は `{first : Type}` のままです。
+
+`ruby tools/nested_names_probe.rb` は [Lean](../tools/NestedNames.lean) と
+[Ruby](../tools/nested_names_probe.rb) で意図的に最後の構成子を失敗させます。
+出力の `snapshot` 行で、親の `x false` と補助型の `first true` を見比べてください。
+真偽値は暗黙引数かどうかを示します。両方の型に構成子の名前一覧がありますが、
+この段階ではまだ個々の構成子を定数として利用できません。
+
 ### 補助型の構成子名をどう決めるか
 
 `BagTest α` の構成子を `BagTest.mk` とします。これを `BagTest NameTree` として

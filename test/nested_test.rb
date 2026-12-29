@@ -12,6 +12,18 @@ class NestedTest < Minitest::Test
     @n = const("Nat")
   end
 
+  def test_failed_nested_group_exposes_auxiliary_binders_only_in_the_exception
+    snapshot = NestedNamesProbe.snapshot(@k)
+    aux = snapshot.constant_info("_nested.List_1")
+    assert_equal :inductive, aux.kind
+    assert_equal %w[first implicit], aux.type.drop(3)
+    assert_equal %w[SnapTree _nested.List_1], snapshot.constant_info("SnapTree").details[:all]
+    assert_equal %w[_nested.List_1.nil _nested.List_1.cons], aux.details[:constructors]
+    %w[SnapTree _nested.List_1].each do |name|
+      assert_raises(MiniLean::Error) { @k.constant_info(name) }
+    end
+  end
+
   def test_indexed_nested_recursor_passes_the_index_to_the_motive
     box = const("Box")
     zero = const("Nat.zero")

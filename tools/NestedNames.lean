@@ -25,3 +25,20 @@ private def arrow (a b : Expr) := mkForall `x .default a b
         | .error (.other msg) => msg
         | .error _ => "other"
       IO.println s!"NESTNAME {label} {mode} {answer}"
+
+-- 未知の定数で検査を止め、補助型が登録された直後の環境を観察する。
+#eval show CoreM Unit from do
+  let base := (← getEnv).toKernelEnv
+  let u := mkSort .one
+  let tree := mkConst `SnapTree
+  let child := mkApp (mkConst ``List [.zero]) (mkApp tree (mkBVar 0))
+  let node := mkForall `first .implicit u (arrow child (mkApp tree (mkBVar 1)))
+  let later := mkForall `later .default u (arrow child (mkApp tree (mkBVar 1)))
+  let bad := arrow u (mkConst `MissingSnap)
+  let ctors := [Constructor.mk `SnapTree.node node, ⟨`SnapTree.later, later⟩, ⟨`SnapTree.bad, bad⟩]
+  let decl := Declaration.inductDecl [] 1 [⟨`SnapTree, arrow u u, ctors⟩] false
+  let .error (.unknownConstant env _) := base.addDeclCore 0 1000 decl none | throwError "expected failure"
+  for name in [`SnapTree, `_nested.List_1] do
+    let some (.inductInfo info) := env.find? name | throwError "missing {name}"
+    let .forallE n _ _ bi := info.type | throwError "missing parameter"
+    IO.println s!"NESTNAME snapshot {name} {n} {bi.isImplicit} {info.numNested} {info.isRec} {info.all} {info.ctors}"
