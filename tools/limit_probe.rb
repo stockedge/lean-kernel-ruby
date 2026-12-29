@@ -23,6 +23,7 @@ module LimitProbe
   rescue MiniLean::Interrupted
     "interrupt"
   rescue MiniLean::Error => error
+    return error.message if error.message.include?("has a non positive occurrence")
     raise unless error.kind == :declTypeMismatch
     "mismatch"
   end
@@ -134,8 +135,20 @@ module LimitProbe
     k = MiniLean::Checker.new(lean_nat: true)
     k.polymorphic("Nat", [], sort(1))
     tree = const("BeatTree")
+    n = const("Nat")
+    with_field = ->(field) { [sort(1), { "BeatTree.mk" => pi(field, tree) }] }
+    k.polymorphic("outParam", [:u], pi(sort(:u), sort(:u)), lam(sort(:u), var(0)), hint: 1)
+    annotated = ->(field) { with_field.call(app(const("outParam", 1), field)) }
     unit = { "BeatTree.mk" => tree }
     cases = {
+      "outField" => annotated.call(n),
+      "outChild" => annotated.call(tree),
+      "outFunction" => annotated.call(pi(n, tree)),
+      "functionField" => with_field.call(pi(n, n)),
+      "functionChild" => with_field.call(pi(n, tree)),
+      "binaryChild" => with_field.call(pi(n, pi(n, tree))),
+      "negativeChild" => with_field.call(pi(tree, n)),
+      "doubleNegative" => with_field.call(pi(pi(tree, n), n)),
       "indField" => [sort(1), { "BeatTree.mk" => pi(const("Nat"), tree) }],
       "indRec" => [sort(1), { "BeatTree.mk" => pi(tree, tree) }],
       "indEmpty" => [sort(1), {}],

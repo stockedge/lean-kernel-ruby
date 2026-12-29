@@ -5,6 +5,7 @@ private def outcome : Except Kernel.Exception Environment → String
   | .error .deterministicTimeout => "timeout"
   | .error .interrupted => "interrupt"
   | .error (.declTypeMismatch ..) => "mismatch"
+  | .error (.other msg) => msg
   | .error _ => "other"
 
 -- Nat.add の引数には borrowed 注釈が付く。注釈の影響を分けて測る。
@@ -233,7 +234,18 @@ axiom probeBox : ProbeBox
   let leaf := bindType (mkApp tree (mkBVar 0))
   let box := bindType (mkForall `x .default (mkBVar 0) (mkApp tree (mkBVar 1)))
   let node := bindType (mkForall `x .default (mkApp tree (mkBVar 0)) (mkApp tree (mkBVar 1)))
+  let arrow := fun a b => mkForall .anonymous .default a b
+  let withField := fun field => induct (mkSort .one) [⟨`BeatTree.mk, arrow field tree⟩]
+  let annotated := fun field => mkApp (mkConst ``outParam [.one]) field
   let families := [
+    ("outField", withField (annotated n)),
+    ("outChild", withField (annotated tree)),
+    ("outFunction", withField (annotated (arrow n tree))),
+    ("functionField", withField (arrow n n)),
+    ("functionChild", withField (arrow n tree)),
+    ("binaryChild", withField (arrow n (arrow n tree))),
+    ("negativeChild", withField (arrow tree n)),
+    ("doubleNegative", withField (arrow (arrow tree n) n)),
     ("paramEmpty", paramFamily []),
     ("paramLeaf", paramFamily [⟨`BeatTree.leaf, leaf⟩]),
     ("paramBox", paramFamily [⟨`BeatTree.box, box⟩]),

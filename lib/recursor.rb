@@ -23,7 +23,9 @@ module MiniLean
     def recursor_branch(branch, group, params, levels)
       result = branch.dup
       result.calls = branch.fields.each_with_index.filter_map do |(_, domain), position|
-        _, target = telescope(domain) { |part| whnf(part) }
+        # 再帰先を探す段階では宣言時の型、仮定を組み立てる段階では局所変数の型を使う。
+        declared = branch.declared_domains.fetch(position)
+        _, target = telescope(declared) { |part| whnf(part) }
         next unless family_use(target, group, params, levels)
 
         field_type = infer(var(0), [domain])

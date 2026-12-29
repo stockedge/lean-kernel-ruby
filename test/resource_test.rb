@@ -92,6 +92,8 @@ class ResourceTest < Minitest::Test
                  innerFirst: 15, outerFirst: 15, sameTag: 14, twoDomains: 17, taggedType: 15,
                  opaqueId: 8, proofId: 10, taggedProof: 12,
                  paramEmpty: 16, paramLeaf: 45, paramBox: 54, paramNode: 71, paramMutual: 45,
+                 outField: 66, outChild: 74, outFunction: 88,
+                 functionField: 47, functionChild: 61, binaryChild: 68,
                  indField: 42, indRec: 50,
                  indEmpty: 10, indEmptyProp: 10, indEmptyIndex: 23,
                  indUnit: 27, indTrue: 30, indBool: 44,
@@ -111,6 +113,9 @@ class ResourceTest < Minitest::Test
                  flippedLevel: 7, flippedAt: 25, flippedLiteral: 29,
                  sameNumeral: 40, flippedNumeral: 46 }
     rows = expected.map { |name, beats| "COST #{name} #{beats} ok" }
+    negative = "arg #1 of 'BeatTree.mk' has a non positive occurrence of the datatypes being declared"
+    rows << "COST negativeChild 9 #{negative}"
+    rows << "COST doubleNegative 13 #{negative}"
     rejected = { otherPair: 33, otherField: 24, unknownFieldType: 15,
                  differentLevel: 10, differentAt: 28, differentLiteral: 28, differentNumeral: 28 }
     rows.concat(rejected.map { |name, beats| "COST #{name} #{beats} mismatch" })

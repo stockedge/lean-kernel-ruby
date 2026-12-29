@@ -280,13 +280,18 @@ module MiniLean
     end
 
     # 各 Π の手前で型の別名を展開する。引数側は負の位置なので展開前に調べる。
-    def recursive_domain(domain, group, argument)
-      telescope(domain) do |part|
+    def check_positivity(domain, group, params, levels, argument)
+      _, codomain = telescope(domain) do |part|
         type = whnf(part)
-        if @safety != :unsafe && type.first == "pi" && occurs?(type[1], group)
+        # 再帰先の候補がなければ、関数の戻り値まで簡約する必要はない。
+        return unless occurs?(type, group)
+        if type.first == "pi" && occurs?(type[1], group)
           raise Error, "#{argument} has a non positive occurrence of the datatypes being declared"
         end
         type
+      end
+      unless family_use(codomain, group, params, levels)
+        raise Error, "#{argument} contains a non valid occurrence of the datatypes being declared"
       end
     end
 
@@ -296,19 +301,15 @@ module MiniLean
         declared_domains << part[1] if part.first == "pi"
         part
       end
-      fields.each_with_index do |(_, domain), position|
+      # 宣言の検査には注釈を含む元の型を使う。先行引数は局所変数なので注釈を外す。
+      declared_domains.each_with_index do |domain, position|
         argument = "arg ##{params.size + position + 1} of '#{name}'"
         u = field_level(params + fields.take(position), domain)
         unless Levels.zero?(owner.level) || Levels.leq?(u, owner.level)
           raise Error, "universe level of type_of(arg ##{params.size + position + 1}) of '#{name}' " \
                        "is too big for the corresponding inductive datatype"
         end
-        next if @safety == :unsafe
-        _, codomain = recursive_domain(domain, group, argument)
-        next unless occurs?(codomain, group)
-        unless family_use(codomain, group, params, levels)
-          raise Error, "#{argument} contains a non valid occurrence of the datatypes being declared"
-        end
+        check_positivity(domain, group, params, levels, argument) unless @safety == :unsafe
       end
       target, indices = family_use(result, group, params, levels)
       raise Error, "invalid return type for '#{name}'" unless target == owner
