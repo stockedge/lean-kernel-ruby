@@ -7,6 +7,20 @@ require_relative "../tools/limit_probe"
 class ResourceTest < Minitest::Test
   include MiniLean::Terms
 
+  def test_usize_conversion_precedes_kernel_depth_scaling
+    results = LimitProbe.wide_limits.map { |row| row.split.last }
+    assert_equal %w[ok ok depth ok timeout], results
+  end
+
+  def test_kernel_counter_wraps_as_an_unsigned_word
+    counter = MiniLean::Budget::Counter.new((1 << 64) - 1)
+    budget = MiniLean::Budget.new(0, 1, nil, counter: counter)
+    budget.tick
+    assert_equal 0, counter.total
+    budget.tick
+    assert_raises(MiniLean::HeartbeatExceeded) { budget.tick }
+  end
+
   def test_alternating_metadata_and_applications
     rows = LimitProbe.application_equality_depths(tagged: true)
     assert_includes rows, "TAGAPP 1024 2 depth"

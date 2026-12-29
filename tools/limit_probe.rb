@@ -28,6 +28,20 @@ module LimitProbe
     "mismatch"
   end
 
+  def wide_limits
+    kernel = MiniLean::Prelude.new
+    value = 48.times.reduce(const("Nat.zero")) { |term, _| app(const("Nat.succ"), term) }
+    modulus = 1 << 64
+    cases = [[0, (1 << 60) + 1], [0, modulus], [0, modulus + 1], [modulus, 0], [modulus + 1, 0]]
+    cases.map do |beats, depth|
+      result = outcome do
+        kernel.add_decl_core(:definition, name: "wideBudget", type: const("Nat"), value: value,
+                             hint: :opaque, max_heartbeats: beats, max_rec_depth: depth)
+      end
+      "WIDE #{beats} #{depth} #{result}"
+    end
+  end
+
   def expression_costs
     k = MiniLean::Prelude.new
     n, x, z = const("Nat"), var(0), nat(0)
@@ -695,6 +709,10 @@ module LimitProbe
     parts = ["import Lean.CoreM", "open Lean", generator, File.read("tools/Limits.lean", encoding: "UTF-8")]
     File.write("tmp/RunLimits.lean", parts.join("\n"), encoding: "UTF-8")
     lines = run("tmp/RunLimits.lean").lines
+    wide = lines.grep(/^WIDE /).map(&:strip)
+    actual = wide_limits
+    abort "USize Lean #{wide} Ruby #{actual}" unless wide == actual
+    puts wide
     apps = lines.grep(/^(APPEQ|TAGAPP) /).map(&:strip)
     actual = application_equality_depths + application_equality_depths(tagged: true)
     abort "application Lean #{apps - actual} Ruby #{actual - apps}" unless apps == actual

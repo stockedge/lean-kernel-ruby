@@ -4,6 +4,9 @@ module MiniLean
   # Lean.Kernel.Environment.addDeclCore と同様、成功したときだけ新しい環境を返す。
   module Declaration
     def add_decl_core(kind, max_heartbeats: 0, max_rec_depth: 0, cancelled: nil, **data)
+      # Lean 側の引数は USize。教材用 with_limits は Ruby の整数のまま扱う。
+      max_heartbeats = kernel_usize(max_heartbeats)
+      max_rec_depth = kernel_usize(max_rec_depth)
       data = declaration_snapshot(data)
       extend_environment do |branch|
         branch.with_limits(max_heartbeats: max_heartbeats, max_rec_depth: max_rec_depth,
@@ -19,6 +22,11 @@ module MiniLean
     end
 
     private
+
+    def kernel_usize(value)
+      raise Error, "limits must be natural numbers" unless value.is_a?(Integer) && value >= 0
+      value & Budget::USIZE_MAX
+    end
 
     def check_declaration(kind, data)
       with_kernel_arithmetic { dispatch_declaration(kind, data) }

@@ -12,6 +12,9 @@ module MiniLean
   end
 
   class Budget
+    USIZE_MAX = (1 << 64) - 1
+    DEPTH_FACTOR = 16
+
     attr_reader :depth, :steps
 
     # 公式の g_heartbeat はスレッドごとに一つ。環境の分岐や例外で巻き戻さない。
@@ -27,8 +30,9 @@ module MiniLean
       unless [max_depth, max_steps].all? { |n| n.is_a?(Integer) && n >= 0 }
         raise Error, "limits must be natural numbers"
       end
-      @max_depth = 16 * max_depth
       @max_steps = max_steps
+      # kernel_rec_depth_limit は積が収まらないとき、無制限を表す 0 を返す。
+      @max_depth = max_depth > USIZE_MAX / DEPTH_FACTOR ? 0 : max_depth * DEPTH_FACTOR
       @cancelled = cancelled
       @counter = counter
       @depth = @steps = 0
@@ -37,7 +41,7 @@ module MiniLean
     def tick
       raise Interrupted, "interrupted" if @cancelled&.call
       @steps += 1
-      @counter.total += 1 if @counter
+      @counter.total = (@counter.total + 1) & USIZE_MAX if @counter
       total = @counter ? @counter.total : @steps
       raise HeartbeatExceeded, "deterministic timeout" if @max_steps.positive? && total > @max_steps
     end

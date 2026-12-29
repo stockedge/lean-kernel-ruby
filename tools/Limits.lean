@@ -8,6 +8,16 @@ private def outcome : Except Kernel.Exception Environment → String
   | .error (.other msg) => msg
   | .error _ => "other"
 
+#eval show CoreM Unit from do
+  let env ← getEnv
+  let decl := Declaration.defnDecl {
+    name := `wideBudget, levelParams := [], type := mkConst ``Nat, value := mkDeepNat 48,
+    hints := .opaque, safety := .safe }
+  for (beats, depth) in ([(0, 2^60 + 1), (0, 2^64), (0, 2^64 + 1),
+                          (2^64, 0), (2^64 + 1, 0)] : List (Nat × Nat)) do
+    let result := env.addDeclCore beats.toUSize depth.toUSize decl none
+    IO.println s!"WIDE {beats} {depth} {outcome result}"
+
 -- Nat.add の引数には borrowed 注釈が付く。注釈の影響を分けて測る。
 structure OffsetFn where
   fn : Nat → Nat
