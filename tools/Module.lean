@@ -93,6 +93,7 @@ set_option maxHeartbeats 0 in
         needed := needed.insert dep.module
   let edge := fun (i : Import) => (exportName i.module, i.isExported, i.importAll)
   IO.println ("ROOTS " ++ (toJson (roots.map edge)).compress)
+  IO.println ("IMODULES " ++ (toJson (imported.header.moduleNames.map exportName)).compress)
   let effective := imported.header.modules.filter (·.hasData)
   IO.println ("EFFECTIVE " ++ (toJson (effective.map fun m => edge m.toImport)).compress)
   -- 個々のモジュールの公開表を取得する。経路の合成は Ruby 側で行う。
@@ -114,6 +115,11 @@ set_option maxHeartbeats 0 in
     if needed.contains name then
       for c in data.constants do wanted := wanted.insert c.name
       for n in data.extraConstNames do wanted := wanted.insert n
+  -- 非公開の定義が利用側では出所だけを持つ補助名になる場合もある。
+  for n in wanted do
+    if let some idx := imported.toKernelEnv.importedExtraConsts.findExtraModIdxCached? n then
+      let actual := (imported.toKernelEnv.getModuleIdxFor? n).map ModuleIdx.toNat
+      IO.println ("IEXTRA " ++ (Json.arr #[toJson (exportName n), toJson idx, toJson actual]).compress)
   for name in env.header.moduleNames, data in env.header.moduleData do
     for n in data.extraConstNames do
       if wanted.contains n then
@@ -133,6 +139,8 @@ set_option maxHeartbeats 0 in
     for c in entries do
       let origin := (env.toKernelEnv.getModuleIdxFor? c.name).map ModuleIdx.toNat
       let entry := (exportEntry c).setObjVal! "origin" (toJson origin)
+      let importedOrigin := (imported.toKernelEnv.getModuleIdxFor? c.name).map ModuleIdx.toNat
+      let entry := entry.setObjVal! "importedOrigin" (toJson importedOrigin)
       let visibilityOf := fun (view : Environment) => show CoreM String from do
         match view.find? c.name with
         | none => pure "hidden"

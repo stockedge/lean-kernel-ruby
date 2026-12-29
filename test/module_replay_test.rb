@@ -41,6 +41,39 @@ class ModuleReplayTest < Minitest::Test
     assert_raises(MiniLean::Error) { outside.add_decl_async(:axiom, name: "A", type: sort(1)) }
   end
 
+  def test_import_rebuilds_indices_in_the_consumers_module_order
+    entry = row("A", "axiom", sort(1)).merge("unsafe" => false, "partial" => false, "details" => {},
+      "visibility" => "axiom", "internal" => "axiom", "origin" => 2, "importedOrigin" => 0)
+    header = <<~DATA
+      MODULES ["Helper","Other","Source"]
+      CODEGEN ["Helper","extra",0,false]
+      CODEGEN ["Helper","absent",0,false]
+      ROOTS [["Source",[true,false]],["Other",[false,false]]]
+      EFFECTIVE [["Source",[true,false]],["Other",[false,false]]]
+      IMODULES ["Source","Other"]
+      IEXTRA ["extra",1,1]
+      IEXTRA ["privateFn",0,0]
+      EDGES ["Source",[]]
+      EDGES ["Other",[]]
+      SURFACE ["Source",[["A","axiom"]]]
+      SURFACE ["Other",[]]
+    DATA
+    hidden = entry.merge("name" => "privateFn", "visibility" => "hidden", "internal" => "hidden")
+    rows = ModuleExport.new([["Source", entry], ["Source", hidden]], header)
+    replay = ModuleReplay.from_export(rows).checked_branch(roots: %w[A privateFn], allowed_axioms: %w[A privateFn])
+    replay.verify_exports
+    imported = replay.imported_environment
+    assert_equal %w[Source Other], imported.module_names
+    assert_equal 0, imported.module_index_for("A")
+    assert_equal "Other", imported.module_name_for("extra")
+    assert_equal "Source", imported.module_name_for("privateFn")
+    assert_nil imported.find_constant("privateFn")
+    assert_nil imported.module_index_for("absent")
+    assert_equal 2, replay.checker.module_index_for("A")
+    assert_equal "Helper", replay.checker.module_name_for("extra")
+    refute imported.contains_constant?("extra")
+  end
+
   def test_imported_kernel_cannot_unfold_a_definition_imported_as_an_axiom
     metadata = { "unsafe" => false, "partial" => false, "details" => {} }
     a = row("A", "axiom", sort(1)).merge(metadata, "visibility" => "hidden", "internal" => "axiom")

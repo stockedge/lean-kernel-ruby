@@ -8,11 +8,12 @@ require_relative "../lib/import_graph"
 # 宣言の列と、その列を出力した Lean 環境のモジュール番号を一緒に運ぶ。
 # Array の各要素は従来どおり [モジュール名, 宣言]。
 class ModuleExport < Array
+  ImportHeader = Data.define(:names, :origins, :extras, :expected_extras)
   attr_reader :module_names, :origins, :extra_origins, :extras, :access
 
   # 宣言のファイルだけが書き換わったとき、古いモジュール番号を混ぜない。
   def self.save_header(path, output)
-    lines = output.lines.grep(/^(MODULES|EXTRA|CODEGEN|EXPORTED|ROOTS|SURFACE|EDGES|EFFECTIVE) /)
+    lines = output.lines.grep(/^(MODULES|EXTRA|CODEGEN|EXPORTED|ROOTS|SURFACE|EDGES|EFFECTIVE|IMODULES|IEXTRA) /)
     File.binwrite("#{path}.header", Digest::SHA256.file(path).hexdigest + "\n" + lines.join)
   end
 
@@ -49,10 +50,26 @@ class ModuleExport < Array
   end
 
   def environment_options
-    { module_names: module_names, origins: origins, extra_origins: extra_origins }
+    { module_names: module_names, origins: origins, extra_origins: extra_origins, import_header: @import_header }
   end
 
   private
+
+  def read_import_header(lines)
+    header = lines.find { |line| line.start_with?("IMODULES ") }
+    return unless header
+
+    names = JSON.parse(header.delete_prefix("IMODULES "))
+    extras = {}
+    expected = {}
+    lines.grep(/^IEXTRA /).each do |line|
+      name, index, result = JSON.parse(line.delete_prefix("IEXTRA "))
+      extras[name] = index
+      expected[name] = result
+    end
+    @import_header = ImportHeader.new(names, {}, extras, expected)
+    names.each_with_index.to_h
+  end
 
   # Lean の三つ組は JSON 上では [名前, [public, all]] になる。
   def decode_edges(edges)
@@ -71,12 +88,14 @@ class ModuleExport < Array
     raise "import graph mismatch: #{(actual.to_a - expected.to_a).first} vs #{(expected.to_a - actual.to_a).first}" unless actual == expected
     public_names = {}
     internal_names = {}
+    indices = read_import_header(lines)
     lines.grep(/^SURFACE /).each do |line|
       source, declarations = JSON.parse(line.delete_prefix("SURFACE "))
       access = @access[source]
       next unless access
 
       declarations.each do |name, kind|
+        remember_first(@import_header.origins, name, indices.fetch(source)) if indices
         # 同名の公理と本体があるときは本体を優先する。
         public_names[name] = kind if access.exported && public_names[name] != "full"
         internal_names[name] = kind unless internal_names[name] == "full"
@@ -88,6 +107,7 @@ class ModuleExport < Array
 
       kind = entry.fetch("kind") == "axiom" ? (entry.fetch("unsafe") ? "unsafe_axiom" : "axiom") : "full"
       name = entry.fetch("name")
+      remember_first(@import_header.origins, name, indices.fetch(source)) if indices
       internal_names[name] = kind unless internal_names[name] == "full"
     end
     each do |_, entry|

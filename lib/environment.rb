@@ -44,7 +44,7 @@ module MiniLean
     end
 
     # 再検査後の複製にだけ適用する。検索表と簡約規則を同時に切り替える。
-    private def restrict_imports(access)
+    private def restrict_imports(access, header = nil)
       @types.delete_if { |key, _| access[key[1]] == "hidden" }
       @values.delete_if { |key, _| access.fetch(key[1], "full") != "full" }
       access.each do |name, mode|
@@ -70,6 +70,13 @@ module MiniLean
         end
       end
       @quotient_initialized = false unless contains_constant?("Quot")
+      return unless header
+
+      # モジュール番号は環境ごとの配列の添字。再検査用の番号を流用しない。
+      @module_names = header.names.map { |name| name.dup.freeze }.freeze
+      @origins = @origins.keys.to_h { |name| [name, header.origins.fetch(name)] }
+      @extra_origins = {}
+      header.extras.each { |name, index| record_extra_origin(name, index) }
     end
 
     def find_exported_constant(name)

@@ -7450,3 +7450,30 @@ end
 この処理には内部用の情報を含む新しい出力が必要です。
 [公式版の比較コード](../tools/ImportReduction.lean) では同じ項に対して
 `Kernel.whnf` と `Kernel.isDefEq` を呼びます。
+
+### 同じ宣言のモジュール番号が変わる理由
+
+`module_index_for` が返す番号は、その環境の `module_names` 配列の添字です。
+たとえば Lean 4.37.1 の `Init.Core` を調べると、`Lean.Parser.Tactic.cbv` の出所は
+どちらの環境でも `Init.Tactics` です。ただし再検査用のファイルにはデータ出力用の
+`Lean.CoreM` も読み込むため、モジュールの並びが変わります。
+
+```mermaid
+flowchart LR
+  N["Lean.Parser.Tactic.cbv"] --> R["再検査用の番号 3"]
+  N --> I["利用側の番号 4"]
+  R --> A["再検査用 module_names の 3 番目（0 始まり）"]
+  I --> B["利用側 module_names の 4 番目（0 始まり）"]
+  A --> T["Init.Tactics"]
+  B --> T
+```
+
+[ModuleExport](../tools/module_export.rb) は、利用側の並びで各モジュールの公開表と
+`import all` で読める宣言を調べ、名前ごとに最初の出所を記録します。
+生成コードの補助名には別の表があります。非公開の関数
+`_private.Init.Prelude.0.Lean.extractMacroScopesAux` は利用側の
+`find_constant` では `nil` ですが、`module_name_for` では `Init.Prelude` が返ります。
+このため、名前を型検査で使えるかどうかは `contains_constant?` で確認します。
+
+`ruby tools/module_replay.rb Init.Core --steps=2000000` で、宣言の再検査に続いて
+利用側の宣言名と補助名の出所を公式版の `getModuleIdxFor?` と照合できます。

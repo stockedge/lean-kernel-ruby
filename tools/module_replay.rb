@@ -42,15 +42,26 @@ class ModuleReplay
   # 検査に使った本体を保存したまま、利用側のカーネル環境を組み立てる。
   def imported_environment
     access = checker.constant_names.to_h { |name| [name, @entries.fetch(name).fetch("internal")] }
-    checker.extend_environment { |branch| branch.send(:restrict_imports, access) }
+    checker.extend_environment { |branch| branch.send(:restrict_imports, access, @import_header) }
   end
 
   # 宣言の検査を終えてから、実際の公開用検索窓口を通して照合する。
   def verify_exports
     imported = @entries.values.all? { |entry| entry.key?("internal") } ? imported_environment : checker
     verify_view(imported, "internal") unless imported.equal?(checker)
+    verify_imported_origins(imported) if @import_header
     verify_view(imported.async_environment(module_mode: true).set_exporting(true), "visibility")
     @entries.values.map { |entry| entry.fetch("visibility") }.tally
+  end
+
+  private def verify_imported_origins(imported)
+    @entries.each do |name, entry|
+      expected = entry.fetch("importedOrigin")
+      raise "wrong imported module for #{name}" unless imported.module_index_for(name) == expected
+    end
+    @import_header.expected_extras.each do |name, expected|
+      raise "wrong imported auxiliary module for #{name}" unless imported.module_index_for(name) == expected
+    end
   end
 
   private def verify_view(view, field)
@@ -127,7 +138,7 @@ class ModuleReplay
     raise "metadata mismatch: #{name} Lean #{expected.inspect} Ruby #{actual.inspect}" unless expected == actual
   end
 
-  def initialize(entries, steps: DEFAULT_STEPS, module_names: [], origins: {}, extra_origins: {},
+  def initialize(entries, steps: DEFAULT_STEPS, module_names: [], origins: {}, extra_origins: {}, import_header: nil,
                  nat_max_bytes: MiniLean::NatSize.configured_bytes)
     raise ArgumentError, "expected a positive step limit" unless steps.is_a?(Integer) && steps.positive?
     @steps = steps
@@ -135,6 +146,7 @@ class ModuleReplay
     @entries = entries.to_h { |e| [e.fetch("name"), e] }
     raise "duplicate declaration" unless @entries.size == entries.size
     @origins = origins
+    @import_header = import_header
     @checker = MiniLean::Checker.new(lean_nat: true, module_names: module_names, nat_max_bytes: nat_max_bytes)
     extra_origins.each { |name, index| @checker.record_extra_origin(name, index) }
     @results = {}
