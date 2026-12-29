@@ -6,6 +6,22 @@ require_relative "../tools/trusted_import_probe"
 class TrustedImportTest < Minitest::Test
   include MiniLean::Terms
 
+  def test_safety_checks_direct_references_but_not_unfolding_imported_types
+    assert_equal ["ACCESS unsafe false true", "ACCESS partial false true"], TrustedImportProbe.access_cases
+    %i[unsafe partial].each do |safety|
+      env = MiniLean::Prelude.new
+      n = const("Nat")
+      alias_type = env.definition("Arrow", sort(1), pi(n, n), safety: safety)
+      imported = env.add_decl_without_checking(:axiom, name: "f", type: alias_type)
+      result = imported.add_decl_core(:definition, name: "y", type: n, value: app(const("f"), nat(0)))
+      assert_equal n, result.find_constant("y").type
+      error = assert_raises(MiniLean::Error) do
+        result.add_decl_core(:definition, name: "direct", type: sort(1), value: alias_type)
+      end
+      assert_includes error.message, safety.to_s
+    end
+  end
+
   def test_checked_declarations_return_independent_environments
     base = MiniLean::Prelude.new
     n = const("Nat")

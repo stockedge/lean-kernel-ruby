@@ -7506,3 +7506,32 @@ flowchart TD
 |---:|---|---|---|
 | 0 | false | false | false |
 | 1 | true | false | true |
+
+### 安全性は定数を直接参照したときに検査する
+
+型検査の途中で同じ定数に出会っても、どこからその名前を得たかで処理が変わります。
+[公式版との比較](../tools/TrustedImport.lean) では、自然数型の別名
+`HiddenNat` を `unsafe` または `partial` として定義します。
+
+```mermaid
+flowchart TD
+  A["安全な公理 trustedX の型に HiddenNat と書く"] --> B["infer_constant が参照を検査"]
+  B --> C["登録を拒否"]
+  D["検査を省いて trustedX を取り込んだ環境"] --> E["新しい定義の本体に trustedX と書く"]
+  E --> F["trustedX 自身は安全な公理"]
+  F --> G["推論した HiddenNat と要求された Nat を比較"]
+  G --> H["HiddenNat を展開すると Nat なので一致"]
+```
+
+下の経路は、入力をすでに信頼していると仮定した実験です。
+`add_decl_without_checking` を使うと、通常なら拒否される公理も登録できてしまいます。
+外部から受け取った宣言を検証する目的には `add_decl_core` を使ってください。
+
+[Ruby の lookup](../lib/environment.rb) では、宣言に書かれた定数の型を調べるときに
+`check_access` が安全性を検査します。比較中に `body: true` で既存の定義を開くときは、
+既存の型の中に現れた定数を新しい直接参照として数えません。
+この区別は、関数の型を展開して引数と戻り値の型を調べる場合にも適用されます。
+
+`ruby tools/trusted_import_probe.rb` の末尾に出る `ACCESS` 行の二つの真偽値は、
+順に直接の登録が成功したか、取り込み後の型比較が成功したかを示します。
+両方の安全性区分で `false true` になります。

@@ -512,10 +512,9 @@ module MiniLean
 
     def check_access(name, body, infer_only)
       restriction = @restrictions[name]
-      # infer_constant は宣言の検査時に安全性を調べる。比較中の型照会と
-      # 単独の簡約は宣言を登録しないので、この検査を行わない。
-      inspecting = infer_only || (body && @reducing)
-      if restriction && !inspecting && @safety != :unsafe && @safety != restriction
+      # infer_constant は入力に書かれた定数を検査する。既存の型を比較するための
+      # unfold_definition_core は本体を開くだけで、安全性を再検査しない。
+      if restriction && !infer_only && !body && @safety != :unsafe && @safety != restriction
         if restriction == :unsafe
           raise Error, "invalid declaration, it uses unsafe declaration '#{name}'"
         end

@@ -36,3 +36,18 @@ private def member (safety : DefinitionSafety) (value : Expr) : DefinitionVal :=
   let empty ← mkEmptyEnvironment
   let env := empty.toKernelEnv
   IO.println s!"IMPORT missingEq {(env.addDeclCore 0 1000 .quotDecl none).isOk} {(env.addDeclWithoutChecking .quotDecl).isOk} false"
+
+-- 宣言内の直接参照と、既存の型を比較するための展開を分けて観察する。
+#eval show CoreM Unit from do
+  let base := (← getEnv).toKernelEnv
+  let n := mkConst ``Nat
+  for (label, safety) in [("unsafe", DefinitionSafety.unsafe), ("partial", .partial)] do
+    let ty := Declaration.defnDecl {
+      name := `HiddenNat, levelParams := [], type := mkSort .one, value := n, hints := .regular 1, safety}
+    let .ok env := base.addDeclCore 0 1000 ty none | throwError "alias rejected"
+    let ax := Declaration.axiomDecl {name := `trustedX, levelParams := [], type := mkConst `HiddenNat, isUnsafe := false}
+    let direct := env.addDeclCore 0 1000 ax none
+    let .ok imported := env.addDeclWithoutChecking ax | throwError "import failed"
+    let use := Declaration.defnDecl (member .safe (mkConst `trustedX))
+    let checked := imported.addDeclCore 0 1000 use none
+    IO.println s!"ACCESS {label} {direct.isOk} {checked.isOk}"

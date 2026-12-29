@@ -49,11 +49,25 @@ module TrustedImportProbe
     rows
   end
 
+  def access_cases
+    %i[unsafe partial].map do |safety|
+      env = MiniLean::Prelude.new
+      env.definition("HiddenNat", sort(1), const("Nat"), safety: safety, hint: 1)
+      axiom = { name: "trustedX", type: const("HiddenNat") }
+      direct = attempt { env.add_decl_core(:axiom, **axiom) }
+      imported = env.add_decl_without_checking(:axiom, **axiom)
+      checked = attempt do
+        imported.add_decl_core(:definition, name: "Imported", type: const("Nat"), value: const("trustedX"))
+      end
+      "ACCESS #{safety} #{!!direct} #{!!checked}"
+    end
+  end
+
   def compare
     out, status = Open3.capture2e("lean", File.join(__dir__, "TrustedImport.lean"))
     abort out unless status.success?
-    official = out.lines.grep(/^IMPORT /).map(&:strip)
-    ruby = cases
+    official = out.lines.grep(/^(IMPORT|ACCESS) /).map(&:strip)
+    ruby = cases + access_cases
     abort "Lean only: #{official - ruby}, Ruby only: #{ruby - official}" unless official == ruby
     puts official
   end
