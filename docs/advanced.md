@@ -7510,6 +7510,39 @@ flowchart TD
 
 右の `other` を渡すと、組み直す側も逆になります。型の等価性だけを見ると、この違いを見落とします。
 
+### max と imax で同名の二つの節をまとめる
+
+同じ名前の宇宙変数を ① と ② で区別します。まず `max a b` に ① と ② を
+代入すると、二つの引数は構造が等しいため、一つにまとまります。
+ここで残るのは左側の節です。この違いは次の代入で観察できます。
+
+```mermaid
+flowchart TD
+  A["max ① ②"] --> L["① が残る"]
+  B["max ② ①"] --> R["② が残る"]
+  L --> S["max ① 0 の ① に同じ節を代入"]
+  R --> T["max ① 0 の ① に別の節を代入"]
+  S --> U["元の max ① 0 が残る"]
+  T --> V["組み直すと ② になる"]
+```
+
+```ruby
+require_relative "lib/levels"
+levels = MiniLean::Levels
+first = levels::Parameter.new(:u)
+second = levels::Parameter.new(:u)
+raw = [:max, first, 0]
+chosen = levels.replace_level([:max, :a, :b], a: first, b: second)
+result = levels.replace_level(raw, u: chosen)
+p result.equal?(raw)       # true
+p levels.equal?(result, second)  # true
+```
+
+`a:` と `b:` に渡す変数を交換してみてください。最初の出力は false に変わり、
+二つ目は true のままです。[公式比較試験](../tools/Levels.lean) では
+`Merge` と `Wrap` の二つの宣言を使い、`Kernel.check` が返す型を調べます。
+`imax` に同名のパラメータを渡した場合も含めて、引数の組を各 4 通り試します。
+
 ### モジュールを読み戻しても二つの u を区別する
 
 [TermTable.lean](../tools/TermTable.lean) は宣言ごとに宇宙変数へ連番を付けます。

@@ -31,7 +31,8 @@ module MiniLean
     end
 
     def simplify_imax(u, v)
-      return v if v == 0 || u == 0 || u == 1 || same_tree?(u, v)
+      return v if v == 0 || u == 0 || u == 1 || u == [:succ, 0]
+      return u if same_tree?(u, v)
       [:imax, u, v]
     end
 
@@ -245,7 +246,9 @@ module MiniLean
 
     # imax から生じる max はその場で構築する。再度の並べ替えは行わない。
     def make_max(a, b)
-      return b if a == 0 || same_tree?(a, b) || max_contains?(b, a)
+      # 等しい二つの節では左を残す。次の宇宙代入では節の同一性も使う。
+      return a if same_tree?(a, b)
+      return b if a == 0 || max_contains?(b, a)
       return a if b == 0 || max_contains?(a, b)
       x, i = offset(a)
       y, j = offset(b)

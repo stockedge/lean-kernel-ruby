@@ -1,5 +1,25 @@
 @[noinline] private def freshLevelParam (n : Name) : Level := .param n
 
+-- 同名の二つの節をまとめた後、どちらが残ったかを次の代入で観察する。
+#eval show IO Unit from do
+  let env ← mkEmptyEnvironment
+  let u := Level.param `u
+  let other := freshLevelParam `u
+  let raw := mkSort (.max u .zero)
+  let wrap := Declaration.axiomDecl ⟨⟨`Wrap, [`u], raw⟩, false⟩
+  let .ok base := env.addDeclCore 0 10000 wrap none | throw <| IO.userError "Wrap"
+  let a := Level.param `a
+  let b := Level.param `b
+  for (label, op) in [("max", Level.max a b), ("imax", Level.imax a b)] do
+    let merge := Declaration.axiomDecl ⟨⟨`Merge, [`a, `b], mkSort op⟩, false⟩
+    let .ok child := base.addDeclCore 0 10000 merge none | throw <| IO.userError "Merge"
+    for args in [[u, other], [other, u], [u, u], [other, other]] do
+      let .ok (.sort chosen) := Kernel.check child {} (mkConst `Merge args)
+        | throw <| IO.userError "select"
+      let .ok result := Kernel.check child {} (mkConst `Wrap [chosen])
+        | throw <| IO.userError "check"
+      IO.println s!"MERGE {label} {result == raw} {result == mkSort u}"
+
 -- 同じパラメータを再利用した枝と、別のパラメータを代入した枝の構文を比較する。
 #eval show IO Unit from do
   let env ← mkEmptyEnvironment

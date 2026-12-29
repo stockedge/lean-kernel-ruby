@@ -53,6 +53,23 @@ module LevelProbe
     puts "COLLISION distinct constants and parameters"
   end
 
+  def merge_cases
+    k = MiniLean::Checker.new
+    u = MiniLean::Levels::Parameter.new(:u)
+    other = MiniLean::Levels::Parameter.new(:u)
+    raw = sort([:max, u, 0])
+    k.polymorphic("Wrap", [:u], raw)
+    %i[max imax].flat_map do |op|
+      name = "Merge_#{op}"
+      k.polymorphic(name, %i[a b], sort([op, :a, :b]))
+      [[u, other], [other, u], [u, u], [other, other]].map do |args|
+        chosen = k.kernel_check(const(name, *args)).last
+        result = k.kernel_check(const("Wrap", chosen))
+        "MERGE #{op} #{result == raw} #{result == sort(u)}"
+      end
+    end
+  end
+
   def compare_substitution(out)
     checker = MiniLean::Checker.new
     parameter = MiniLean::Levels::Parameter
@@ -92,6 +109,10 @@ module LevelProbe
     out, status = Open3.capture2e("lean", "tmp/RunLevels.lean")
     abort out.lines.first(6).join unless status.success?
     compare_names(out)
+    merged = out.lines.grep(/^MERGE /).map(&:strip)
+    actual = merge_cases
+    abort "universe merge: #{actual} vs #{merged}" unless actual == merged
+    puts merged
     compare_substitution(out)
     compare_parameter_nodes(out)
     compare_collision(out)

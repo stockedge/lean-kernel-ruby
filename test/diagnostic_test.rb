@@ -198,6 +198,22 @@ class DiagnosticTest < Minitest::Test
     refute MiniLean::Levels.leq?(field, [:max, :u, :w])
   end
 
+  def test_universe_merge_preserves_the_left_node_for_later_substitution
+    levels = MiniLean::Levels
+    u = levels::Parameter.new(:u)
+    other = levels::Parameter.new(:u)
+    %i[max imax].each do |op|
+      [[u, other], [other, u], [u, u], [other, other]].each do |left, right|
+        chosen = levels.replace_level([op, :a, :b], a: left, b: right)
+        assert_same left, chosen
+        raw = [:max, u, 0]
+        result = levels.replace_level(raw, u: chosen)
+        assert_same left.equal?(u) ? raw : other, result
+      end
+    end
+    assert_same u, levels.imax([:succ, 0], u)
+  end
+
   def test_parameter_identity_is_explicit_even_within_one_term
     levels = MiniLean::Levels
     u = levels::Parameter.new(:u)
