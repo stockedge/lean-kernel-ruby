@@ -357,6 +357,43 @@ class ModuleReplayTest < Minitest::Test
     assert_equal "wrong imported proof: t", error.message
   end
 
+  def test_public_and_internal_theorems_use_independently_checked_proofs
+    header = <<~DATA
+      MODULES ["A","B"]
+      ROOTS [["A",[true,false]],["B",[false,false]]]
+      EFFECTIVE [["A",[true,false]],["B",[false,false]]]
+      IMODULES ["A","B"]
+      EDGES ["A",[]]
+      EDGES ["B",[]]
+      SURFACE ["A",[["t","full"]]]
+      SURFACE ["B",[["t","full"]]]
+    DATA
+    type = pi(sort(0), pi(var(0), var(1)))
+    proof = lam(sort(0), lam(var(0), var(0)))
+    tagged = ["mdata", [], proof]
+    t = row("t", "theorem", type, proof).merge("visibility" => "full", "internal" => "full",
+      "origin" => 0, "importedOrigin" => 0)
+    a = t.merge("body" => tagged, "differentProof" => true)
+    b = t.merge("differentPublicProof" => true)
+    rows = ModuleExport.new([["A", a], ["B", b]], header)
+    replay = ModuleReplay.from_export(rows)
+    assert_equal ["checked"], replay.run.fetch("t")
+    assert_equal({ "full" => 1 }, replay.verify_exports)
+    inside = replay.imported_environment.async_environment(module_mode: true)
+    outside = inside.set_exporting(true)
+    assert_equal proof, inside.find_constant("t").value
+    assert_equal tagged, outside.find_constant("t").value
+    outside.find_constant("t").value.clear
+    assert_equal tagged, outside.find_constant("t").value
+    assert_equal proof, outside.to_kernel_env.find_constant("t").value
+
+    a["body"] = sort(0)
+    assert_equal "failed", ModuleReplay.from_export(rows).run.fetch("t").first
+    a["differentPublicProof"] = true
+    error = assert_raises(RuntimeError) { ModuleReplay.merge_modules(rows) }
+    assert_equal "wrong public proof: t", error.message
+  end
+
   def test_merge_only_identical_entries_from_distinct_modules
     entry = row("A", "axiom", sort(1))
     rows = [["First", entry], ["Second", entry.dup]]

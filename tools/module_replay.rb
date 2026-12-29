@@ -17,22 +17,27 @@ class ModuleReplay
     groups = rows.group_by { |_, entry| entry.fetch("name") }
     groups.map do |name, candidates|
       source = rows.proof_source(name) if rows.is_a?(ModuleExport)
+      public_source = rows.proof_source(name, exporting: true) if rows.is_a?(ModuleExport)
       by_source = candidates.to_h
       raise "duplicate declaration in one module: #{name}" unless by_source.size == candidates.size
 
       selected = source ? by_source.fetch(source) : candidates.last.last
+      published = public_source ? by_source.fetch(public_source) : selected
       raise "wrong imported proof: #{name}" if selected["differentProof"]
+      raise "wrong public proof: #{name}" if published["differentPublicProof"]
       alternatives = by_source.values.reject { |entry| entry == selected }.uniq
       next selected if alternatives.empty?
 
-      metadata = %w[type body nodes deps differentProof]
+      metadata = %w[type body nodes deps differentProof differentPublicProof]
       alternatives.each do |entry|
         compatible = selected["kind"] == "theorem" && selected.except(*metadata) == entry.except(*metadata)
         raise "conflicting declaration: #{name}" unless compatible
       end
 
       deps = [selected, *alternatives].flat_map { |entry| entry.fetch("deps") }.uniq
-      selected.merge("deps" => deps, "alternatives" => alternatives)
+      merged = selected.merge("deps" => deps, "alternatives" => alternatives)
+      merged["exportedAlternative"] = alternatives.index(published) unless published == selected
+      merged
     end
   end
 
@@ -75,7 +80,12 @@ class ModuleReplay
       when "hidden"
         raise "private declaration exposed: #{name}" if info
       when "full"
-        raise "changed #{field} declaration: #{name}" unless info == checker.find_constant(name)
+        expected = checker.find_constant(name)
+        if field == "visibility" && entry.key?("exportedAlternative")
+          candidate = entry.fetch("alternatives").fetch(entry.fetch("exportedAlternative"))
+          expected.value = signature(candidate).proof
+        end
+        raise "changed #{field} declaration: #{name}" unless info == expected
       when "axiom", "unsafe_axiom"
         original = checker.find_constant(name)
         safety = visibility == "unsafe_axiom" ? :unsafe : :safe
@@ -318,7 +328,8 @@ class ModuleReplay
         other.proof
       end
       @checker.theorem(sig.name, sig.type, sig.proof, levels: sig.params,
-                       alternatives: alternatives, all: entry["group"])
+                       alternatives: alternatives, exported_alternative: entry["exportedAlternative"],
+                       all: entry["group"])
     else
       @checker.polymorphic(sig.name, sig.params, sig.type, sig.proof,
                            opaque: kind != "definition", hint: hint(entry), all: entry["group"])

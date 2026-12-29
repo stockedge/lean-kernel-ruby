@@ -19,6 +19,34 @@ module ImportGraphProbe
     access, names = results.first
     puts "IMPORTGRAPH #{access.size} modules, #{names.size} names in both orders"
     compare_reduction
+    compare_theorem_views
+  end
+
+  # 両方のモジュールが同じ命題を別々に証明する。公開するのは片方だけ。
+  def compare_theorem_views
+    name = "List.drop.eq_def"
+    visible = "Init.Data.Array.GetLit"
+    private_source = "Init.Data.List.TakeDrop"
+    roots = [[visible, true, false], [private_source, false, false]]
+    [roots, roots.reverse].each do |imports|
+      rows, = ModuleReplay.export(visible, imports: imports)
+      # merge_modules で Lean が返した二つの本体との一致を確認する。
+      replay = ModuleReplay.from_export(rows, steps: 2_000_000)
+      results = replay.run(roots: [name], compare_metadata: true)
+      raise "proof failed: #{results[name]}" unless results.fetch(name).first == "checked"
+
+      env = replay.imported_environment.async_environment(module_mode: true)
+      internal = env.find_constant(name)
+      published = env.set_exporting(true).find_constant(name)
+      raise "expected two proofs" if internal.value == published.value
+      { visible => published, private_source => internal }.each do |source, info|
+        _, entry = rows.find { |mod, row| mod == source && row["name"] == name }
+        expected = Signature.new(name, entry.fetch("type"), entry.fetch("levels"),
+                                 entry.fetch("body"), nodes: entry.fetch("nodes"))
+        raise "wrong proof from #{source}" unless info.type == expected.type && info.value == expected.proof
+      end
+      puts "IMPORTPROOF #{imports.first.first} #{name} #{results.size} declarations"
+    end
   end
 
   def lean_reductions

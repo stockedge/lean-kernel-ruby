@@ -54,8 +54,9 @@ class ModuleExport < Array
   end
 
   # 出所の番号は最初の宣言のもの。証明本体の選択だけは利用側の順序を使う。
-  def proof_source(name)
-    @proof_sources&.fetch(name, nil)
+  def proof_source(name, exporting: false)
+    sources = exporting ? @public_proof_sources : @proof_sources
+    sources&.fetch(name, nil)
   end
 
   private
@@ -97,12 +98,13 @@ class ModuleExport < Array
     theorem_names = {}
     each { |_, entry| theorem_names[entry["name"]] = true if entry["kind"] == "theorem" }
     @proof_sources = {}
-    remember_proof = lambda do |name, source, kind|
+    @public_proof_sources = {}
+    remember_proof = lambda do |sources, name, source, kind|
       next unless indices && kind == "full" && theorem_names[name]
 
-      previous = @proof_sources[name]
+      previous = sources[name]
       if !previous || indices.fetch(source) > indices.fetch(previous)
-        @proof_sources[name] = source
+        sources[name] = source
       end
     end
     lines.grep(/^SURFACE /).each do |line|
@@ -111,7 +113,8 @@ class ModuleExport < Array
       next unless access
 
       declarations.each do |name, kind|
-        remember_proof.call(name, source, kind)
+        remember_proof.call(@proof_sources, name, source, kind)
+        remember_proof.call(@public_proof_sources, name, source, kind) if access.exported
         remember_first(@import_header.origins, name, indices.fetch(source)) if indices
         # 同名の公理と本体があるときは本体を優先する。
         public_names[name] = kind if access.exported && public_names[name] != "full"
@@ -124,7 +127,7 @@ class ModuleExport < Array
 
       kind = entry.fetch("kind") == "axiom" ? (entry.fetch("unsafe") ? "unsafe_axiom" : "axiom") : "full"
       name = entry.fetch("name")
-      remember_proof.call(name, source, kind)
+      remember_proof.call(@proof_sources, name, source, kind)
       remember_first(@import_header.origins, name, indices.fetch(source)) if indices
       internal_names[name] = kind unless internal_names[name] == "full"
     end

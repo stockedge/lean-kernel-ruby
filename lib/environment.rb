@@ -50,7 +50,7 @@ module MiniLean
       access.each do |name, mode|
         next if mode == "full"
 
-        [@priorities, @hidden_values, @family_details, @recursors, @records,
+        [@priorities, @hidden_values, @exported_proofs, @family_details, @recursors, @records,
          @projections, @containers, @restrictions, @declaration_groups].each { |table| table.delete(name) }
         case mode
         when "hidden"
@@ -91,7 +91,13 @@ module MiniLean
       when :axiom, :unsafe_axiom
         safety = @import_visibility[name] == :unsafe_axiom ? :unsafe : :safe
         read_constant_info(name, include_opaque: false, as_axiom: safety)
-      else find_constant(name)
+      else
+        info = find_constant(name)
+        # 公開用の照会だけ証明を差し替える。カーネルが展開する本体は変更しない。
+        if info&.kind == :theorem && @exported_proofs.key?(name)
+          info.value = copy_expression(@exported_proofs.fetch(name), {}.compare_by_identity)
+        end
+        info
       end
     end
 
@@ -125,7 +131,8 @@ module MiniLean
     # 登録済みの項は共有する。新しい宣言を書き込む表は枝ごとに独立させる。
     private def initialize_copy(source)
       super
-      %i[@types @values @schemes @restrictions @priorities @hidden_values @origins @extra_origins @import_visibility
+      %i[@types @values @schemes @restrictions @priorities @hidden_values @origins @extra_origins
+         @import_visibility @exported_proofs
          @declaration_kinds @declaration_groups @family_details @recursors @records @projections @containers].each do |table|
         instance_variable_set(table, source.instance_variable_get(table).dup)
       end
@@ -317,7 +324,7 @@ module MiniLean
     end
 
     # 同じ定理が複数のモジュールに現れた場合も、全証明を登録前に検査する。
-    def theorem(name, type, proof, levels: [], alternatives: [], all: nil)
+    def theorem(name, type, proof, levels: [], alternatives: [], exported_alternative: nil, all: nil)
       closed_declaration!
       check_name(name)
       validate_parameters(levels)
@@ -335,6 +342,10 @@ module MiniLean
             check(candidate, type, mismatch_kind: :declTypeMismatch)
           end
         end
+      end
+      # 未検査の本体を渡せないように、検査済み候補の番号だけを受け取る。
+      if exported_alternative
+        @exported_proofs[name] = alternatives.fetch(exported_alternative)
       end
       @schemes[name] = [levels.dup.freeze, type, proof]
       remember_group(name, all)

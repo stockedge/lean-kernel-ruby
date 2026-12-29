@@ -163,8 +163,10 @@ set_option maxHeartbeats 0 in
       let (internal, internalMatch) ← visibilityOf (imported.setExporting false)
       let entry := entry.setObjVal! "visibility" (toJson visibility)
       let entry := entry.setObjVal! "internal" (toJson internal)
-      let entry := if publicMatch && internalMatch then entry else
+      let entry := if internalMatch then entry else
         entry.setObjVal! "differentProof" (toJson true)
+      let entry := if publicMatch then entry else
+        entry.setObjVal! "differentPublicProof" (toJson true)
       file.putStrLn (Json.arr #[toJson (exportName name), entry]).compress
     count := count + entries.size
   file.flush

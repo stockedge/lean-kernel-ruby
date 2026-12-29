@@ -42,6 +42,7 @@ module MiniLean
       @module_names = module_names.map { |name| name.dup.freeze }.freeze
       @origins = {}
       @import_visibility = {}
+      @exported_proofs = {}
       @extra_origins = {}
       raise Error, "invalid Nat limit" unless nat_max_bytes.is_a?(Integer) && nat_max_bytes >= 0
       @nat_max_bytes = nat_max_bytes

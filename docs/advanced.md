@@ -1109,7 +1109,34 @@ flowchart TD
 [ModuleReplay](../tools/module_replay.rb) は採用しなかった証明の依存先も集めて
 検査する。Lean 側で記録する `differentProof` は選択結果の照合にだけ使う。
 この印を見て候補を選ぶと、Ruby が誤った順序を使っても検出できない。
-公開用と内部用で異なる証明が必要な場合、現在の再検査器は一致を確認できず停止する。
+
+### 公開用の環境ではどの証明が見えるか
+
+`List.drop.eq_def` には別々のモジュールが作った証明がある。
+ここでは `Init.Data.Array.GetLit` を公開し、`Init.Data.List.TakeDrop` は
+内部だけで使う。どちらも同じ命題の証明なので、型だけを比べても違いは分からない。
+
+```mermaid
+flowchart TD
+  A["GetLit の証明"] --> C["同じ命題に対して両方を型検査"]
+  B["TakeDrop の証明"] --> C
+  C -->|両方成功| D["内部用の候補は両方"]
+  C -->|両方成功| E["公開用の候補は GetLit だけ"]
+  D --> F["内部の検索とカーネルの簡約は TakeDrop"]
+  E --> G["公開用の検索は GetLit"]
+```
+
+Ruby の `ModuleExport#proof_source` は内部用と公開用で別々に候補を集める。
+`ModuleReplay` は選んだ結果を、公式 Lean の `setExporting false` と
+`setExporting true` で得た証明にそれぞれ照合する。公開側の比較結果は
+`differentPublicProof` に記録する。公開する証明が内部と違うときは、
+検査する候補の配列に対する添字を `exported_alternative` として渡す。
+添字が 0 でも Ruby の条件式では真になるので、先頭の候補も正しく選べる。
+
+`find_exported_constant` が返すのは公開用の証明を入れた複製である。
+`set_exporting(true)` の後でも `to_kernel_env` で取得する環境には
+内部用の証明が残る。この違いは `ruby test/module_replay_test.rb -n /public_and_internal/`
+で試せる。
 
 ## 38. 自分の名前を使えるのはいつか
 

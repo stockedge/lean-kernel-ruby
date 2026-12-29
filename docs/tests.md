@@ -274,6 +274,11 @@ QUOT の15件では Lean の空の環境を作り、Kernel.Environment.addDeclCo
 採用した証明が Lean の選択と違う場合の両方で失敗を確認する。
 [第37節の図](advanced.md#同じ定理に二つの証明が届いたら)に実例を示す。
 
+`ruby tools/import_graph_probe.rb` の `IMPORTPROOF` は `List.drop.eq_def` と
+依存先の計37宣言を検査する。`Init.Data.Array.GetLit` だけを公開し、
+`Init.Data.List.TakeDrop` も内部で読み込む。二つの指定順を入れ替えて再実行し、
+公開用と内部用それぞれの証明の本体を公式モジュールから取り出した式と比較する。
+
 ~~~sh
 ruby tools/module_replay.rb Init.Data.Array.Lemmas --variants
 ruby tools/module_replay.rb Init.Data.Array.Lemmas --steps=2000000
