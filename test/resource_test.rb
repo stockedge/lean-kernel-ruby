@@ -7,6 +7,24 @@ require_relative "../tools/limit_probe"
 class ResourceTest < Minitest::Test
   include MiniLean::Terms
 
+  def test_application_equality_returns_to_the_next_argument
+    rows = LimitProbe.application_equality_depths
+    assert_includes rows, "APPEQ 1024 2 depth"
+    assert_includes rows, "APPEQ 1024 256 ok"
+
+    n = const("Nat")
+    @k.polymorphic("combine", [], pi(n, pi(n, n)))
+    combine = const("combine")
+    nested = lambda do |base|
+      1024.times.reduce(base) { |term, _| app(combine, term, nat(0)) }
+    end
+    left = nested.call(nat(0))
+    right = nested.call(const("Nat.zero"))
+    assert @k.kernel_is_def_eq?(left, right)
+    refute @k.kernel_is_def_eq?(left, nested.call(nat(1)))
+    refute @k.kernel_is_def_eq?(app(combine, left, nat(0)), app(combine, right, nat(1)))
+  end
+
   def test_metadata_between_binders
     rows = LimitProbe.tagged_equality_depths
     %w[body domain].each do |side|

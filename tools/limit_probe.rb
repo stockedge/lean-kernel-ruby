@@ -509,6 +509,26 @@ module LimitProbe
     end
   end
 
+  def application_equality_depths
+    k = MiniLean::Prelude.new
+    n = const("Nat")
+    k.polymorphic("probeMap", [], pi(n, n))
+    k.polymorphic("ProbeAt", [:u], pi(n, sort(MiniLean::Levels.succ(:u))))
+    [8, 12, 14, 16, 30, 512, 1024].flat_map do |count|
+      lhs, rhs = [nat(0), const("Nat.zero")].map do |base|
+        index = count.times.reduce(base) { |term, _| app(const("probeMap"), term) }
+        app(const("ProbeAt", 0), index)
+      end
+      [1, 2, 256].map do |depth|
+        status = outcome do
+          k.add_decl_core(:definition, name: "appEq", type: pi(lhs, n),
+                          value: lam(rhs, nat(0)), hint: :opaque, max_rec_depth: depth)
+        end
+        "APPEQ #{count} #{depth} #{status}"
+      end
+    end
+  end
+
   def tagged_equality_depths
     k = MiniLean::Prelude.new
     n = const("Nat")
@@ -640,6 +660,10 @@ module LimitProbe
     parts = ["import Lean.CoreM", "open Lean", generator, File.read("tools/Limits.lean", encoding: "UTF-8")]
     File.write("tmp/RunLimits.lean", parts.join("\n"), encoding: "UTF-8")
     lines = run("tmp/RunLimits.lean").lines
+    apps = lines.grep(/^APPEQ /).map(&:strip)
+    actual = application_equality_depths
+    abort "application Lean #{apps - actual} Ruby #{actual - apps}" unless apps == actual
+    puts apps
     tags = lines.grep(/^TAGEQ /).map(&:strip)
     actual = tagged_equality_depths
     abort "tagged Lean #{tags - actual} Ruby #{actual - tags}" unless tags == actual

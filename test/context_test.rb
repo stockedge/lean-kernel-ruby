@@ -75,6 +75,10 @@ class ContextTest < Minitest::Test
     y = @k.declare("y", one)
     assert @k.equal_terms?(x, y)
     refute @k.equal_terms?(x, nat(0))
+
+    # 引数の比較に失敗しても、適用式の結果は同じ単元型に属する。
+    f = @k.declare("toOne", pi(const("Nat"), one))
+    assert @k.equal_terms?(app(f, nat(0)), app(f, nat(1)))
   end
 
   def test_recursor_level_count_in_both_reduction_paths

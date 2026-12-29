@@ -87,16 +87,41 @@ module MiniLean
       @comparisons = nil if outermost
     end
 
+    # 引数が一致しなかった場合、元の適用式に戻って構造体の η などを試す。
+    ApplicationPair = Data.define(:left, :right, :arguments)
+    ArgumentFrame = Data.define(:application, :left, :right, :depth)
+
     def compare_terms(left, right, ctx)
       initial_depth = @budget&.depth
+      pending = []
+      result = compare_once(left, right, ctx)
       loop do
-        result = compare_once(left, right, ctx)
-        return result unless result.is_a?(NextPair)
+        case result
+        when NextPair
+          left, right = result.left, result.right
+        when ApplicationPair
+          left, right = result.arguments.pop
+          pending << ArgumentFrame.new(result, left, right, @budget&.depth)
+        else
+          return result if pending.empty?
+
+          frame = pending.pop
+          @budget.restore(frame.depth) if frame.depth
+          application = frame.application
+          if result
+            unless @comparisons.alpha_equal?(frame.left, frame.right)
+              @comparisons.remember_equal(frame.left, frame.right, ctx)
+            end
+            result = application unless application.arguments.empty?
+          else
+            result = compare_remaining(application.left, application.right, ctx)
+          end
+          next
+        end
 
         # 公式の is_def_eq_core が再帰する位置。Ruby のループでも深さを一段進める。
         @budget&.enter
-        left, right = result.left, result.right
-        return true if @comparisons.known_equal?(left, right, ctx)
+        result = @comparisons.known_equal?(left, right, ctx) || compare_once(left, right, ctx)
       end
     ensure
       @budget.restore(initial_depth) if initial_depth
@@ -166,9 +191,15 @@ module MiniLean
       if a.first == "app" && b.first == "app"
         f, xs = spine(a)
         g, ys = spine(b)
-        return true if equal_terms?(f, g, ctx) && xs.size == ys.size &&
-                       xs.each_index.all? { |i| equal_terms?(xs[i], ys[i], ctx) }
+        if equal_terms?(f, g, ctx) && xs.size == ys.size
+          # pop で左端から取り出す。後続の引数は先行する比較の成功後に調べる。
+          return ApplicationPair.new(a, b, xs.zip(ys).reverse!)
+        end
       end
+      compare_remaining(a, b, ctx)
+    end
+
+    def compare_remaining(a, b, ctx)
       # 一方だけが λ なら、構造体や単元型を調べる前に関数の η 展開を試す。
       if (a.first == "lam") != (b.first == "lam")
         abstraction, fn = a.first == "lam" ? [a, b] : [b, a]
