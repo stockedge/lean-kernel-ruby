@@ -303,15 +303,21 @@ class ModuleReplay
   end
 end
 
-def ModuleReplay.export(target)
+def ModuleReplay.export(target, imports: nil)
   raise ArgumentError unless ModuleReplay::TARGET.match?(target)
   directory = "tmp/#{target}"
   FileUtils.mkdir_p(directory)
   parts = %w[Export TermTable Module].map { |file| File.read("tools/#{file}.lean", encoding: "UTF-8") }
   script = "#{directory}/Module.lean"
-  File.write(script, (["import Lean.CoreM", "import #{target}"] + parts).join("\n"), encoding: "UTF-8")
   path = "#{directory}/modules.jsonl"
-  out, status = Open3.capture2e({ "REPLAY_MODULE" => target }, "lean", script)
+  roots = imports&.map do |name, public_edge, all_edge|
+    raise ArgumentError unless ModuleReplay::TARGET.match?(name)
+    [name, [public_edge, all_edge]]
+  end
+  env = { "REPLAY_MODULE" => target, "REPLAY_IMPORTS" => roots && JSON.generate(roots) }
+  modules = ["Lean.CoreM", target, *roots&.map(&:first)].uniq
+  File.write(script, (modules.map { |name| "import #{name}" } + parts).join("\n"), encoding: "UTF-8")
+  out, status = Open3.capture2e(env, "lean", script)
   abort out unless status.success?
   rows = ModuleNodes.read_rows(path)
   abort "incomplete export" unless out.lines.map(&:strip).include?("EXPORTED #{rows.size}") && rows.any?

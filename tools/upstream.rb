@@ -175,6 +175,9 @@ LevelProbe.compare
 require_relative "codegen_name_probe"
 CodegenNameProbe.compare
 
+require_relative "import_graph_probe"
+ImportGraphProbe.compare
+
 require_relative "extension_probe"
 ExtensionProbe.compare
 

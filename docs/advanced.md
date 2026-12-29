@@ -7372,4 +7372,41 @@ flowchart TD
 [再検査処理](../tools/module_replay.rb) は登録後に公開情報を結び付け、
 `async_environment(module_mode: true).set_exporting(true)` から各名前を再照会します。
 公開情報を持たない以前の出力では、すべての宣言が両側で見えます。
-複数の import 文から公開範囲を決める処理は Lean が担当します。
+
+### 複数の import が同じモジュールに届くとき
+
+次の例では、利用側で `Init.Core` を内部用に読み込み、`Init.Notation` を再公開します。
+配列の 2 番目は公開するか、3 番目は `import all` で読み込むかを表します。
+
+```ruby
+require_relative "tools/module_replay"
+imports = [["Init.Core", false, true], ["Init.Notation", true, false]]
+rows, = ModuleReplay.export("Init.Core", imports: imports)
+p rows.access.fetch("Init.Core").all          # true
+p rows.access.fetch("Init.Core").exported     # false
+p rows.access.fetch("Init.Prelude").exported  # true
+```
+
+次の図は同じ依存先へ向かう経路を簡略化したものです。
+
+```mermaid
+flowchart LR
+  U["利用側"] -->|import all| C["Init.Core"]
+  U -->|public import| N["Init.Notation"]
+  C -.->|内部で利用| P["共通の依存先 Init.Prelude"]
+  N -->|公開経路| P
+```
+
+[ImportGraph](../lib/import_graph.rb) は、読み込み元と依存先の間をつなぐ辺を順に調べます。
+公開の辺だけで到達できる経路が一つでもあれば、依存先の公開宣言を外から参照できます。
+`import all` は非公開の依存先も内部で参照できるようにします。さらにその先へ
+`all` を伝えるには、次の辺にも `all` が必要です。
+
+あるモジュールに二度到達したら、先に得た権限と新しい経路の権限を合わせます。
+権限が広がったときだけ、その先の依存先をもう一度調べます。
+これで先に内部用の経路をたどっても、後から届いた公開情報が末端まで伝わります。
+
+`ruby tools/import_graph_probe.rb` は二つの import の順序を入れ替えて実行します。
+Lean から各モジュールの依存関係と個別の公開表を取得し、Ruby が合成した結果を
+公式版の `EnvironmentHeader.modules` と公開側の名前検索に照らして検査します。
+この計算の対象は宣言です。メタプログラム用の実行コードのロードは含みません。

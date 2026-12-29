@@ -74,17 +74,38 @@ set_option maxHeartbeats 0 in
 #eval show CoreM Unit from do
   let env ← getEnv
   let target := ((← IO.getEnv "REPLAY_MODULE").getD "Init.Prelude").toName
-  let some last := env.header.moduleNames.idxOf? target | throwError "missing {target}"
   -- 補助コードが import した Lean.CoreM の宣言を公開表に混ぜない。
-  let imported ← importModules #[{module := target, isExported := true}] {} (level := .exported)
+  let roots ← match ← IO.getEnv "REPLAY_IMPORTS" with
+    | none => pure #[{module := target, isExported := true : Import}]
+    | some raw =>
+      let .ok json := Json.parse raw | throwError "invalid imports"
+      let .ok rows := fromJson? (α := Array (String × Bool × Bool)) json | throwError "invalid imports"
+      pure (rows.map fun (n, pub, all) => {module := n.toName, isExported := pub, importAll := all : Import})
+  let imported ← importModules roots {} (level := .exported)
   let exported := imported.setExporting true
   -- モジュールは依存先が先に並ぶ。逆順にたどると必要な集合が一度で決まる。
   let mut needed : NameSet := ({} : NameSet).insert target
-  for i in [:last+1] do
-    let idx := last - i
+  for root in roots do needed := needed.insert root.module
+  for i in [:env.header.moduleNames.size] do
+    let idx := env.header.moduleNames.size - 1 - i
     if needed.contains env.header.moduleNames[idx]! then
       for dep in env.header.moduleData[idx]!.imports do
         needed := needed.insert dep.module
+  let edge := fun (i : Import) => (exportName i.module, i.isExported, i.importAll)
+  IO.println ("ROOTS " ++ (toJson (roots.map edge)).compress)
+  let effective := imported.header.modules.filter (·.hasData)
+  IO.println ("EFFECTIVE " ++ (toJson (effective.map fun m => edge m.toImport)).compress)
+  -- 個々のモジュールの公開表を取得する。経路の合成は Ruby 側で行う。
+  let direct := (env.header.moduleNames.filter needed.contains).map fun n =>
+    {module := n, isExported := true : Import}
+  let surfaces ← importModules direct {} (level := .exported)
+  for name in surfaces.header.moduleNames, data in surfaces.header.moduleData do
+    let declarations := data.constants.map fun c =>
+      let kind := match c with
+        | .axiomInfo a => if a.isUnsafe then "unsafe_axiom" else "axiom"
+        | _ => "full"
+      (exportName c.name, kind)
+    IO.println ("SURFACE " ++ (Json.arr #[toJson (exportName name), toJson declarations]).compress)
   let file ← IO.FS.Handle.mk s!"tmp/{target}/modules.jsonl" .write
   IO.println ("MODULES " ++ (toJson (env.header.moduleNames.map exportName)).compress)
   -- 対象外のモジュールにも同名の宣言がある場合、先に登録された出所を記録する。
@@ -107,6 +128,7 @@ set_option maxHeartbeats 0 in
   let mut count := 0
   for name in env.header.moduleNames, data in env.header.moduleData do
     unless needed.contains name do continue
+    IO.println ("EDGES " ++ (Json.arr #[toJson (exportName name), toJson (data.imports.map edge)]).compress)
     let entries := data.constants
     for c in entries do
       let origin := (env.toKernelEnv.getModuleIdxFor? c.name).map ModuleIdx.toNat

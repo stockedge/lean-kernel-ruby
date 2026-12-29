@@ -3,15 +3,16 @@
 require "json"
 require "digest/sha2"
 require_relative "module_nodes"
+require_relative "../lib/import_graph"
 
 # 宣言の列と、その列を出力した Lean 環境のモジュール番号を一緒に運ぶ。
 # Array の各要素は従来どおり [モジュール名, 宣言]。
 class ModuleExport < Array
-  attr_reader :module_names, :origins, :extra_origins, :extras
+  attr_reader :module_names, :origins, :extra_origins, :extras, :access
 
   # 宣言のファイルだけが書き換わったとき、古いモジュール番号を混ぜない。
   def self.save_header(path, output)
-    lines = output.lines.grep(/^(MODULES|EXTRA|CODEGEN|EXPORTED) /)
+    lines = output.lines.grep(/^(MODULES|EXTRA|CODEGEN|EXPORTED|ROOTS|SURFACE|EDGES|EFFECTIVE) /)
     File.binwrite("#{path}.header", Digest::SHA256.file(path).hexdigest + "\n" + lines.join)
   end
 
@@ -26,6 +27,7 @@ class ModuleExport < Array
   def initialize(rows, output)
     super(rows)
     lines = output.lines
+    resolve_visibility(lines) if lines.any? { |line| line.start_with?("ROOTS ") }
     header = lines.find { |line| line.start_with?("MODULES ") }
     raise "missing module names" unless header
     @module_names = JSON.parse(header.delete_prefix("MODULES "))
@@ -51,6 +53,40 @@ class ModuleExport < Array
   end
 
   private
+
+  # Lean の三つ組は JSON 上では [名前, [public, all]] になる。
+  def decode_edges(edges)
+    edges.map { |name, (public_edge, all_edge)| [name, public_edge, all_edge] }
+  end
+
+  def resolve_visibility(lines)
+    roots = JSON.parse(lines.find { |line| line.start_with?("ROOTS ") }.delete_prefix("ROOTS "))
+    dependencies = lines.grep(/^EDGES /).to_h do |line|
+      name, edges = JSON.parse(line.delete_prefix("EDGES "))
+      [name, decode_edges(edges)]
+    end
+    @access = MiniLean::ImportGraph.new(dependencies).resolve(decode_edges(roots))
+    actual = @access.transform_values { |state| [state.exported, state.all] }
+    expected = JSON.parse(lines.find { |line| line.start_with?("EFFECTIVE ") }.delete_prefix("EFFECTIVE ")).to_h
+    raise "import graph mismatch: #{(actual.to_a - expected.to_a).first} vs #{(expected.to_a - actual.to_a).first}" unless actual == expected
+    public_names = {}
+    lines.grep(/^SURFACE /).each do |line|
+      source, declarations = JSON.parse(line.delete_prefix("SURFACE "))
+      next unless @access[source]&.exported
+
+      declarations.each do |name, kind|
+        # 同名の公理と本体があるときは本体を優先する。
+        public_names[name] = kind unless public_names[name] == "full"
+      end
+    end
+    each do |_, entry|
+      name = entry.fetch("name")
+      computed = public_names.fetch(name, "hidden")
+      expected = entry.fetch("visibility")
+      raise "visibility mismatch for #{name}: #{computed} vs #{expected}" unless computed == expected
+      entry["visibility"] = computed
+    end
+  end
 
   def remember_first(table, name, index)
     table[name] = index if !table.key?(name) || index < table.fetch(name)
