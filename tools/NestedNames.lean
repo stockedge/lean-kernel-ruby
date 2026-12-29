@@ -69,6 +69,54 @@ private def arrow (a b : Expr) := mkForall `x .default a b
       let some (.inductInfo info) := env.find? `FlagTree | throwError "missing tree"
       IO.println s!"NESTNAME flags {label} {stage} {info.isRec} {info.isReflexive}"
 
+-- 例外が持つ環境を次の宣言の入力にする。型の登録と構成子の登録の間も観察する。
+#eval show CoreM Unit from do
+  let base := (← getEnv).toKernelEnv
+  let u := mkSort .one
+  let reserved := Declaration.axiomDecl ⟨⟨`SnapBox.rec_1, [], u⟩, false⟩
+  let .ok busy := base.addDeclCore 0 1000 reserved none | throwError "cannot reserve name"
+  let box := mkConst `SnapBox
+  let children := mkApp (mkConst ``List [.zero]) (mkApp box (mkBVar 0))
+  let node := arrow u (arrow children (mkApp box (mkBVar 1)))
+  let mkBox := fun body => Declaration.inductDecl [] 1
+    [⟨`SnapBox, arrow u u, [⟨`SnapBox.node, body⟩]⟩] false
+  let .error (.alreadyDeclared late _) := busy.addDeclCore 0 1000 (mkBox node) none
+    | throwError "expected collision"
+  let bad := arrow u (mkConst `MissingResult)
+  let .error (.unknownConstant early _) := busy.addDeclCore 0 1000 (mkBox bad) none
+    | throwError "expected missing result"
+  let tree := mkConst `NextTree
+  let ctor := Constructor.mk `NextTree.node (arrow (mkApp box tree) tree)
+  let decl := Declaration.inductDecl [] 0 [⟨`NextTree, u, [ctor]⟩] false
+  for (stage, env) in [("early", early), ("late", late)] do
+    let result ← match env.addDeclCore 0 1000 decl none with
+      | .ok child => do
+        let some (.inductInfo info) := child.find? `NextTree | throwError "missing tree"
+        pure s!"ok {info.numNested}"
+      | .error (.unknownConstant _ n) => pure s!"missing {n}"
+      | .error (.other msg) => pure msg
+      | _ => throwError "unexpected result"
+    IO.println s!"NESTNAME reuse {stage} {result}"
+    let subject := mkApp box (mkConst ``Nat)
+    let ax := Declaration.axiomDecl ⟨⟨`sampleBox, [], subject⟩, false⟩
+    let .ok extended := env.addDeclCore 0 1000 ax none | throwError "invalid sample"
+    let projection := mkProj `SnapBox 0 (mkConst `sampleBox)
+    let probe := Declaration.defnDecl {
+      name := `getChildren, levelParams := [], type := mkApp (mkConst ``List [.zero]) subject
+      value := projection, hints := .opaque, safety := .safe }
+    let answer ← match extended.addDeclCore 0 1000 probe none with
+      | .ok _ => pure "ok"
+      | .error (.unknownConstant _ n) => pure s!"missing {n}"
+      | _ => throwError "unexpected projection result"
+    IO.println s!"NESTNAME projection {stage} {answer}"
+  let selfType := mkConst `SelfBox
+  let field := mkProj `SelfBox 0 (mkBVar 0)
+  let selfCtor := Constructor.mk `SelfBox.mk (arrow selfType (arrow field selfType))
+  let selfDecl := Declaration.inductDecl [] 0 [⟨`SelfBox, u, [selfCtor]⟩] false
+  let .error (.unknownConstant _ missing) := base.addDeclCore 0 1000 selfDecl none
+    | throwError "expected missing constructor"
+  IO.println s!"NESTNAME projection self missing {missing}"
+
 -- 構築子がない場合、宇宙引数や安全性の誤りは復元後の再検査で初めて見える。
 #eval show CoreM Unit from do
   let base := (← getEnv).toKernelEnv

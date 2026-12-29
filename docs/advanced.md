@@ -1,5 +1,37 @@
 # 帰納型と商型を Ruby で追う
 
+## 構成子の名前と型はいつ分かるか
+
+たとえば `SnapBox α` に構成子が一つあり、その引数が
+`List (SnapBox α)` だとする。型の登録時に構成子の名前は分かる。
+その時点では構成子の型をまだ検査しているので、名前で検索しても型は取れない。
+この違いは失敗時の環境を次の宣言の入力にすると観察できる。
+
+```mermaid
+flowchart TD
+  A["SnapBox を登録し、構成子名 SnapBox.node を記録"] --> B{"構成子の型を検査"}
+  B -->|戻り値の型が未知| C["早い段階の例外環境"]
+  B -->|成功| D["SnapBox.node の型を登録"]
+  D --> E["補助再帰子 SnapBox.rec_1 の名前が衝突"]
+  E --> F["遅い段階の例外環境"]
+  C --> G["射影すると SnapBox.node が見つからない"]
+  F --> H["射影の型は List (SnapBox Nat)"]
+```
+
+Ruby では [register_family_headers](../lib/inductive.rb) が射影に必要な
+パラメータ数、構成子名、添字の数を配列に保存する。
+[射影の型推論](../lib/recursor.rb) は構成子名から型を検索し、
+共通パラメータに `Nat` を代入してフィールドの型を求める。
+構成子自身の検査中にこの射影を使っても、未登録の構成子を先取りできない。
+
+同じ二つの環境に、子を `SnapBox NextTree` に入れる帰納型
+`NextTree` を追加してみよう。早い段階では構成子の検索で止まる。
+遅い段階では SnapBox と List の両方を展開でき、補助型が二つできる。
+どちらの実験も元の環境には宣言を残さない。
+[Ruby の実験](../tools/nested_names_probe.rb) と
+[Lean の実験](../tools/NestedNames.lean) は
+`ruby tools/nested_names_probe.rb` で照合できる。
+
 ## 入れ子の帰納型で名前の重複が起きる場所
 
 `NameTree` の子を `BagTest NameTree` に入れると、検査中だけ

@@ -43,7 +43,7 @@ module MiniLean
         flags = recursion_flags(expanded)
         recursive, reflexive = flags
         parents = group.take(families.size)
-        register_family_headers(expanded, levels)
+        register_family_headers(expanded, levels, group, parameters)
         check_constructors(expanded, group, params, levels)
         install_recursors(group, params, levels, recursive)
         expanded = nil
@@ -97,6 +97,11 @@ module MiniLean
         next unless added.delete(name)
         @declaration_kinds[name] = kind
         @family_details[name] = details
+        # 型のヘッダだけでも、次の宣言は入れ子の型として認識できる。
+        # 構成子の実体は、この例外環境を使って特殊化する時点で検索する。
+        if kind == :inductive && count.positive?
+          @containers[name] = Container.new(count, details.fetch(:constructors), names)
+        end
         @restrictions[name] = :unsafe if unsafe
       end
 
@@ -270,12 +275,16 @@ module MiniLean
     end
 
     # 全員の型を検査し終えてから登録する。polymorphic を通すと infer が二重になる。
-    def register_family_headers(families, levels)
+    def register_family_headers(families, levels, group, parameter_count)
       closed_declaration!
-      parameters = levels.dup.freeze
-      families.each do |name, (type, _)|
+      universes = levels.dup.freeze
+      families.each_with_index do |(name, (type, constructors)), index|
         check_name(name) # 同じブロック内の重複も検出する
-        @schemes[name] = [parameters, type, nil]
+        @schemes[name] = [universes, type, nil]
+        # 構成子の型が未検査でも名前は分かる。射影時にその名前で型を引く。
+        if constructors.size == 1
+          @projections[name] = [parameter_count, constructors.first.first, group[index].indices.size]
+        end
       end
     end
 

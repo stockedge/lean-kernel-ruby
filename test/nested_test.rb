@@ -79,6 +79,16 @@ class NestedTest < Minitest::Test
     ], NestedNamesProbe.flag_rows
   end
 
+  def test_exception_environment_reuses_the_registered_container_header
+    assert_equal [
+      "NESTNAME reuse early missing SnapBox.node",
+      "NESTNAME projection early missing SnapBox.node",
+      "NESTNAME reuse late ok 2",
+      "NESTNAME projection late ok",
+      "NESTNAME projection self missing SelfBox.mk"
+    ], NestedNamesProbe.reuse_rows
+  end
+
   def test_first_public_recursor_collision_keeps_only_restored_declarations
     @k.declare("_nested.List_1", sort(1))
     @k.declare("Forest.rec_1", sort(1))

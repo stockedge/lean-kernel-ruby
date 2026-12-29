@@ -93,6 +93,58 @@ module NestedNamesProbe
     end
   end
 
+  def reuse_rows
+    env = MiniLean::Prelude.new
+    u = sort(1)
+    env.declare("SnapBox.rec_1", u)
+    box = const("SnapBox")
+    children = app(const("List", 0), app(box, var(0)))
+    node = pi(u, pi(children, app(box, var(1))))
+    tree = const("NextTree")
+    families = { "NextTree" => [u, { "NextTree.node" => pi(app(box, tree), tree) }] }
+    rows = { early: pi(u, const("MissingResult")), late: node }.flat_map do |stage, body|
+      snapshot = box_snapshot(env, body, stage)
+      begin
+        child = snapshot.add_decl_core(:inductive, families: families)
+        result = "ok #{child.constant_info('NextTree').details.fetch(:nested)}"
+      rescue MiniLean::Error => error
+        raise unless error.kind == :unknownConstant
+        result = "missing #{error.details.fetch(:name)}"
+      end
+      raise "changed input" if snapshot.contains_constant?("NextTree") || env.contains_constant?("SnapBox")
+      subject = app(box, const("Nat"))
+      extended = snapshot.add_decl_core(:axiom, name: "sampleBox", type: subject)
+      projection = projection_result(stage) do
+        extended.add_decl_core(:definition, name: "getChildren", type: app(const("List", 0), subject),
+                               value: proj("SnapBox", 0, const("sampleBox")), hint: :opaque)
+      end
+      ["NESTNAME reuse #{stage} #{result}", projection]
+    end
+    rows << projection_result(:self) do
+      self_type = const("SelfBox")
+      ctor = pi(self_type, pi(proj("SelfBox", 0, var(0)), self_type))
+      env.add_decl_core(:inductive, families: { "SelfBox" => [u, { "SelfBox.mk" => ctor }] })
+    end
+  end
+
+  def projection_result(stage)
+    yield
+    "NESTNAME projection #{stage} ok"
+  rescue MiniLean::Error => error
+    raise unless error.kind == :unknownConstant
+    "NESTNAME projection #{stage} missing #{error.details.fetch(:name)}"
+  end
+
+  def box_snapshot(env, body, stage)
+    box = { "SnapBox" => [pi(sort(1), sort(1)), { "SnapBox.node" => body }] }
+    env.add_decl_core(:inductive, families: box, parameters: 1)
+    raise "expected failure"
+  rescue MiniLean::Error => error
+    expected = stage == :early ? :unknownConstant : :alreadyDeclared
+    raise unless error.kind == expected
+    error.environment
+  end
+
   def level_rows
     env = MiniLean::Prelude.new
     t = sort(1)
@@ -171,7 +223,7 @@ module NestedNamesProbe
     output, status = Open3.capture2e("lean", File.join(__dir__, "NestedNames.lean"))
     abort output unless status.success?
     expected = output.lines.grep(/^NESTNAME /).map(&:strip)
-    actual = rows + snapshot_rows + flag_rows + level_rows + order_rows + hash_rows + diagnostic_rows
+    actual = rows + snapshot_rows + flag_rows + reuse_rows + level_rows + order_rows + hash_rows + diagnostic_rows
     abort "Lean #{expected} Ruby #{actual}" unless expected == actual
     puts actual
   end

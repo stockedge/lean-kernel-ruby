@@ -193,7 +193,10 @@ module MiniLean
     def specialize_signature(name, head, actuals)
       # この段階は既存の型の特殊化だけを行う。元の適用の宇宙引数の
       # 個数と安全性は、補助型を取り除いた後に infer(aux.instance) で検査する。
-      levels, signature = @schemes.fetch(name)
+      levels, signature = @schemes.fetch(name) do
+        # 例外の環境では、型が列挙する構成子や相互宣言の一部がまだ存在しない。
+        reject(:unknownConstant, "unknown: #{name}", name: name)
+      end
       supplied = head[2]
       mapping = Levels.substitution(levels.take(supplied.size), supplied, @params)
       signature = Levels.replace(signature, mapping)

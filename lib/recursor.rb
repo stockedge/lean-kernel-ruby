@@ -81,12 +81,10 @@ module MiniLean
         end
         @recursors[name] = Recursor.new(params.size, prefix.size, inputs.size, family.name,
                                         !restricted, k_rule, rules)
-        # 単一コンストラクタなら射影できる。η 展開にはさらに条件がある。
-        next unless family.cases.one?
-
-        shape = [params.size, branch.name, branch.fields.size]
-        @projections[family.name] = [*shape, family.indices.size]
-        @records[family.name] = shape if family.indices.empty? && !recursive
+        # η 展開には構成子のフィールド数も必要なので、検査後に登録する。
+        if family.cases.one? && family.indices.empty? && !recursive
+          @records[family.name] = [params.size, branch.name, branch.fields.size]
+        end
       end
       # 相互再帰先をすべて登録してから、実際の簡約器で規則を検査する。
       with_levels(rec_levels) do
@@ -254,7 +252,7 @@ module MiniLean
         reject(:invalidProj, message, name: name, index: index, term: value,
                projection: proj(name, index, value))
       end
-      count, ctor, _, indices = @projections[name]
+      count, ctor, indices = @projections[name]
       invalid.call unless matches && ctor && args.size == count + indices
 
       # Π を一つずつ開く。戻り値の型まで来たら、それ以上のフィールドはない。
