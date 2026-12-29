@@ -57,7 +57,7 @@ module Utf8Probe
     out, status = Open3.capture2e("lean", "tools/Utf8.lean")
     abort out unless status.success?
     rows = out.lines.grep(/^UTF8 /)
-    abort "incomplete UTF-8 checks" unless rows.size == 13
+    abort "incomplete UTF-8 checks" unless rows.size == 15
     k = MiniLean::Prelude.new
     expected = out.lines.grep(/^(VALID|EXPLICIT) /).map(&:strip)
     begin

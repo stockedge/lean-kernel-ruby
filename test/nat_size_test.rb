@@ -11,6 +11,13 @@ class NatSizeTest < Minitest::Test
     @k = MiniLean::Prelude.new(nat_max_bytes: 16)
   end
 
+  def test_small_limit_is_restored_after_checking_the_prelude
+    kernel = MiniLean::Prelude.new(nat_max_bytes: 8)
+    assert kernel.find_constant("Char.ofNat").value
+    power = app(const("Nat.pow"), nat(2), nat(32))
+    assert_raises(MiniLean::Error) { kernel.whnf(power) }
+  end
+
   def test_proof_comparison_does_not_evaluate_the_recursion_argument
     assert_equal ["PROOF 0 true", "PROOF 1 false"], NatSizeProbe.proof_cases(@k)
   end

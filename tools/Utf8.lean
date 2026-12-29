@@ -39,7 +39,8 @@ open Lean
   let cons := mkConst ``List.cons [.zero]
   let encode := fun chars => mkApp (mkConst ``List.utf8Encode) chars
   let data := fun bytes => mkProj ``Array 0 (mkProj ``ByteArray 0 bytes)
-  for n in [0, 127, 128, 2047, 2048, 55295, 55296, 57344, 65535, 65536, 127861, 1114111, 1114112] do
+  for n in [0, 127, 128, 2047, 2048, 55295, 55296, 57343, 57344, 65535, 65536, 127861,
+            1114111, 1114112, 4294967361] do
     let c := mkApp (mkConst ``Char.ofNat) (mkRawNatLit n)
     let chars := mkApp3 cons char c xs
     let s := mkApp (mkConst ``String.ofList) chars

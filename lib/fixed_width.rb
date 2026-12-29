@@ -82,17 +82,50 @@ module MiniLean
       n = const("Nat")
       u = const("UInt32")
       char = const("Char")
-      valid = declare("UInt32.isValidChar", pi(u, sort(0)))
+      predicate = lambda_of(n) { |x| true_proposition(scalar_test(x)) }
+      declare("Nat.isValidChar", pi(n, sort(0)), predicate)
+      body = lam(u, app(const("Nat.isValidChar"), app(const("UInt32.toNat"), var(0))))
+      valid = declare("UInt32.isValidChar", pi(u, sort(0)), body)
       ctor = forall(u) { |x| pi(app(valid, x), char) }
       inductive({ "Char" => [sort(1), { "Char.mk" => ctor }] })
       declare("Char.val", pi(char, u), lam(char, proj("Char", 0, var(0))))
       declare("Char.valid", forall(char) { |c| app(valid, proj("Char", 0, c)) },
               lam(char, proj("Char", 1, var(0))))
       declare("Char.toNat", pi(char, n), lam(char, app(const("UInt32.toNat"), proj("Char", 0, var(0)))))
-      scalar = declare("MiniLean.scalar", pi(n, u))
-      proof = declare("MiniLean.scalarValid", forall(n) { |x| app(valid, app(scalar, x)) })
-      declare("Char.ofNat", pi(n, char),
-              lambda_of(n) { |x| app(const("Char.mk"), app(scalar, x), app(proof, x)) })
+      declare("Char.ofNat", pi(n, char), lambda_of(n) { |x| checked_character(x) })
+    end
+
+    def true_proposition(test)
+      app(const("Eq", 1), const("Bool"), test, const("Bool.true"))
+    end
+
+    # Bool.rec は false の枝が先。D800〜DFFF を飛ばして 10FFFF までを許す。
+    def scalar_test(x)
+      motive = lam(const("Bool"), const("Bool"))
+      upper = app(const("Nat.ble"), x, nat(0x10ffff))
+      high = app(const("Bool.rec", 1), motive, const("Bool.false"), upper,
+                 app(const("Nat.ble"), nat(0xe000), x))
+      app(const("Bool.rec", 1), motive, high, const("Bool.true"),
+          app(const("Nat.ble"), x, nat(0xd7ff)))
+    end
+
+    def checked_character(x)
+      bool = const("Bool")
+      char = const("Char")
+      refl = const("Eq.refl", 1)
+      zero = app(const("UInt32.ofNat"), nat(0))
+      fallback = app(const("Char.mk"), zero, app(refl, bool, const("Bool.true")))
+
+      # UInt32 に縮める前に上限を検査する。2^32 + 65 を A にしてはいけない。
+      value = app(const("UInt32.ofNat"), x)
+      test = scalar_test(app(const("UInt32.toNat"), value))
+      # 分岐の結果を b として test = b を受け取る。true の枝ではこれが妥当性の証明。
+      motive = lambda_of(bool) { |b| pi(app(const("Eq", 1), bool, test, b), char) }
+      invalid = lam(app(const("Eq", 1), bool, test, const("Bool.false")), fallback)
+      valid = lambda_of(true_proposition(test)) { |h| app(const("Char.mk"), value, h) }
+      checked = app(const("Bool.rec", 1), motive, invalid, valid, test, app(refl, bool, test))
+      app(const("Bool.rec", 1), lam(bool, char), fallback, checked,
+          app(const("Nat.ble"), x, nat(0x10ffff)))
     end
   end
 end

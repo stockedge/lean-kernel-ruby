@@ -33,13 +33,6 @@ module MiniLean
     end
 
     def primitive(name, args, ctx)
-      if name == "MiniLean.scalar" && args.one?
-        code = numeric_operand(args.first, ctx)
-        return unless code.first == "nat"
-        n = code.last
-        valid = n <= 0x10ffff && !n.between?(0xd800, 0xdfff)
-        return app(const("UInt32.ofNat"), nat(valid ? n : 0))
-      end
       return unless name.start_with?("Nat.")
       if name == "Nat.succ" && args.one?
         arg = numeric_operand(args.first, ctx)

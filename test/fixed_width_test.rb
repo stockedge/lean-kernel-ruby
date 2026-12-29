@@ -35,6 +35,17 @@ class FixedWidthTest < Minitest::Test
     end
   end
 
+  def test_character_proof_cannot_certify_a_surrogate
+    refute @k.find_constant("MiniLean.scalar")
+    refute @k.find_constant("MiniLean.scalarValid")
+    proof = app(const("Eq.refl", 1), const("Bool"), const("Bool.true"))
+    make = ->(n) { app(const("Char.mk"), app(const("UInt32.ofNat"), nat(n)), proof) }
+    assert @k.check(make.call(0xe000), const("Char"))
+    [0xd800, 0xdfff, 0x110000].each do |code|
+      assert_raises(MiniLean::Error) { @k.infer(make.call(code)) }
+    end
+  end
+
   def test_reject_wrong_width
     bits = app(const("BitVec.ofNat"), nat(16), nat(1))
     assert_raises(MiniLean::Error) { @k.infer(app(const("UInt8.ofBitVec"), bits)) }

@@ -10,6 +10,9 @@ module MiniLean
 
     def initialize(nat_max_bytes: NatSize.configured_bytes)
       super(nat_max_bytes: nat_max_bytes)
+      # 公式のインポート済み Prelude に相当する固定の宣言だけを標準上限で構築する。
+      # Char.ofNat のゼロの証明もここで検査し、利用者の式には指定上限を適用する。
+      @nat_max_bytes = NatSize::DEFAULT_BYTES
       n = const("Nat")
       constructors = { "Nat.zero" => n, "Nat.succ" => pi(n, n) }
       inductive({ "Nat" => [sort(1), constructors] })
@@ -21,6 +24,7 @@ module MiniLean
       install_quotient
       install_primitives
       install_strings
+      @nat_max_bytes = nat_max_bytes
     end
 
     private

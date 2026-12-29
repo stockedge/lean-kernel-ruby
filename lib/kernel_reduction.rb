@@ -12,7 +12,6 @@ module MiniLean
         head, args = spine(term)
         return term unless head.first == "const"
         value = @lean_nat ? literal_call(head, args, ctx) : primitive(head[1], args, ctx)
-        return whnf(value, ctx) if value && head[1] == "MiniLean.scalar"
         return value if value
         unless priority(head)
           # 最小の教材用環境では加算の再帰定義がない。
