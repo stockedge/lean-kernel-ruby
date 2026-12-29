@@ -75,6 +75,9 @@ set_option maxHeartbeats 0 in
   let env ← getEnv
   let target := ((← IO.getEnv "REPLAY_MODULE").getD "Init.Prelude").toName
   let some last := env.header.moduleNames.idxOf? target | throwError "missing {target}"
+  -- 補助コードが import した Lean.CoreM の宣言を公開表に混ぜない。
+  let imported ← importModules #[{module := target, isExported := true}] {} (level := .exported)
+  let exported := imported.setExporting true
   -- モジュールは依存先が先に並ぶ。逆順にたどると必要な集合が一度で決まる。
   let mut needed : NameSet := ({} : NameSet).insert target
   for i in [:last+1] do
@@ -108,6 +111,18 @@ set_option maxHeartbeats 0 in
     for c in entries do
       let origin := (env.toKernelEnv.getModuleIdxFor? c.name).map ModuleIdx.toNat
       let entry := (exportEntry c).setObjVal! "origin" (toJson origin)
+      let visibility ← match exported.find? c.name with
+        | none => pure "hidden"
+        | some p =>
+          unless p.type == c.type && p.levelParams == c.levelParams do
+            throwError "unexpected public signature for {c.name}"
+          match p with
+          | .axiomInfo a => pure (if a.isUnsafe then "unsafe_axiom" else "axiom")
+          | _ =>
+            unless p.ctorIdx == c.ctorIdx && p.value? (allowOpaque := true) == c.value? (allowOpaque := true) do
+              throwError "unexpected public declaration for {c.name}"
+            pure "full"
+      let entry := entry.setObjVal! "visibility" (toJson visibility)
       file.putStrLn (Json.arr #[toJson (exportName name), entry]).compress
     count := count + entries.size
   file.flush

@@ -66,13 +66,14 @@ module MiniLean
     end
 
     def contains_constant?(name)
-      visible_declarations.key?(name) || @base.contains_constant?(name)
+      return true if visible_declarations.key?(name)
+      exporting? ? @base.exported_constant?(name) : @base.contains_constant?(name)
     end
 
     def find_async(name)
       return visible_declarations.fetch(name) if visible_declarations.key?(name)
 
-      info = @base.find_constant(name)
+      info = exporting? ? @base.find_exported_constant(name) : @base.find_constant(name)
       Checked.new(info) if info
     end
 

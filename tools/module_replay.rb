@@ -39,6 +39,31 @@ class ModuleReplay
 
   attr_reader :checker
 
+  # 宣言の検査を終えてから、実際の公開用検索窓口を通して照合する。
+  def verify_exports
+    public_env = checker.async_environment(module_mode: true).set_exporting(true)
+    @entries.each do |name, entry|
+      visibility = entry.fetch("visibility")
+      visible = visibility != "hidden"
+      raise "wrong public membership: #{name}" unless public_env.contains_constant?(name) == visible
+      info = public_env.find_constant(name)
+      case visibility
+      when "hidden"
+        raise "private declaration exposed: #{name}" if info
+      when "full"
+        raise "changed public declaration: #{name}" unless info == checker.find_constant(name)
+      when "axiom", "unsafe_axiom"
+        original = checker.find_constant(name)
+        safety = visibility == "unsafe_axiom" ? :unsafe : :safe
+        unless info.kind == :axiom && info.safety == safety && info.value.nil? &&
+               info.type == original.type && info.levels == original.levels
+          raise "wrong public axiom: #{name}"
+        end
+      end
+    end
+    @entries.values.map { |entry| entry.fetch("visibility") }.tally
+  end
+
   def self.from_export(rows, **options)
     options = rows.environment_options.merge(options) if rows.is_a?(ModuleExport)
     new(merge_modules(rows), **options)
@@ -117,7 +142,8 @@ class ModuleReplay
     # 帰納型を登録すると、依存先として訪れていない構成子や再帰子も生成される。
     @origins.each do |name, index|
       next unless @checker.contains_constant?(name)
-      @checker.record_module_origin(name, index)
+      visibility = @entries.fetch(name).fetch("visibility", "full")
+      @checker.record_module_origin(name, index, visibility: visibility.to_sym)
       expected = @entries.fetch(name)["origin"]
       raise "module mismatch: #{name}" if expected && @checker.module_index_for(name) != expected
     end
@@ -387,6 +413,7 @@ if $PROGRAM_NAME == __FILE__
     abort "missing module for #{name}" unless replay.checker.module_index_for(name) == entry.fetch("origin")
   end
   puts "ORIGINS #{entries.size} declarations in #{origins.values.uniq.size} modules"
+  puts "VISIBILITY #{replay.verify_exports}"
   extras.each do |_, name, expected_index, declared|
     abort "wrong auxiliary origin: #{name}" unless replay.checker.module_index_for(name) == expected_index
     next if declared

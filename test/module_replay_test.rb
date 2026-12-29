@@ -22,6 +22,36 @@ class ModuleReplayTest < Minitest::Test
       "body" => body, "deps" => deps, "hint" => 0 }
   end
 
+  def test_module_exports_keep_the_checked_body_private
+    metadata = { "unsafe" => false, "partial" => false, "details" => {} }
+    hidden = row("A", "axiom", sort(1)).merge(metadata, "visibility" => "hidden")
+    alias_row = row("B", "definition", sort(1), const("A"), ["A"])
+                .merge(metadata, "group" => ["B"], "visibility" => "axiom")
+    rows = [["Sample", hidden], ["Sample", alias_row]]
+    exported = ModuleExport.new(rows, 'MODULES ["Sample"]')
+    branch = ModuleReplay.from_export(exported).checked_branch(roots: ["B"], allowed_axioms: ["A"])
+    assert_equal({ "hidden" => 1, "axiom" => 1 }, branch.verify_exports)
+    inside = branch.checker.async_environment(module_mode: true)
+    outside = inside.set_exporting(true)
+    assert_nil outside.find_async("A")
+    assert_equal :axiom, outside.find_async("B").kind
+    assert_equal :definition, inside.find_async("B").kind
+    assert_equal const("A"), outside.to_kernel_env.kernel_whnf(const("B"))
+    assert_equal "Sample", outside.to_kernel_env.module_name_for("A")
+    assert_raises(MiniLean::Error) { outside.add_decl_async(:axiom, name: "A", type: sort(1)) }
+  end
+
+  def test_visibility_belongs_to_one_branch
+    parent = MiniLean::Checker.new(module_names: ["Sample"])
+    parent.declare("X", sort(1))
+    child = parent.dup
+    child.record_module_origin("X", 0, visibility: :hidden)
+    assert parent.exported_constant?("X")
+    refute child.exported_constant?("X")
+    assert_raises(MiniLean::Error) { child.record_module_origin("X", 0, visibility: :full) }
+    assert_raises(MiniLean::Error) { parent.record_module_origin("X", 0, visibility: :unknown) }
+  end
+
   def test_checked_branch_reuses_dependencies_without_leaking_changes
     metadata = { "unsafe" => false, "partial" => false, "details" => {} }
     base = row("A", "axiom", sort(1)).merge(metadata)

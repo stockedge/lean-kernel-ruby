@@ -22,13 +22,35 @@ module MiniLean
     end
 
     # 検査を通過した宣言だけに読み込み元を結び付ける。
-    def record_module_origin(name, index)
+    def record_module_origin(name, index, visibility: :full)
       validate_module_index(index)
       unless contains_constant?(name)
         reject(:unknownConstant, "unknown: #{name}", name: name)
       end
       raise Error, "conflicting source for #{name}" if @origins.key?(name) && @origins[name] != index
+      unless %i[full hidden axiom unsafe_axiom].include?(visibility)
+        raise Error, "invalid import visibility for #{name}"
+      end
+      if @import_visibility.key?(name) && @import_visibility[name] != visibility
+        raise Error, "conflicting visibility for #{name}"
+      end
       @origins[name] = index
+      @import_visibility[name] = visibility
+    end
+
+    # 公開表には型だけを載せる場合がある。非公開の本体をコピーせずに照会する。
+    def exported_constant?(name)
+      @import_visibility[name] != :hidden && contains_constant?(name)
+    end
+
+    def find_exported_constant(name)
+      case @import_visibility[name]
+      when :hidden then nil
+      when :axiom, :unsafe_axiom
+        safety = @import_visibility[name] == :unsafe_axiom ? :unsafe : :safe
+        read_constant_info(name, include_opaque: false, as_axiom: safety)
+      else find_constant(name)
+      end
     end
 
     # コード生成用の補助名は出所だけを記録し、型検査で参照できる定数にはしない。
@@ -61,7 +83,7 @@ module MiniLean
     # 登録済みの項は共有する。新しい宣言を書き込む表は枝ごとに独立させる。
     private def initialize_copy(source)
       super
-      %i[@types @values @schemes @restrictions @priorities @hidden_values @origins @extra_origins
+      %i[@types @values @schemes @restrictions @priorities @hidden_values @origins @extra_origins @import_visibility
          @declaration_kinds @declaration_groups @family_details @recursors @records @projections @containers].each do |table|
         instance_variable_set(table, source.instance_variable_get(table).dup)
       end
@@ -84,12 +106,20 @@ module MiniLean
 
     # 宣言時の型と本体を調べる。展開規則を変更せず、呼び出し元には独立した木を渡す。
     def constant_info(name, include_opaque: false)
+      read_constant_info(name, include_opaque: include_opaque)
+    end
+
+    private def read_constant_info(name, include_opaque:, as_axiom: nil)
       if @schemes.key?(name)
         levels, type, value = @schemes.fetch(name)
       else
         key = @types.each_key.find { |term| term[1] == name }
         reject(:unknownConstant, "unknown: #{name}", name: name) unless key
         levels, type, value = [], @types.fetch(key), @values[key]
+      end
+      if as_axiom
+        return ConstantInfo.new(name: name.dup, kind: :axiom, levels: levels.dup,
+                                type: copy_expression(type, {}.compare_by_identity), safety: as_axiom, details: {})
       end
       kind = @declaration_kinds.fetch(name, value ? :definition : :axiom)
       # ConstantInfo.value? の公開範囲とカーネルの展開規則は別。
