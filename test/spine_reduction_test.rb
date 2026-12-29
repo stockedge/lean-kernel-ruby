@@ -35,6 +35,22 @@ class SpineReductionTest < Minitest::Test
     assert_equal({ "Bit.rec" => 2, "inner" => 2, "aliasOn" => 1 }, @kernel.unfold_counts)
   end
 
+  def test_cheap_projection_cannot_hide_a_field_from_full_reduction
+    box = const("Box")
+    @kernel.inductive({ "Box" => [sort(1), { "Box.mk" => pi(@nat, box) }] })
+    value = app(const("Box.mk"), nat(7))
+    @kernel.definition("seven", box, value)
+    hidden = proj("Box", 0, const("seven"))
+    visible = proj("Box", 0, value)
+
+    @kernel.send(:with_comparisons) do
+      assert_equal nat(7), @kernel.send(:core_child, visible, [], true)
+      assert_equal hidden, @kernel.send(:core_child, hidden, [], true)
+      assert_equal nat(7), @kernel.whnf(hidden)
+      assert_equal nat(7), @kernel.send(:core_child, hidden, [], true)
+    end
+  end
+
   def test_large_offset_on_an_open_term
     amount = 2**32 + 32
     @kernel.assuming(@nat) do |x|

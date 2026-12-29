@@ -98,10 +98,17 @@ module LimitProbe
     k.definition("ProbeConstant", type, lam(n, const("ProbeArrow")))
     names = { deltaOne: "ProbeFn", deltaTwo: "ProbeOuter", deltaAlias: "ProbeAlias",
               deltaConstant: "ProbeConstant" }
-    names.map do |label, name|
+    calls = names.map do |label, name|
       domain = app(const(name), nat(0))
       decl = { name: "beatProbe", type: pi(domain, n), hint: :opaque,
                value: lam(domain, app(var(0), nat(0))) }
+      measure_cost(k, label, :definition, decl)
+    end
+    # 推論した Nat → Nat と宣言された別名を比較する。展開するのは別名側だけ。
+    comparisons = { compareArrow: const("ProbeArrow"), compareAlias: app(const("ProbeAlias"), nat(0)),
+                    compareConstant: app(const("ProbeConstant"), nat(0)) }
+    calls + comparisons.map do |label, expected|
+      decl = { name: "beatProbe", type: expected, hint: :opaque, value: lam(n, var(0)) }
       measure_cost(k, label, :definition, decl)
     end
   end

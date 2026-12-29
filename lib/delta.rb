@@ -35,31 +35,6 @@ module MiniLean
       app(substitute_many(body, args.take(consumed)), *args.drop(consumed))
     end
 
-    # 定義の手前まで β・ζ 簡約を進め、未使用の引数には触れない。
-    def expose_head(term)
-      depth = @budget&.depth
-      loop do
-        head, args = spine(term)
-        # whnf_core は適用全体の次に、その関数部分を一度調べる。
-        @budget&.tick unless args.empty?
-        case head
-        in ["lam", _, _, *] if !args.empty?
-          @budget&.enter
-          term = beta_apply(head, args)
-        in ["let", _, value, body, *]
-          @budget&.enter
-          term = app(substitute(body, value), *args)
-        in ["mdata", _, body]
-          @budget&.enter
-          term = app(body, *args)
-        else
-          return [term, head, args]
-        end
-      end
-    ensure
-      @budget.restore(depth) if depth
-    end
-
     def priority(head)
       return unless head.first == "const" && @priorities.key?(head[1])
       scheme = @schemes[head[1]]
@@ -113,18 +88,18 @@ module MiniLean
     # 判定できたら真偽値、ほかの比較規則が必要なら簡約後の二項を返す。
     def lazy_delta(left, right, ctx)
       seen = nil
+      # 最初は両側を調べ、以降は定義を開いた側だけを簡約する。
+      left = core_child(left, ctx, true)
+      right = core_child(right, ctx, true)
       loop do
-        # 公式の whnf_core は左右の式に一回ずつ入る。
-        @budget&.tick
-        left, f, xs = expose_head(left)
-        @budget&.tick
-        right, g, ys = expose_head(right)
+        f, xs = spine(left)
+        g, ys = spine(right)
         return true if @comparisons.same_syntax?(left, right)
         return true if nat_zero?(left) && nat_zero?(right)
         return false if left.first == "nat" && right.first == "nat"
         if (x = predecessor(left)) && (y = predecessor(right))
-          left, right = x, y
-          next
+          return yield(x, y) if block_given?
+          return equal_terms?(x, y, ctx)
         end
         if @lean_nat && (@eager_reduce || !(@comparisons.has_local?(left) || @comparisons.has_local?(right)))
           return equal_terms?(x, right, ctx) if (x = literal_call(f, xs, ctx))
@@ -161,8 +136,8 @@ module MiniLean
           seen ||= {}
           check_unfold_cycle(seen, [@comparisons.syntax_id(left), @comparisons.syntax_id(right)])
         end
-        left = app(lookup(f, body: true), *xs) if a && (!b || a >= b)
-        right = app(lookup(g, body: true), *ys) if b && (!a || b >= a)
+        left = core_child(app(lookup(f, body: true), *xs), ctx, true) if a && (!b || a >= b)
+        right = core_child(app(lookup(g, body: true), *ys), ctx, true) if b && (!a || b >= a)
       end
     end
   end

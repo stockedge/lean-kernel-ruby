@@ -28,49 +28,53 @@ module MiniLean
       end
     end
 
-    def core_child(term, ctx)
+    def core_child(term, ctx, cheap_proj = false)
       @comparisons.core_frame(term, ctx) do
-        @budget ? @budget.frame { core_step(term, ctx) } : core_step(term, ctx)
+        @budget ? @budget.frame { core_step(term, ctx, cheap_proj) } : core_step(term, ctx, cheap_proj)
       end
     end
 
-    def core_step(term, ctx)
+    def core_step(term, ctx, cheap_proj = false)
       case term
       in ["mdata", _, body]
-        under_metadata(body) { |inner| core_child(inner, ctx) }
+        under_metadata(body) { |inner| core_child(inner, ctx, cheap_proj) }
       in ["var", i] if ctx[i].is_a?(Context::LocalDefinition)
-        core_child(shift(ctx[i].value, i + 1), ctx)
+        core_child(shift(ctx[i].value, i + 1), ctx, cheap_proj)
       in ["fvar", _]
         value = @locals[term]&.at(1)
-        value ? core_child(value, ctx) : term
+        value ? core_child(value, ctx, cheap_proj) : term
       in ["let", _, _, _, *]
-        @comparisons.core_head(term, ctx) do
+        @comparisons.core_head(term, ctx, cheap_proj) do
           depth = @budget&.depth
           begin
-            core_step(expand_lets(term), ctx)
+            core_step(expand_lets(term), ctx, cheap_proj)
           ensure
             @budget.restore(depth) if depth
           end
         end
       in ["proj", name, index, value]
-        @comparisons.core_head(term, ctx) do
-          field = reduce_projection(name, index, value, ctx)
-          field ? core_child(field, ctx) : term
+        @comparisons.core_head(term, ctx, cheap_proj) do
+          field = if cheap_proj && projection_index?(index)
+                    constructor_field(name, index, core_child(value, ctx, true))
+                  else
+                    reduce_projection(name, index, value, ctx)
+                  end
+          field ? core_child(field, ctx, cheap_proj) : term
         end
       in ["app", _, _]
-        core_application(term, ctx)
+        core_application(term, ctx, cheap_proj)
       else term
       end
     end
 
-    def core_application(term, ctx)
-      @comparisons.core_head(term, ctx) do
+    def core_application(term, ctx, cheap_proj)
+      @comparisons.core_head(term, ctx, cheap_proj) do
         head, args = spine(term)
-        fn = core_child(head, ctx)
+        fn = core_child(head, ctx, cheap_proj)
         if fn.first == "lam"
-          core_child(beta_apply(fn, args), ctx)
+          core_child(beta_apply(fn, args), ctx, cheap_proj)
         elsif !@comparisons.same_syntax?(fn, head)
-          core_child(app(fn, *args), ctx)
+          core_child(app(fn, *args), ctx, cheap_proj)
         else
           # 公式版は再帰子そのものと、簡約できない適用をこの表に入れない。
           return term unless head.first == "const"
@@ -84,7 +88,7 @@ module MiniLean
           end
           return term unless result
           record_unfold(name)
-          return core_child(app(result, *args.drop(arity)), ctx)
+          return core_child(app(result, *args.drop(arity)), ctx, cheap_proj)
         end
       end
     end

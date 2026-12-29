@@ -91,7 +91,8 @@ class ResourceTest < Minitest::Test
                  natRecZero: 59, natRecCtor: 60, natRecOne: 67, natRecSucc: 73,
                  natRecThree: 83, recUnused: 38,
                  projFirst: 26, projTagged: 27, projNested: 35, projShared: 29,
-                 deltaOne: 18, deltaTwo: 22, deltaAlias: 24, deltaConstant: 19 }
+                 deltaOne: 18, deltaTwo: 22, deltaAlias: 24, deltaConstant: 19,
+                 compareArrow: 12, compareAlias: 24, compareConstant: 19 }
     rows = expected.map { |name, beats| "COST #{name} #{beats} ok" }
     assert_equal rows, LimitProbe.expression_costs
   end

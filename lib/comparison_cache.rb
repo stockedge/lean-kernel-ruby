@@ -47,8 +47,13 @@ module MiniLean
     end
 
     # δ 簡約の手前まで進めた結果だけを保存する。
-    def core_head(term, context)
-      @core_heads[term_key(term, context)] ||= yield
+    def core_head(term, context, cheap_proj)
+      key = term_key(term, context)
+      return @core_heads[key] if @core_heads.key?(key)
+      # 射影の対象を展開せずに止まった結果は、通常の簡約に流用できない。
+      result = yield
+      @core_heads[key] = result unless cheap_proj
+      result
     end
 
     # 深い再帰では親の呼び出し位置を残し、別の Ruby スタックで子を解く。

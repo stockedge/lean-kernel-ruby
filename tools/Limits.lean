@@ -95,6 +95,9 @@ structure ProbeHolder where
     callFn "deltaTwo" (mkApp (mkConst ``ProbeOuter) z),
     callFn "deltaAlias" (mkApp (mkConst ``ProbeAlias) z),
     callFn "deltaConstant" (mkApp (mkConst ``ProbeConstant) z),
+    ("compareArrow", mkConst ``ProbeArrow, id),
+    ("compareAlias", mkApp (mkConst ``ProbeAlias) z, id),
+    ("compareConstant", mkApp (mkConst ``ProbeConstant) z, id),
     ("projShared", (useFn shared).1, mkLambda `f .default shared z),
     ("recUnused", (useFn (chooseType n fn on)).1, mkLambda `f .default (chooseType n fn on) z)]
   let definitions := cases.map fun (label, type, value) =>
