@@ -9,7 +9,7 @@ module MiniLean
 
     def initialize
       @index = TermIndex.new
-      @type_index = TermIndex.new(ignore_binder_names: true)
+      @alpha_index = TermIndex.new(ignore_binder_names: true)
       @parents = {}
       @types = {}
       @known = {}
@@ -49,7 +49,7 @@ module MiniLean
 
     def known_type(term, context)
       # 深い証明の推論では、閉じた式ごとに補助メソッドのフレームを残さない。
-      return @known[@type_index.id(term)] ||= yield unless @index.loose_variable?(term, 0)
+      return @known[@alpha_index.id(term)] ||= yield unless @index.loose_variable?(term, 0)
       lookup_type(@known, term, context) { yield }
     end
 
@@ -130,7 +130,7 @@ module MiniLean
     # 式は親の文脈で保存し、読み出すときには型の変数番号も戻す。
     def lookup_type(cache, term, context)
       unless @index.loose_variable?(term, 0)
-        key = @type_index.id(term)
+        key = @alpha_index.id(term)
         return cache[key] unless block_given?
         return cache[key] ||= yield
       end
@@ -143,7 +143,7 @@ module MiniLean
           skip += 1
         end
       end
-      key = [@type_index.id(shift(term, -skip)), scope]
+      key = [@alpha_index.id(shift(term, -skip)), scope]
       return shift(cache[key], skip) if cache.key?(key)
       return unless block_given?
 
@@ -162,8 +162,9 @@ module MiniLean
     end
 
     def term_key(term, context)
-      id = @index.id(term)
-      [id, @index.context_id(context, id)]
+      # 局所変数の参照先は区別し、束縛の表示名だけが違う簡約は共有する。
+      id = @alpha_index.id(term)
+      [id, @alpha_index.context_id(context, id)]
     end
 
     def pair(left, right, context)

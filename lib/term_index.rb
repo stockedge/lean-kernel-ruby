@@ -35,7 +35,7 @@ module MiniLean
         end
         next unless stack.last.equal?(current)
 
-        children = inference_parts(children) if @ignore_binder_names
+        children = alpha_parts(children) if @ignore_binder_names
         key = [current.class]
         children.each { |child| key << shape_component(child) }
         @by_object[current] = @by_shape[key] ||= @by_shape.length
@@ -95,9 +95,9 @@ module MiniLean
 
     private
 
-    # 推論結果を共有するときだけ表示名を除く。let の nondep は残す。
+    # 推論・簡約結果を共有するときに表示名を除く。let の nondep は残す。
     # 不正な引数指定を正しい式と同じキーにすると、入力検査を飛ばしてしまう。
-    def inference_parts(parts)
+    def alpha_parts(parts)
       case parts
       in ["lam" | "pi", _, _, String, info] if Terms::BINDER_INFO.include?(info)
         parts.take(3)

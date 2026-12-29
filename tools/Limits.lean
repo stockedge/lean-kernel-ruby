@@ -62,6 +62,10 @@ def concretePair : ProbeTypes := ⟨Nat, Nat⟩
   let callFn := fun label domain => (label, (useFn domain).1, (useFn domain).2)
   let letFn := mkLet `T (mkSort .one) fn x
   let betaFn := mkApp (mkLambda `T .default (mkSort .one) x) fn
+  let callBoth := fun label (a b : Expr) =>
+    let body := combinePair (mkApp (mkBVar 1) z) (mkApp x z)
+    (label, mkForall `f .default a (mkForall `g .default b n),
+      mkLambda `f .default a (mkLambda `g .default b body))
   let firstType := mkLambda `T .default (mkSort .one) (mkLambda `U .default (mkSort .one) (mkBVar 1))
   let calls := combinePair (mkApp x z) (mkApp x (mkRawNatLit 1))
   let bool := mkConst ``Bool
@@ -85,6 +89,10 @@ def concretePair : ProbeTypes := ⟨Nat, Nat⟩
     callFn "tagAfterBeta" (mkApp (mkLambda `T .default (mkSort .one) (tag x)) fn),
     ("reuseLetFn", (useFn letFn).1, mkLambda `f .default letFn calls),
     ("reuseBetaFn", (useFn betaFn).1, mkLambda `f .default betaFn calls),
+    callBoth "sharedDomain" letFn letFn,
+    callBoth "letDomainName" letFn (mkLet `U (mkSort .one) fn x),
+    callBoth "letDomainFlag" letFn (mkLet `T (mkSort .one) fn x true),
+    callBoth "betaDomainName" betaFn (mkApp (mkLambda `U .default (mkSort .one) x) fn),
     callFn "twoArgBeta" (mkApp2 firstType fn n),
     callFn "bareFn" fn, callFn "taggedFn" (tag fn), callFn "doubleTaggedFn" (tag (tag fn)),
     ("lambda", fn, id), ("apply", n, mkApp id z), ("let", n, letx succ x),

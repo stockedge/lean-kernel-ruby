@@ -42,6 +42,10 @@ module LimitProbe
     call_fn = ->(domain) { [pi(domain, n), lam(domain, app(x, z))] }
     let_fn = bind(sort(1), fn, x)
     beta_fn = app(lam(sort(1), x), fn)
+    call_both = lambda do |a, b|
+      body = app(const("combine"), app(var(1), z), app(x, z))
+      [pi(a, pi(b, n)), lam(a, lam(b, body))]
+    end
     first_type = lam(sort(1), lam(sort(1), var(1)))
     calls = app(const("combine"), app(x, z), app(x, nat(1)))
     cases = {
@@ -50,6 +54,10 @@ module LimitProbe
       tagAfterBeta: call_fn.call(app(lam(sort(1), tag.call(x)), fn)),
       reuseLetFn: [pi(let_fn, n), lam(let_fn, calls)],
       reuseBetaFn: [pi(beta_fn, n), lam(beta_fn, calls)],
+      sharedDomain: call_both.call(let_fn, let_fn),
+      letDomainName: call_both.call(let_fn, bind(sort(1), fn, x, name: "U")),
+      letDomainFlag: call_both.call(let_fn, bind(sort(1), fn, x, nondep: true)),
+      betaDomainName: call_both.call(beta_fn, app(lam(sort(1), x, name: "U"), fn)),
       twoArgBeta: call_fn.call(app(first_type, fn, n)),
       bareFn: call_fn.call(fn), taggedFn: call_fn.call(tag.call(fn)),
       doubleTaggedFn: call_fn.call(tag.call(tag.call(fn))),

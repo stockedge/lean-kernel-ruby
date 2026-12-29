@@ -4371,7 +4371,7 @@ right = bind(n, nat(1), body, name: "y")
 ```
 
 Ruby の配列としては `left != right` になる。
-[TermIndex#inference_parts](../lib/term_index.rb) は、推論用の番号を
+[TermIndex#alpha_parts](../lib/term_index.rb) は、推論と簡約で使う番号を
 割り当てるときに限って、末尾の表示名を取り除く。
 
 ```mermaid
@@ -4399,3 +4399,44 @@ flowchart TD
 | nondepLet | nondep フラグだけ | 26 | 26 | 26 |
 | changedLet | 名前と値 | 26 | 26 | 26 |
 | implicitBinder | λ の引数を暗黙指定に変更 | 17 | 17 | 17 |
+
+## 135. 二つの関数の引数型を簡約する
+
+第134章では、変数名だけが違う式から同じ型を推論した。今度は
+推論した型を使って、関数に引数を渡せるかどうかを調べる。
+次の例で `combine` は自然数を二つ受け取る関数だ。
+
+```lean
+example (combine : Nat → Nat → Nat)
+    (f : let T := Nat → Nat; T) (g : let U := Nat → Nat; U) : Nat :=
+  combine (f 0) (g 0)
+```
+
+`f 0` を検査するには、まず `f` の型が関数型だと確認する。
+型の先頭にある `let` を簡約すると `Nat → Nat` が見える。
+同じ計算を `g 0` の検査でも行う必要があるだろうか。
+
+```mermaid
+flowchart TD
+  F["f の型から T を取り除いたキー"] --> A["let の本体は #0、値は Nat → Nat"]
+  G["g の型から U を取り除いたキー"] --> A
+  A --> B{"簡約済みか"}
+  B -->|初回| C["let の値を代入し、関数型を保存"]
+  B -->|2回目| D["保存済みの関数型を取得"]
+  C --> E["0 が Nat か検査"]
+  D --> E
+```
+
+[ComparisonCache](../lib/comparison_cache.rb) には二つの式の索引がある。
+`@index` は元の構文を区別し、`@alpha_index` は束縛名を変えても
+同じ番号を返す。後者を簡約のキーにも使う。共有するのは型の簡約結果で、
+`f` と `g` 自体を同一視するわけではない。外側の変数を参照する式では
+文脈も照合する。[回帰テスト](../test/comparison_cache_test.rb) では、
+別の文脈や異なる `nondep` 指定に同じキーを与えないことを確認する。
+
+| [比較試験](../tools/Limits.lean) | 二つの関数型の違い | 修正前の Ruby | 修正後の Ruby | Lean 4.37.1 |
+| --- | --- | ---: | ---: | ---: |
+| sharedDomain | 同じ let 式 | 29 | 29 | 29 |
+| letDomainName | let の束縛名 | 31 | 29 | 29 |
+| letDomainFlag | let の nondep 指定 | 35 | 35 | 35 |
+| betaDomainName | 型を返す λ 式の束縛名 | 34 | 31 | 31 |

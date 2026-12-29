@@ -48,6 +48,21 @@ class ComparisonCacheTest < Minitest::Test
     assert_nil cache.cached_type(var(0), sibling)
   end
 
+  def test_reduction_shares_renamed_binders_only_in_the_same_scope
+    cache = MiniLean::ComparisonCache.new
+    n = const("Nat")
+    ctx = [n]
+    left = bind(n, var(0), var(0), name: "x")
+    right = bind(n, var(0), var(0), name: "y")
+    refute cache.same_syntax?(left, right)
+    cache.core_head(left, ctx, false) { var(0) }
+    assert_equal var(0), cache.core_head(right, ctx, false) { flunk }
+    cache.reduced_head(left, ctx) { var(0) }
+    assert_equal var(0), cache.reduced_head(right, ctx) { flunk }
+    refute_equal cache.send(:term_key, left, ctx), cache.send(:term_key, right, ctx.dup)
+    refute_equal cache.send(:term_key, left, ctx), cache.send(:term_key, [*right, true], ctx)
+  end
+
   def test_let_names_share_types_without_hiding_invalid_input
     cache = MiniLean::ComparisonCache.new
     n = const("Nat")
