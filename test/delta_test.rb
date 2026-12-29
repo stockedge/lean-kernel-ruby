@@ -36,6 +36,22 @@ class DeltaTest < Minitest::Test
     assert @k.kernel_is_def_eq?(wrap.call("discard", nat(0)), wrap.call("discard", nat(1)))
   end
 
+  def test_stuck_left_projection_defers_right_string_expansion
+    text = const("String")
+    @k.polymorphic("unknownText", [], text)
+    @k.definition("knownText", text, string("abc"), hint: 1)
+    expansions = []
+    @k.define_singleton_method(:expand_string) do |literal|
+      expansions << literal
+      super(literal)
+    end
+
+    left = proj("String", 0, const("unknownText"))
+    right = proj("String", 0, const("knownText"))
+    refute @k.kernel_is_def_eq?(left, right)
+    assert_equal ["abc"], expansions
+  end
+
   def test_nested_projections_share_limits_across_fibers
     box = const("Wrap")
     @k.inductive({ "Wrap" => [sort(1), { "Wrap.mk" => pi(@n, box) }] })

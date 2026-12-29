@@ -80,9 +80,13 @@ module MiniLean
       return subjects unless subjects.is_a?(Array)
 
       a, b = subjects
+      # 左から取り出せなければ対象同士を比較する。ここで右の文字列を
+      # 展開すると、後で射影自体を簡約するときに同じ文字列をもう一度開いてしまう。
       field_a = constructor_field(name, index, a)
-      field_b = constructor_field(name, index, b)
-      return compare_projection_parts(field_a, field_b, ctx) if field_a && field_b
+      if field_a
+        field_b = constructor_field(name, index, b)
+        return compare_projection_parts(field_a, field_b, ctx) if field_b
+      end
 
       compare_projection_parts(a, b, ctx)
     end

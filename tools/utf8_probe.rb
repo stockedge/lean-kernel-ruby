@@ -86,6 +86,20 @@ module Utf8Probe
     end
   end
 
+  def string_projections(k)
+    text = const("String")
+    k.polymorphic("unknownText", [], text)
+    k.definition("knownText", text, string("abc"), hint: 1)
+    unknown = proj("String", 0, const("unknownText"))
+    known = proj("String", 0, const("knownText"))
+    literal = proj("String", 0, string("abc"))
+    [[unknown, known], [known, unknown], [known, literal]].map do |a, b|
+      k.kernel_check(a)
+      k.kernel_check(b)
+      "STRPROJ #{k.kernel_is_def_eq?(a, b)}"
+    end
+  end
+
   def compare
     out, status = Open3.capture2e("lean", "tools/Utf8.lean")
     abort out unless status.success?
@@ -96,6 +110,9 @@ module Utf8Probe
     rows = out.lines.grep(/^UTF8 /)
     abort "incomplete UTF-8 checks" unless rows.size == 15
     k = MiniLean::Prelude.new
+    projections = out.lines.grep(/^STRPROJ /).map(&:strip)
+    abort "string projection mismatch" unless projections == string_projections(k)
+    puts projections
     expected = out.lines.grep(/^(VALID|EXPLICIT) /).map(&:strip)
     begin
       MiniLean::Checker.new.kernel_whnf(proj("String", 0, string("a")))

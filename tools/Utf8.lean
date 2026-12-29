@@ -1,6 +1,21 @@
 import Lean.CoreM
 open Lean
 
+axiom unknownText : String
+def knownText : String := "abc"
+
+#eval show CoreM Unit from do
+  let env ← getEnv
+  let field := fun x => mkProj ``String 0 x
+  let known := field (mkConst ``knownText)
+  let unknown := field (mkConst ``unknownText)
+  let literal := field (mkStrLit "abc")
+  for (a, b) in [(unknown, known), (known, unknown), (known, literal)] do
+    let _ ← ofExceptKernelException (Kernel.check env {} a)
+    let _ ← ofExceptKernelException (Kernel.check env {} b)
+    let same ← ofExceptKernelException (Kernel.isDefEq env {} a b)
+    IO.println s!"STRPROJ {same}"
+
 #eval show CoreM Unit from do
   let env ← getEnv
   for text in ["", "a", "茶🍵"] do
