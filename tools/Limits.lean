@@ -15,6 +15,7 @@ axiom plainMap : ProbeOn probeMap
 axiom expandedMap : ProbeOn (fun x => probeMap x)
 
 def ProbeFn (_ : Nat) : Type := Nat → Nat
+axiom useProbeFn (i : Nat) : ProbeFn i → Nat
 def ProbeOuter (i : Nat) : Type := ProbeFn i
 def ProbeAlias := ProbeOuter
 def ProbeArrow : Type := Nat → Nat
@@ -54,6 +55,10 @@ def concretePair : ProbeTypes := ⟨Nat, Nat⟩
   let combinePair := fun a b => mkApp2 (mkConst ``combine) a b
   let next := mkApp (mkConst ``Nat.succ) x
   let useLocal := fun body => mkApp (mkLambda `x .default n body) z
+  let useProbe := fun i f => mkApp2 (mkConst ``useProbeFn) i f
+  let firstCall := useProbe x id
+  let secondCall := fun i => useLocal (useProbe i (mkLambda `x .default n z))
+  let scopedPair := fun label a b => (label, fn, mkLambda `i .default n (combinePair a b))
   let tagged := tag (tag succ)
   let p := mkConst ``ProbeProp
   let identity := fun a => (mkForall `x .default a a, mkLambda `x .default a x)
@@ -149,6 +154,9 @@ def concretePair : ProbeTypes := ⟨Nat, Nat⟩
     callFn "deltaConstant" (mkApp (mkConst ``ProbeConstant) z),
     ("compareArrow", mkConst ``ProbeArrow, id),
     ("namedArrow", mkConst ``ProbeNamedArrow, id),
+    scopedPair "sameOuter" firstCall (secondCall (mkBVar 1)),
+    scopedPair "sameInner" (secondCall (mkBVar 1)) firstCall,
+    scopedPair "differentLocal" firstCall (secondCall x),
     ("betaNamedArrow", mkApp (mkLambda `T .default (mkSort .one) x)
       (mkForall `x .default (mkConst ``ProbeNat) (mkConst ``ProbeNat)), id),
     ("etaRight", mkApp (mkConst ``ProbeOn) expanded, mkConst ``plainMap),

@@ -168,6 +168,22 @@ module LimitProbe
     calls + comparisons.map do |label, expected|
       decl = { name: "beatProbe", type: expected, hint: :opaque, value: lam(n, var(0)) }
       measure_cost(k, label, :definition, decl)
+    end + scoped_pair_costs(k, n)
+  end
+
+  def scoped_pair_costs(k, n)
+    k.polymorphic("combine", [], pi(n, pi(n, n)))
+    k.polymorphic("useProbeFn", [], pi(n, pi(app(const("ProbeFn"), var(0)), n)))
+    use = const("useProbeFn")
+    first = app(use, var(0), lam(n, var(0)))
+    second = ->(i) { app(lam(n, app(use, i, lam(n, nat(0)))), nat(0)) }
+    nested = second.call(var(1))
+    cases = { sameOuter: [first, nested], sameInner: [nested, first],
+              differentLocal: [first, second.call(var(0))] }
+    cases.map do |label, args|
+      body = lam(n, app(const("combine"), *args))
+      decl = { name: "beatProbe", type: pi(n, n), hint: :opaque, value: body }
+      measure_cost(k, label, :definition, decl)
     end
   end
 

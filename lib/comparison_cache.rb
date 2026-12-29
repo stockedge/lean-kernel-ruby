@@ -174,8 +174,12 @@ module MiniLean
     end
 
     def pair(left, right, context)
-      a, b = [@index.id(left), @index.id(right)].minmax
-      [a, b, @index.context_id(context, a, b)]
+      # 両辺が参照する最も近い束縛は異なることがある。各辺を別々に
+      # 親の文脈へ戻す。判定結果は真偽値なので、戻った段数は保存しない。
+      a, = term_key(left, context)
+      b, = term_key(right, context)
+      # 閉じた式は番号だけ、開いた式は [番号, 文脈]。左右の交換を許す。
+      [Array(a), Array(b)].minmax
     end
   end
 end

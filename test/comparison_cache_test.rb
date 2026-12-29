@@ -97,6 +97,24 @@ class ComparisonCacheTest < Minitest::Test
     assert_equal n, cache.cached_type([*renamed, true], [])
   end
 
+  def test_pair_reuses_only_the_bindings_referenced_on_each_side
+    cache = MiniLean::ComparisonCache.new
+    n = const("Nat")
+    outer = cache.extend_context([], n)
+    middle = cache.extend_context(outer, n)
+    inner = cache.extend_context(middle, n)
+    sibling = cache.extend_context(outer, n)
+    # x と y の比較を記録する。z の内側でも同じ二つを逆順で参照できる。
+    assert cache.equivalent?(var(1), var(0), middle) { true }
+    assert cache.known_equal?(var(1), var(2), inner)
+    refute cache.known_equal?(var(1), var(0), inner)
+    refute cache.known_equal?(var(1), var(0), sibling)
+    # 引数比較の失敗は成功記録と別の表で、同じ束縛規則に従う。
+    refute cache.arguments_match?(var(2), nat(0), inner) { false }
+    refute cache.arguments_match?(nat(0), var(0), outer) { flunk }
+    assert cache.arguments_match?(nat(0), var(0), middle) { true }
+  end
+
   def test_success_lookup_never_records_a_guess
     cache = MiniLean::ComparisonCache.new
     a, b = var(0), nat(0)
