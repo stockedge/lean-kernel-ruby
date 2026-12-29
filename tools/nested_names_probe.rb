@@ -136,11 +136,37 @@ module NestedNamesProbe
     end
   end
 
+  def diagnostic_rows
+    k = MiniLean::Prelude.new
+    t = sort(1)
+    tree = const("DiagTree")
+    induct = ->(*ctors) { [:inductive, { families: { "DiagTree" => [t, ctors] } }] }
+    %w[«a.b» «» «42» «~#a%BBb» «~#~#%25BB» 箱].flat_map do |part|
+      name = "Diag.#{part}"
+      ctor = [name, tree]
+      cases = {
+        duplicate: induct.call(ctor, ctor),
+        return: induct.call([name, const("Nat")]),
+        large: induct.call([name, pi(t, tree)]),
+        reserved: induct.call([name, const("_nested.X")]),
+        level: [:axiom, { name: "DiagA", type: sort(name.to_sym) }],
+        repeat: [:axiom, { name: "DiagA", type: t, levels: [name.to_sym] * 2 }]
+      }
+      cases.map do |label, (kind, data)|
+        k.add_decl_core(kind, **data)
+        raise "accepted #{label} #{name}"
+      rescue MiniLean::Error => error
+        raise unless error.kind == :other
+        "NESTNAME diagnostic #{label} #{error.message}"
+      end
+    end
+  end
+
   def compare
     output, status = Open3.capture2e("lean", File.join(__dir__, "NestedNames.lean"))
     abort output unless status.success?
     expected = output.lines.grep(/^NESTNAME /).map(&:strip)
-    actual = rows + snapshot_rows + flag_rows + level_rows + order_rows + hash_rows
+    actual = rows + snapshot_rows + flag_rows + level_rows + order_rows + hash_rows + diagnostic_rows
     abort "Lean #{expected} Ruby #{actual}" unless expected == actual
     puts actual
   end

@@ -109,7 +109,7 @@ module MiniLean
       args.each do |argument|
         map_vars(argument) do |i, depth|
           if i >= depth
-            raise Error, "invalid nested inductive datatype '#{head[1]}', " \
+            raise Error, "invalid nested inductive datatype '#{Names.kernel_display(head[1])}', " \
                          "nested inductive datatypes parameters cannot contain local variables."
           end
           var(i)

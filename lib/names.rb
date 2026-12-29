@@ -4,6 +4,15 @@ module MiniLean
   module Names
     module_function
 
+    # C++ の display_name_core に合わせる。空文字だけは引用符を残す。
+    # 表示すると成分の境界が失われるので、環境のキーには使わない。
+    def kernel_display(name)
+      text = name.to_s
+      return text unless text.include?("«")
+
+      components(text).map { |part| part == "" ? "«»" : part }.join(".")
+    end
+
     # カーネルの name::cmp_core は根から順に、成分の種類と値を比較する。
     def lexical_key(parts)
       parts.map { |part| [part.is_a?(Integer) ? 0 : 1, part] }

@@ -155,7 +155,7 @@ module MiniLean
           valid = Levels.match_parameters?(head[2], levels) && depth >= count && args.size >= count &&
                   count.times.all? { |i| args[i] == var(depth - 1 - i) }
           unless valid
-            raise Error, "invalid occurrence of datatype '#{head[1]}' being declared: " \
+            raise Error, "invalid occurrence of datatype '#{Names.kernel_display(head[1])}' being declared: " \
                          "it must be applied to the parameters and universe levels of the mutual declaration"
           end
           args = args.drop(count)
@@ -224,7 +224,7 @@ module MiniLean
         family = group.fetch(index)
         seen = {}
         constructors.each do |name, type|
-          raise Error, "duplicate constructor name '#{name}'" if seen.key?(name)
+          raise Error, "duplicate constructor name '#{Names.kernel_display(name)}'" if seen.key?(name)
           seen[name] = true
           check_name(name)
           # 同じコンストラクタ内では、引数と戻り値に現れる T α の検査結果を共有する。
@@ -305,7 +305,7 @@ module MiniLean
           unless equal_terms?(actual, expected)
             raise Error, "parameters of all inductive datatypes must match" if family_header
             if constructor
-              raise Error, "arg ##{i + 1} of '#{constructor}' does not match inductive datatypes parameters'"
+              raise Error, "arg ##{i + 1} of '#{Names.kernel_display(constructor)}' does not match inductive datatypes parameters'"
             end
             raise Error, "parameter mismatch"
           end
@@ -377,17 +377,17 @@ module MiniLean
       end
       # 宣言の検査には注釈を含む元の型を使う。先行引数は局所変数なので注釈を外す。
       declared_domains.each_with_index do |domain, position|
-        display = name.include?("«") ? Names.components(name).join(".") : name
+        display = Names.kernel_display(name)
         argument = "arg ##{params.size + position + 1} of '#{display}'"
         u = field_level(params + fields.take(position), domain)
         unless Levels.zero?(owner.level) || Levels.leq?(u, owner.level)
-          raise Error, "universe level of type_of(arg ##{params.size + position + 1}) of '#{name}' " \
+          raise Error, "universe level of type_of(arg ##{params.size + position + 1}) of '#{display}' " \
                        "is too big for the corresponding inductive datatype"
         end
         check_positivity(domain, group, params, levels, argument) unless @safety == :unsafe
       end
       target, indices = family_use(result, group, params, levels)
-      raise Error, "invalid return type for '#{name}'" unless target == owner
+      raise Error, "invalid return type for '#{Names.kernel_display(name)}'" unless target == owner
       Branch.new(name, fields, indices, nil, declared_domains)
     end
 

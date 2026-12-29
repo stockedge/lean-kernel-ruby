@@ -106,3 +106,24 @@ private def arrow (a b : Expr) := mkForall `x .default a b
                 Name.num `A (2^64), Name.str .anonymous "12345678", Name.str .anonymous "箱"]
   for n in names do
     IO.println s!"NESTNAME hash {n} {n.hash}"
+
+-- kernel_exception の文字列に書かれる名前と、環境のキーを区別する。
+#eval show CoreM Unit from do
+  let env := (← getEnv).toKernelEnv
+  let u := mkSort .one
+  let tree := mkConst `DiagTree
+  for part in ["a.b", "", "42", "a»b", "~#%BB", "箱"] do
+    let n := Name.str `Diag part
+    let ctor := Constructor.mk n tree
+    let induct := fun cs => Declaration.inductDecl [] 0 [⟨`DiagTree, u, cs⟩] false
+    let cases := [
+      ("duplicate", induct [ctor, ctor]),
+      ("return", induct [⟨n, mkConst ``Nat⟩]),
+      ("large", induct [⟨n, arrow u tree⟩]),
+      ("reserved", induct [⟨n, mkConst `_nested.X⟩]),
+      ("level", Declaration.axiomDecl ⟨⟨`DiagA, [], mkSort (.param n)⟩, false⟩),
+      ("repeat", Declaration.axiomDecl ⟨⟨`DiagA, [n,n], u⟩, false⟩)]
+    for (label, decl) in cases do
+      let .error (.other msg) := env.addDeclCore 0 1000 decl none
+        | throwError "expected kernel message for {label} {n}"
+      IO.println s!"NESTNAME diagnostic {label} {msg}"

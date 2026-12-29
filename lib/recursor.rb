@@ -115,7 +115,7 @@ module MiniLean
         reduced = whnf(term, context)
         actual = known_type(reduced, context)
         unless equal_terms?(actual, expected, context)
-          raise Error, "generated recursor computation rule for '#{name}' is not type-preserving"
+          raise Error, "generated recursor computation rule for '#{Names.kernel_display(name)}' is not type-preserving"
         end
       end
     end

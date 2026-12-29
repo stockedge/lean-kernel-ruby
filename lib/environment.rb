@@ -270,7 +270,7 @@ module MiniLean
           name, fields = mutual_entry(entry, safety, levels)
           type = fields.first
           if seen.key?(name)
-            raise Error, "invalid mutual definition, duplicate declaration name '#{name}'"
+            raise Error, "invalid mutual definition, duplicate declaration name '#{Names.kernel_display(name)}'"
           end
           seen[name] = true
           check_name(name)
@@ -456,7 +456,7 @@ module MiniLean
       duplicate = levels.find { |name| counts[name] > 1 }
       return unless duplicate
 
-      raise Error, "failed to add declaration to environment, duplicate universe level parameter: '#{duplicate}'"
+      raise Error, "failed to add declaration to environment, duplicate universe level parameter: '#{Names.kernel_display(duplicate)}'"
     end
 
     def check_name(name)
@@ -468,7 +468,7 @@ module MiniLean
     def validate_level(level)
       names = Levels.params(level)
       unknown = names.find { |name| !@params.include?(name) } if @params
-      raise Error, "invalid reference to undefined universe level parameter '#{unknown}'" if unknown
+      raise Error, "invalid reference to undefined universe level parameter '#{Names.kernel_display(unknown)}'" if unknown
     end
 
     def lookup(key, body: false, infer_only: false)
@@ -506,7 +506,7 @@ module MiniLean
     end
 
     def wrong_level_count(name, expected, actual)
-      raise Error, "incorrect number of universe levels parameters for '#{name}', " \
+      raise Error, "incorrect number of universe levels parameters for '#{Names.kernel_display(name)}', " \
                    "##{expected} expected, ##{actual} provided"
     end
 
@@ -516,9 +516,9 @@ module MiniLean
       # unfold_definition_core は本体を開くだけで、安全性を再検査しない。
       if restriction && !infer_only && !body && @safety != :unsafe && @safety != restriction
         if restriction == :unsafe
-          raise Error, "invalid declaration, it uses unsafe declaration '#{name}'"
+          raise Error, "invalid declaration, it uses unsafe declaration '#{Names.kernel_display(name)}'"
         end
-        raise Error, "invalid declaration, safe declaration must not contain partial declaration '#{name}'"
+        raise Error, "invalid declaration, safe declaration must not contain partial declaration '#{Names.kernel_display(name)}'"
       end
       if restriction && body && @remaining_delta && !@reducing
         raise Error, "recursive unfolding limit reached" if @remaining_delta.zero?

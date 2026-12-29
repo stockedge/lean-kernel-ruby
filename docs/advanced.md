@@ -8448,3 +8448,28 @@ flowchart TD
 `ruby tools/nested_names_probe.rb` は通常の例に加え、型引数に
 `NameTree → Nat` を渡す例も検査します。後者では関数の引数側に再帰先が現れるため、
 正値性のエラーに表示された補助構成子の名前まで比較できます。
+
+### エラー文から元の名前を復元できない理由
+
+`Diag.«a.b»` の末尾はドットを含む一つの成分です。
+`Diag.a.b` とは別の定数として登録でき、それぞれに別の型を持たせられます。
+ところが C++ の `display_name_core` は、文字列の成分を空文字のときだけ
+引用します。次の二つの名前は、エラー文の中では同じに見えます。
+
+```mermaid
+flowchart LR
+  A["Diag.«a.b»"] --> B["環境で検索 → Sort 1"]
+  C["Diag.a.b"] --> D["環境で検索 → Nat"]
+  A --> E["Names.kernel_display"]
+  C --> E
+  E --> F["エラー文の表示はどちらも Diag.a.b"]
+```
+
+このため [名前の表示処理](../lib/names.rb) はメッセージを作る時点で呼びます。
+例えば `Diag.«42»` の表示は `Diag.42` ですが、検索には文字列の
+`42` と数値の `42` の区別が必要です。空文字の `Diag.«»` は引用符が残ります。
+
+`ruby test/nested_test.rb -n /kernel_display/` で図の例を実行できます。
+`ruby tools/nested_names_probe.rb` の `NESTNAME diagnostic` では、
+構成子名の重複、戻り値の誤り、宇宙の上限超過、予約名の参照、
+宇宙パラメータの未宣言と重複について、6種類の名前で公式のエラー文と照合します。

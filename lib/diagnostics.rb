@@ -223,7 +223,7 @@ module MiniLean
       reject(:declHasFVars, "free variable in #{name}", name: name, term: term) if free
       reject(:other, LOOSE_VARIABLE, name: name, term: term) if loose
       if reserved
-        reject(:other, "invalid declaration '#{name}', it uses the reserved prefix '_nested'", name: name, term: term)
+        reject(:other, "invalid declaration '#{Names.kernel_display(name)}', it uses the reserved prefix '_nested'", name: name, term: term)
       end
     end
   end

@@ -12,6 +12,20 @@ class NestedTest < Minitest::Test
     @n = const("Nat")
   end
 
+  def test_kernel_display_does_not_merge_declaration_names
+    quoted = "Diag.«a.b»"
+    path = "Diag.a.b"
+    assert_equal path, MiniLean::Names.kernel_display(quoted)
+    assert_equal "Diag.«»", MiniLean::Names.kernel_display("Diag.«»")
+    assert_equal "Diag.a»b", MiniLean::Names.kernel_display("Diag.«~#a%BBb»")
+    env = @k.add_decl_core(:axiom, name: quoted, type: sort(1))
+    env = env.add_decl_core(:axiom, name: path, type: @n)
+    assert_equal sort(1), env.kernel_check(const(quoted))
+    assert_equal @n, env.kernel_check(const(path))
+    error = assert_raises(MiniLean::Error) { env.kernel_check(const(quoted, 0)) }
+    assert_equal "incorrect number of universe levels parameters for 'Diag.a.b', #0 expected, #1 provided", error.message
+  end
+
   def test_restored_arguments_are_checked_in_auxiliary_name_order
     rows = NestedNamesProbe.order_rows
     assert_equal 25, rows.size
