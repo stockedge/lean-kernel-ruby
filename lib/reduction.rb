@@ -193,8 +193,9 @@ module MiniLean
     def compare_binders(left, right, ctx)
       tag = left.first
       while [left, right] in [[^tag, d, x, *], [^tag, e, y, *]]
-        return false unless equal_terms?(d, e, ctx)
-        ctx = [d, *ctx]
+        # 同じ構文なら比較器に再入しない。局所変数には右辺の型を使う。
+        return false unless @comparisons.same_syntax?(d, e) || equal_terms?(d, e, ctx)
+        ctx = [e, *ctx]
         left, right = x, y
       end
       equal_terms?(left, right, ctx)
@@ -322,7 +323,7 @@ module MiniLean
       in ["let", _, _, _, *]
         infer_let(term, ctx, infer_only: true)
       in ["mdata", _, body]
-        under_metadata(body) { |inner| known_type(inner, ctx) }
+        infer_metadata(body, ctx, infer_only: true)
       else
         # 原子式の規則は共通。known_type の入口で既に一回数えている。
         infer_core(term, ctx)

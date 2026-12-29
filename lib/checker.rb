@@ -129,19 +129,23 @@ module MiniLean
     private
 
     # 注釈の列を反復で降り、型が確定してから途中の各式にも記録する。
-    def infer_metadata(body, context)
+    def infer_metadata(body, context, infer_only: false)
       depth = @budget&.depth
       pending = []
       while body in ["mdata", _, _]
         @budget&.enter
-        cached = @comparisons&.cached_type(body, context)
+        cached = @comparisons&.cached_type(body, context, infer_only: infer_only)
         break if cached
         pending << body
         body = body[2]
       end
-      result = cached || infer(body, context)
+      result = cached || (infer_only ? known_type(body, context) : infer(body, context))
       pending.reverse_each do |node|
-        @comparisons&.inferred_type(node, context) { result }
+        if infer_only
+          @comparisons.known_type(node, context) { result }
+        else
+          @comparisons&.inferred_type(node, context) { result }
+        end
       end
       result
     ensure

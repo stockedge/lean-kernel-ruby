@@ -28,6 +28,8 @@ module LimitProbe
     k = MiniLean::Prelude.new
     n, x, z = const("Nat"), var(0), nat(0)
     k.declare("combine", pi(n, pi(n, n)))
+    prop = const("ProbeProp")
+    k.declare("ProbeProp", sort(0))
     borrowed = ["mdata", { borrowed: true }, n]
     k = k.add_decl_without_checking(:axiom, name: "Nat.add", type: pi(borrowed, pi(borrowed, n)))
     succ = app(const("Nat.succ"), z)
@@ -46,18 +48,24 @@ module LimitProbe
       innerFirst: [n, app(const("combine"), tagged, tag.call(tagged))],
       outerFirst: [n, app(const("combine"), tag.call(tagged), tagged)],
       sameTag: [n, twice.call(tagged)],
-      taggedType: [pi(tag.call(n), n), lam(tag.call(n), x)]
+      twoDomains: [pi(n, pi(tag.call(n), n)), lam(n, lam(tag.call(n), x))],
+      taggedType: [pi(tag.call(n), n), lam(tag.call(n), x)],
+      opaqueId: [pi(tag.call(n), tag.call(n)), lam(tag.call(n), x), :opaque],
+      proofId: [pi(prop, prop), lam(prop, x), :theorem],
+      taggedProof: [pi(tag.call(prop), tag.call(prop)), lam(tag.call(prop), x), :theorem]
     }
-    cases.map do |label, (type, value)|
-      decl = { name: "beatProbe", type: type, value: value, hint: :opaque }
+    cases.map do |label, (type, value, kind)|
+      kind ||= :definition
+      decl = { name: "beatProbe", type: type, value: value }
+      decl[:hint] = :opaque if kind == :definition
       cost = Thread.new do
-        k.add_decl_core(:definition, **decl)
+        k.add_decl_core(kind, **decl)
         MiniLean::Budget.kernel_counter.total
       end.value
       # 各スレッドの累積カウンタをゼロから始め、境界の両側を検査する。
       [cost - 1, cost].zip(%w[timeout ok]).each do |limit, expected|
         actual = Thread.new do
-          outcome { k.add_decl_core(:definition, **decl, max_heartbeats: limit) }
+          outcome { k.add_decl_core(kind, **decl, max_heartbeats: limit) }
         end.value
         raise "#{label} at #{limit}: expected #{expected}, got #{actual}" unless actual == expected
       end

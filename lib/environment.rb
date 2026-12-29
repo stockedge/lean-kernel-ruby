@@ -224,14 +224,18 @@ module MiniLean
       check_name(name)
       validate_parameters(levels)
       with_levels(levels) do
-        validate_closed(name, type)
-        unless Levels.equal?(universe(type), 0)
-          reject(:thmTypeIsNotProp, "expected proposition", name: name, term: type)
-        end
-        [proof, *alternatives].each do |candidate|
-          raise Error, "missing proof" if candidate.nil?
-          validate_closed(name, candidate)
-          check(candidate, type, mismatch_kind: :declTypeMismatch)
+        with_comparisons do
+          validate_closed(name, type)
+          universe(type)
+          # 公式の is_prop は検査後に推論専用の表で Sort を求め直す。
+          unless Levels.equal?(known_sort(type, []), 0)
+            reject(:thmTypeIsNotProp, "expected proposition", name: name, term: type)
+          end
+          [proof, *alternatives].each do |candidate|
+            raise Error, "missing proof" if candidate.nil?
+            validate_closed(name, candidate)
+            check(candidate, type, mismatch_kind: :declTypeMismatch)
+          end
         end
       end
       @schemes[name] = [levels.dup.freeze, type, proof]

@@ -8,6 +8,7 @@ private def outcome : Except Kernel.Exception Environment → String
 
 -- Nat.add の引数には borrowed 注釈が付く。注釈の影響を分けて測る。
 axiom combine : Nat → Nat → Nat
+axiom ProbeProp : Prop
 
 #eval show CoreM Unit from do
   let env ← getEnv
@@ -24,6 +25,8 @@ axiom combine : Nat → Nat → Nat
   let tag := fun e => Expr.mdata ⟨[(`flag, .ofBool true)]⟩ e
   let combinePair := fun a b => mkApp2 (mkConst ``combine) a b
   let tagged := tag (tag succ)
+  let p := mkConst ``ProbeProp
+  let identity := fun a => (mkForall `x .default a a, mkLambda `x .default a x)
   let cases := [
     ("lambda", fn, id), ("apply", n, mkApp id z), ("let", n, letx succ x),
     ("shared", n, twice succ), ("nested", n, twice (twice succ)),
@@ -34,11 +37,20 @@ axiom combine : Nat → Nat → Nat
     ("innerFirst", n, combinePair tagged (tag tagged)),
     ("outerFirst", n, combinePair (tag tagged) tagged),
     ("sameTag", n, twice tagged),
+    ("twoDomains", mkForall `a .default n (mkForall `b .default (tag n) n),
+      mkLambda `a .default n (mkLambda `b .default (tag n) x)),
     ("taggedType", mkForall `x .default (tag n) n, mkLambda `x .default (tag n) x)]
-  for (label, type, value) in cases do
-    let decl := Declaration.defnDecl {
+  let definitions := cases.map fun (label, type, value) =>
+    (label, Declaration.defnDecl {
       name := `beatProbe, levelParams := [], type, value,
-      hints := .opaque, safety := .safe }
+      hints := .opaque, safety := .safe })
+  let thm := fun a => Declaration.thmDecl {
+    name := `beatProbe, levelParams := [], type := (identity a).1, value := (identity a).2 }
+  let opq := Declaration.opaqueDecl {
+    name := `beatProbe, levelParams := [], type := (identity (tag n)).1,
+    value := (identity (tag n)).2, isUnsafe := false }
+  for (label, decl) in definitions ++ [
+      ("opaqueId", opq), ("proofId", thm p), ("taggedProof", thm (tag p))] do
     for b in [1:51] do
       let result := (Task.spawn (prio := .dedicated) fun _ =>
         outcome (env.addDeclCore b.toUSize 100000 decl none)).get

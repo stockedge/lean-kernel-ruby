@@ -55,7 +55,8 @@ class ResourceTest < Minitest::Test
   def test_cached_arguments_and_binders_match_lean_heartbeat_boundaries
     expected = { lambda: 7, apply: 8, let: 10, shared: 12, nested: 18, letShared: 16,
                  body: 16, shadow: 13, dependent: 9, borrowed: 17,
-                 innerFirst: 15, outerFirst: 15, sameTag: 14, taggedType: 15 }
+                 innerFirst: 15, outerFirst: 15, sameTag: 14, twoDomains: 17, taggedType: 15,
+                 opaqueId: 8, proofId: 10, taggedProof: 12 }
     rows = expected.map { |name, beats| "COST #{name} #{beats} ok" }
     assert_equal rows, LimitProbe.expression_costs
   end

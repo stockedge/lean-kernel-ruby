@@ -20,8 +20,9 @@ module MiniLean
       @types[term_key(term, context)] ||= yield
     end
 
-    def cached_type(term, context)
-      @types[term_key(term, context)]
+    def cached_type(term, context, infer_only: false)
+      cache = infer_only ? @known : @types
+      cache[term_key(term, context)]
     end
 
     def closed_at?(term, depth) = @index.closed_at?(term, depth)
@@ -29,8 +30,7 @@ module MiniLean
     def has_local?(term) = @index.has_local?(term)
 
     def known_type(term, context)
-      key = term_key(term, context)
-      @types[key] || (@known[key] ||= yield)
+      @known[term_key(term, context)] ||= yield
     end
 
     # 深い再帰では未計算の子を先に解く。親を再実行するとき、子は表から読める。
