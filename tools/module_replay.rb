@@ -7,6 +7,7 @@ require_relative "../lib/checker"
 require_relative "signature"
 require_relative "module_nodes"
 require_relative "module_export"
+require_relative "import_conflicts"
 
 # 公式モジュールの宣言を空の環境から再構築する。依存先を飛ばして公理化しない。
 class ModuleReplay
@@ -15,24 +16,21 @@ class ModuleReplay
   # 同じ命題に複数の証明が付く場合は、登録前にすべての証明を検査する。
   def self.merge_modules(rows)
     groups = rows.group_by { |_, entry| entry.fetch("name") }
+    conflicts = ImportConflicts.new(groups)
     groups.map do |name, candidates|
       source = rows.proof_source(name) if rows.is_a?(ModuleExport)
       public_source = rows.proof_source(name, exporting: true) if rows.is_a?(ModuleExport)
       by_source = candidates.to_h
       raise "duplicate declaration in one module: #{name}" unless by_source.size == candidates.size
 
-      selected = source ? by_source.fetch(source) : candidates.last.last
+      winner = conflicts.resolve(name, by_source.values)
+      selected = source ? by_source.fetch(source) : winner
       published = public_source ? by_source.fetch(public_source) : selected
       raise "wrong imported proof: #{name}" if selected["differentProof"]
       raise "wrong public proof: #{name}" if published["differentPublicProof"]
-      alternatives = by_source.values.reject { |entry| entry == selected }.uniq
+      # 公理には検査する証明がない。定理と重なれば定理の証明を必ず検査する。
+      alternatives = by_source.values.select { |entry| entry["kind"] == "theorem" && entry != selected }.uniq
       next selected if alternatives.empty?
-
-      metadata = %w[type body nodes deps differentProof differentPublicProof]
-      alternatives.each do |entry|
-        compatible = selected["kind"] == "theorem" && selected.except(*metadata) == entry.except(*metadata)
-        raise "conflicting declaration: #{name}" unless compatible
-      end
 
       deps = [selected, *alternatives].flat_map { |entry| entry.fetch("deps") }.uniq
       merged = selected.merge("deps" => deps, "alternatives" => alternatives)
@@ -324,7 +322,9 @@ class ModuleReplay
     if kind == "theorem"
       alternatives = entry.fetch("alternatives", []).map do |row|
         other = signature(row)
-        raise "conflicting theorem type" unless sig.type == other.type
+        unless MiniLean::ComparisonCache.new.alpha_equal?(sig.type, other.type)
+          raise "conflicting theorem type"
+        end
         other.proof
       end
       @checker.theorem(sig.name, sig.type, sig.proof, levels: sig.params,

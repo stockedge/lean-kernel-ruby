@@ -189,6 +189,9 @@ CodegenNameProbe.compare
 require_relative "import_graph_probe"
 ImportGraphProbe.compare
 
+require_relative "import_conflicts_probe"
+ImportConflictsProbe.compare
+
 require_relative "extension_probe"
 ExtensionProbe.compare
 

@@ -1,0 +1,70 @@
+# frozen_string_literal: true
+
+require "tmpdir"
+require_relative "module_replay"
+
+module ImportConflictsProbe
+  module_function
+
+  CASES = {
+    "Explicit" => "theorem shared (P : Prop) (h : P) : P := h",
+    "Implicit" => "theorem shared {Q : Prop} (q : Q) : Q := q",
+    "Signature" => "axiom shared (P : Prop) (h : P) : P",
+    "UnsafeSig" => "unsafe axiom shared (P : Prop) (h : P) : P",
+    "DataA" => "axiom shared : Prop", "DataB" => "axiom shared : Prop",
+    "DefA" => "def shared : Prop → Prop := fun x => x",
+    "DefB" => "def shared : Prop → Prop := fun x => x",
+    "PredA" => "axiom shared (P : Prop) : Holds P",
+    "PredB" => "axiom shared (Q : Prop) : Holds Q",
+    "LevelA" => "axiom shared.{u} : Sort u",
+    "LevelB" => "axiom shared.{v} : Sort v"
+  }.freeze
+
+  def lean(dir, *args)
+    env = { "LEAN_PATH" => [dir, ENV["LEAN_PATH"]].compact.join(File::PATH_SEPARATOR),
+            "CONFLICT_MODULES" => CASES.keys.join(" ") }
+    out, status = Open3.capture2e(env, "lean", *args, chdir: dir)
+    raise out unless status.success?
+    out
+  end
+
+  def observations(dir)
+    sources = { "Common" => "axiom Holds : Prop → Prop" }.merge(CASES)
+    sources.each do |name, body|
+      header = name == "Common" ? "prelude" : "prelude\nimport Common"
+      File.write(File.join(dir, "#{name}.lean"), "#{header}\n#{body}\n")
+      lean(dir, "-o", "#{name}.olean", "#{name}.lean")
+    end
+    parts = %w[Export ImportConflicts].map { |n| File.read(File.join(__dir__, "#{n}.lean"), encoding: "UTF-8") }
+    File.write(File.join(dir, "Observe.lean"), (["import Lean.CoreM"] + parts).join("\n"))
+    lean(dir, "Observe.lean").lines
+  end
+
+  def compare
+    lines = Dir.mktmpdir("lean-imports") { |dir| observations(dir) }
+    entries = lines.grep(/^ONE /).to_h do |line|
+      _, source, json = line.split(" ", 3)
+      [source, JSON.parse(json)]
+    end
+    predicate = { "name" => "Holds", "kind" => "axiom", "levels" => [], "deps" => [],
+                  "type" => ["pi", ["sort", 0], ["sort", 0]] }
+    pairs = lines.grep(/^PAIR /).map do |line|
+      _, a, b, json = line.split(" ", 4)
+      expected = JSON.parse(json)
+      rows = [["Common", predicate], [a, entries.fetch(a)], [b, entries.fetch(b)]]
+      begin
+        selected = ModuleReplay.merge_modules(rows).last
+      rescue RuntimeError => error
+        raise unless error.message == "conflicting declaration: shared"
+        selected = nil
+      end
+      actual = selected&.except("alternatives", "exportedAlternative")
+      raise "#{a} #{b}: Lean #{expected.inspect}, Ruby #{actual.inspect}" unless expected == actual
+      [a, b]
+    end
+    raise "missing import comparisons" unless pairs == CASES.keys.permutation(2).to_a
+    puts "IMPORTCONFLICT #{pairs.size} ordered pairs"
+  end
+end
+
+ImportConflictsProbe.compare if $PROGRAM_NAME == __FILE__

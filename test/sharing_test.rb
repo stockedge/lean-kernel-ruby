@@ -183,8 +183,9 @@ class SharingTest < Minitest::Test
   def test_lazy_node_tables_compare_content_and_detect_replaced_exports
     Tempfile.create("module") do |file|
       rows = %w[A B].map do |source|
-        [source, { "name" => "命題", "kind" => "axiom", "levels" => [],
-                   "type" => ["ref", 0], "nodes" => [sort(0)], "deps" => [] }]
+        [source, { "name" => "命題", "kind" => "theorem", "levels" => [],
+                   "type" => ["ref", 0], "nodes" => [pi(sort(0), pi(var(0), var(1)))],
+                   "body" => lam(sort(0), lam(var(0), var(0))), "deps" => [] }]
       end
       file.binmode
       rows.each { |row| file.write(JSON.generate(row) + "\r\n") }
@@ -192,7 +193,7 @@ class SharingTest < Minitest::Test
       entries = ModuleReplay.merge_modules(ModuleNodes.read_rows(file.path))
       assert_equal 1, entries.size
       replay = ModuleReplay.new(entries)
-      assert_equal ["assumed"], replay.run.fetch("命題")
+      assert_equal ["checked"], replay.run.fetch("命題")
 
       file.truncate(0)
       result = ModuleReplay.new(entries).run.fetch("命題")
@@ -336,6 +337,6 @@ class SharingTest < Minitest::Test
     rows.last.last["body"] = sort(0)
     assert_equal "failed", run.call.fetch("t").first
     rows.last.last["type"] = sort(1)
-    assert_equal ["failed", "conflicting theorem type"], run.call.fetch("t")
+    assert_raises(RuntimeError) { run.call }
   end
 end

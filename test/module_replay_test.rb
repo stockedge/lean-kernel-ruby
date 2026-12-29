@@ -394,10 +394,45 @@ class ModuleReplayTest < Minitest::Test
     assert_equal "wrong public proof: t", error.message
   end
 
-  def test_merge_only_identical_entries_from_distinct_modules
+  def test_theorem_import_compares_binders_and_keeps_the_checked_proof
+    type = pi(sort(0), pi(var(0), var(1)), name: "P")
+    proof = lam(sort(0), lam(var(0), var(0)))
+    implicit = pi(sort(0), type[2], name: "Q", info: :implicit)
+    first = row("t", "theorem", type, proof)
+    second = first.merge("type" => implicit)
+    axiom = row("t", "axiom", implicit)
+    [[first, second], [first, axiom], [axiom, first]].each do |a, b|
+      replay = ModuleReplay.from_export([["A", a], ["B", b]])
+      assert_equal ["checked"], replay.run.fetch("t")
+      assert_equal proof, replay.checker.find_constant("t").value
+      assert_equal(b == second ? implicit : type, replay.checker.find_constant("t").type)
+    end
+    [axiom.merge("unsafe" => true), second.merge("group" => %w[t u]),
+     second.merge("levels" => ["u"]), second.merge("type" => ["mdata", [], type])].each do |bad|
+      assert_raises(RuntimeError) { ModuleReplay.merge_modules([["A", first], ["B", bad]]) }
+    end
+  end
+
+  def test_duplicate_axioms_require_a_fully_applied_predicate
+    predicate = row("Holds", "axiom", pi(sort(0), sort(0)))
+    claim = row("claim", "axiom", pi(sort(0), app(const("Holds"), var(0))), nil, ["Holds"])
+    merge = lambda do |a, b|
+      ModuleReplay.merge_modules([["Base", predicate], ["A", a], ["B", b]])
+    end
+    assert_equal [predicate, claim], merge.call(claim, claim)
+    assert_raises(RuntimeError) { merge.call(claim, claim.merge("unsafe" => true)) }
+    [const("Holds"), app(const("Holds"), sort(0), sort(0)), const("Missing")].each do |type|
+      bad = claim.merge("type" => type)
+      assert_raises(RuntimeError) { merge.call(bad, bad) }
+    end
+  end
+
+  def test_identical_data_axioms_and_definitions_still_conflict
     entry = row("A", "axiom", sort(1))
     rows = [["First", entry], ["Second", entry.dup]]
-    assert_equal [entry], ModuleReplay.merge_modules(rows)
+    assert_raises(RuntimeError) { ModuleReplay.merge_modules(rows) }
+    definition = row("id", "definition", pi(sort(0), sort(0)), lam(sort(0), var(0)))
+    assert_raises(RuntimeError) { ModuleReplay.merge_modules([["A", definition], ["B", definition]]) }
     assert_raises(RuntimeError) { ModuleReplay.merge_modules(rows + [rows.first]) }
     rows.last.last["type"] = sort(0)
     assert_raises(RuntimeError) { ModuleReplay.merge_modules(rows) }
