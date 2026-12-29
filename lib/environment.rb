@@ -425,9 +425,9 @@ module MiniLean
 
       # キャッシュを使う場合も、上の安全性検査と展開回数の記録は毎回行う。
       if body && @comparisons
-        @comparisons.unfolded_body(key) { Levels.replace(result, params.zip(levels).to_h) }
+        @comparisons.unfolded_body(key) { Levels.replace(result, Levels.substitution(params, levels, @params)) }
       else
-        Levels.replace(result, params.zip(levels).to_h)
+        Levels.replace(result, Levels.substitution(params, levels, @params))
       end
     end
 

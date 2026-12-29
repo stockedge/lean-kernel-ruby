@@ -1,3 +1,20 @@
+@[noinline] private def freshLevelParam (n : Name) : Level := .param n
+
+-- 同じパラメータを再利用した枝と、別のパラメータを代入した枝の構文を比較する。
+#eval show IO Unit from do
+  let env ← mkEmptyEnvironment
+  let u := Level.param `u
+  let v := Level.param `v
+  let raw := Level.max u .zero
+  let decl := Declaration.axiomDecl {
+    name := `RawLevel, levelParams := [`u, `v], type := mkSort (.imax raw v), isUnsafe := false }
+  let .ok base := env.addDeclCore 0 10000 decl none | throw <| IO.userError "RawLevel"
+  for (a, b) in [(u, v), (u, .param `w), (.param `w, v), (.one, .zero),
+                 (freshLevelParam `u, freshLevelParam `v)] do
+    let .ok ty := Kernel.check base {} (mkConst `RawLevel [a, b])
+      | throw <| IO.userError "RawLevel check"
+    IO.println s!"SUBST {ty == mkSort (.imax raw b)} {ty == mkSort (.imax a b)} {ty == mkSort .zero}"
+
 -- 抽象的な宇宙レベルのまま比較する。具体的な自然数には代入しない。
 -- フィールドの宇宙が許されるかは、実際の帰納型宣言で調べる。
 private def acceptsField (env : Kernel.Environment) (a b : Level) : Bool := Id.run do

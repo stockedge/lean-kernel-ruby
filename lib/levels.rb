@@ -394,14 +394,31 @@ module MiniLean
       memo.fetch(tree)
     end
 
-    def replace_level(level, mapping)
-      return mapping.fetch(level, level) unless level.is_a?(Array)
+    # 宣言をまたぐ同名の変数は、Ruby の Symbol が同一でも別の束縛に属する。
+    # この印は置換表だけに置き、結果の式には残さない。
+    FreshParameter = Data.define(:name)
 
-      # パラメータを含まない部分は正規化せず、元の形を保つ。
+    def substitution(params, arguments, scope)
+      params.zip(arguments).to_h do |name, value|
+        fresh = name.equal?(value) && scope&.include?(name)
+        [name, fresh ? FreshParameter.new(name) : value]
+      end
+    end
+
+    def replace_level(level, mapping)
+      unless level.is_a?(Array)
+        value = mapping.fetch(level, level)
+        return value.is_a?(FreshParameter) ? value.name : value
+      end
+
+      # Lean の update_max と同様、子が変わった節だけを作り直す。
+      # 同じ :u を代入するだけで max u 0 が u に縮むのを防ぐ。
       changed = {}.compare_by_identity
       each_level(level) do |part|
         if part.is_a?(Symbol)
-          changed[part] = mapping.fetch(part, part)
+          replacement = mapping.fetch(part, part)
+          next if replacement.equal?(part)
+          changed[part] = replacement.is_a?(FreshParameter) ? replacement.name : replacement
           next
         end
         next unless part.is_a?(Array) && part.first != :mvar

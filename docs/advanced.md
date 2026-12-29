@@ -6956,3 +6956,38 @@ flowchart TD
 
 [Ruby テスト](../test/delta_test.rb) は文字列の展開回数を記録します。
 `ruby tools/utf8_probe.rb` では [Lean 側](../tools/Utf8.lean) と比較結果を照合します。
+
+## 宇宙レベルを代入するとき、どの枝を作り直すか
+
+`RawLevel.{u, v} : Sort (imax (max u 0) v)` を考えます。
+`max u 0` と `u` は定義的に等価です。しかし、推論結果を Ruby の配列として読むと、
+`[:max, :u, 0]` と `:u` は異なります。そこで、比較時の正規化と代入時の処理を分けます。
+
+```mermaid
+flowchart TD
+  A["max u 0 の u を置換する"] --> B{"同じ変数をそのまま使うか"}
+  B -->|はい| C["両方の子が変わらない"]
+  C --> D["元の max u 0 を返す"]
+  B -->|いいえ| E["新しい変数 w を左の子にする"]
+  E --> F["make_max で max w 0 を組み直す"]
+  F --> G["結果は w"]
+```
+
+例えば `v` だけを `w` に替えると、左の枝は変わらず `imax (max u 0) w` になります。
+[replace_level](../lib/levels.rb) の `changed` は、作り直す必要のある節だけを記録します。
+Ruby では `assert_same` を使うと、左の配列をそのまま再利用したことまで確認できます。
+
+### 同じ名前でも別の変数になる場合
+
+公式カーネルの [update_max](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel/level.cpp#L268-L275)
+は、置換前後の子が同じオブジェクトかを調べます。別に作った同名の `u` を渡すと、
+左の枝を組み直すので結果は `imax u v` です。
+
+Ruby の `Symbol` だけでは、同じ名前の変数を別々に作ったかどうかを記録できません。
+そこで、単独の `kernel_check` では同名のシンボルを再利用し、別の宣言が
+`with_levels` で束縛した同名の変数には、置換表の中だけで `FreshParameter` の印を付けます。
+これは Ruby 側での表現上の取り決めです。Lean での任意のオブジェクト共有を復元することはできません。
+
+`ruby tools/level_probe.rb` は [Lean の例](../tools/Levels.lean) と
+[Ruby の推論結果](../tools/level_probe.rb) の構文を照合した後、宇宙レベルの等価性と
+帰納型のフィールドとして受理されるかを組ごとに比較します。

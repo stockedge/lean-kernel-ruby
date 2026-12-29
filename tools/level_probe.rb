@@ -53,6 +53,25 @@ module LevelProbe
     puts "COLLISION distinct constants and parameters"
   end
 
+  def compare_substitution(out)
+    checker = MiniLean::Checker.new
+    raw = [:max, :u, 0]
+    checker.polymorphic("RawLevel", %i[u v], sort([:imax, raw, :v]))
+    cases = [[:u, :v], [:u, :w], [:w, :v], [1, 0], [:u, :v, :fresh]]
+    rows = cases.map do |a, b, scope|
+      term = const("RawLevel", a, b)
+      type = if scope == :fresh
+               checker.with_levels(%i[u v]) { checker.infer(term) }
+             else
+               checker.kernel_check(term)
+             end
+      "SUBST #{type == sort([:imax, raw, b])} #{type == sort([:imax, a, b])} #{type == sort(0)}"
+    end
+    expected = out.lines.grep(/^SUBST /).map(&:strip)
+    abort "universe substitution: #{rows} vs #{expected}" unless rows == expected
+    puts rows
+  end
+
   def compare
     FileUtils.mkdir_p("tmp")
     parts = %w[Export Levels].map { |file| File.read("tools/#{file}.lean", encoding: "UTF-8") }
@@ -60,6 +79,7 @@ module LevelProbe
     out, status = Open3.capture2e("lean", "tmp/RunLevels.lean")
     abort out.lines.first(6).join unless status.success?
     compare_names(out)
+    compare_substitution(out)
     compare_collision(out)
     deep = 2048.times.reduce(:u) { |level, _| [:succ, level] }
     replaced = MiniLean::Levels.replace(sort(deep), u: 1)

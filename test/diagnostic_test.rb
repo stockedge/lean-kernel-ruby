@@ -176,6 +176,23 @@ class DiagnosticTest < Minitest::Test
     refute MiniLean::Levels.leq?(field, [:max, :u, :w])
   end
 
+  def test_universe_substitution_preserves_unchanged_branches
+    left = [:max, :u, 0]
+    level = [:imax, left, :v]
+    assert_same level, MiniLean::Levels.replace_level(level, u: :u, v: :v)
+    assert_same level, MiniLean::Levels.replace_level(level, w: 1)
+    result = MiniLean::Levels.replace_level(level, u: :u, v: :w)
+    assert_same left, result[1]
+    assert_equal [:imax, left, :w], result
+    assert_equal :w, MiniLean::Levels.replace_level(left, u: :w)
+    @k.polymorphic("RawLevel", [:u], sort(left))
+    assert_equal sort(left), @k.kernel_check(const("RawLevel", :u))
+    assert_equal sort(:w), @k.kernel_check(const("RawLevel", :w))
+    @k.with_levels([:u]) do
+      assert_equal sort(:u), @k.infer(const("RawLevel", :u))
+    end
+  end
+
   def test_deep_and_shared_universe_levels
     deep = 20_000.times.reduce(:u) { |level, _| [:succ, level] }
     assert_equal [:u], MiniLean::Levels.params(deep)

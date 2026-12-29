@@ -247,7 +247,7 @@ module MiniLean
       return unless recursor_levels_match?(head)
       arguments = args.take(rec.prefix) + fields
       body = rule.fetch(:rhs)
-      levels = @schemes.fetch(head[1]).first.zip(head[2]).to_h
+      levels = Levels.substitution(@schemes.fetch(head[1]).first, head[2], @params)
       # 公式の計算規則は λ 式。実引数を付けて通常の β 簡約に渡す。
       app(Levels.replace(body, levels), *arguments)
     end
