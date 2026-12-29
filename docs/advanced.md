@@ -1316,14 +1316,45 @@ flowchart TD
 ```
 
 ここで `1 = 1` も証明できるが、`0 = 0` とは違う命題だ。
-[compare_proofs](../lib/reduction.rb) はこのとき false を返し、比較を終える。
-左辺が証明でない場合は nil を返す。Ruby の条件式ではどちらも偽になるため、
-呼び出し側は `nil?` で判定する。
+[compare_proofs](../lib/reduction.rb) は二つの命題を `Subcomparison` に入れて返し、
+比較ループが命題の不一致を確認して `false` と判定する。
+左辺が証明でない場合は `nil` を返し、通常の比較を続ける。
 
 テストでは自然数のサイズ上限を小さくする。答えの 8 自体は小さいが、
 べき乗の計算前に使うサイズの見積もりが上限を超える。
 証明を先に簡約すると、この不要な計算で例外になる。命題を先に比べれば
 回数を計算せずに両方の結果が決まる。証明の型検査は比較前に行っている。
+
+### 命題が別の証明を引数に取るとき
+
+次の例では `ha` と `hb` の型はそれぞれ `Q a` と `Q b` です。
+`Q` は証明を引数に取って命題を返す関数です。
+
+```lean
+example (P : Prop) (a b : P) (Q : P → Prop) (ha : Q a) (hb : Q b) :
+    ha = hb := rfl
+```
+
+```mermaid
+flowchart TD
+  A["証明 ha と hb を比較"] --> B["命題 Q a と Q b を比較"]
+  B --> C["関数 Q が共通なので引数 a と b を比較"]
+  C --> D["a と b の型はどちらも P"]
+  D --> E["同じ命題の証明なので a と b は一致"]
+  E --> F["Q a と Q b が一致し、ha と hb も一致"]
+```
+
+この関係を繰り返すと、証明を比較するたびに次の命題の比較が必要になります。
+Ruby では [compare_terms](../lib/reduction.rb) の `pending` 配列に、判定を待つ組を積みます。
+命題の一致が分かったら、配列から逆順に取り出して成功を記録します。
+Ruby の呼び出しを増やさずに、カーネルの深さは一段ずつ数えます。
+
+[比較試験](../tools/Regular.lean) では、左の証明を公理として宣言し、
+右の証明を直前の証明に関数を適用して作ります。
+`ruby tools/regular_probe.rb` の `PROOFCHAIN` 行で、推論した型と左右両向きの
+比較結果、定理の登録結果を確認できます。1,024 段では再帰上限 64 で深さ超過になります。
+65 に上げると、最終段の命題は受理され、初段の命題 `ChainP` にすり替えた宣言は
+型不一致で拒否されます。この数値はこの試験の宣言に対する測定結果です。
 
 ## 44. 不透明な定義の中身を調べる
 
@@ -7104,28 +7135,28 @@ flowchart TD
 
 `observeLambda : (Nat → Nat) → Nat` は、本体のない定数とします。
 次の式の一番内側で `x` を参照すると、束縛変数の番号は 2 になります。
-手前に `z` と `y` の二つの束縛があるためです。
+手前に `_z` と `_y` の二つの束縛があるためです。
 
 ```lean
 axiom observeLambda : (Nat → Nat) → Nat
 
 example :
-    (fun x : Nat => observeLambda (fun y => observeLambda (fun z => x))) =
-    (fun x : Nat => observeLambda (fun y => observeLambda (fun z => (fun a => a) x))) :=
+    (fun x : Nat => observeLambda (fun _y => observeLambda (fun _z => x))) =
+    (fun x : Nat => observeLambda (fun _y => observeLambda (fun _z => (fun a => a) x))) :=
   rfl
 ```
 
 ```mermaid
 flowchart TD
   A["外側の λ で x を導入"] --> B["observeLambda の引数を比較"]
-  B --> C["λ で y を導入"]
+  B --> C["λ で _y を導入"]
   C --> D["observeLambda の引数を比較"]
-  D --> E["λ で z を導入"]
+  D --> E["λ で _z を導入"]
   E --> F["左は #2、右は恒等関数を #2 に適用"]
   F --> G["右を β 簡約すると両方とも x"]
 ```
 
-右辺の最後の `x` を `z` にすると、右は変数番号 0 になり、比較は失敗します。
+右辺の最後の `x` を `_z` にすると、右は変数番号 0 になり、比較は失敗します。
 [compare_binders](../lib/reduction.rb) は、ラムダ式の本体が関数適用のときに
 一般の比較処理へ戻ります。ここで [with_comparison_branch](../lib/comparison_cache.rb)
 を通ることで、交互に現れる式でも Ruby の呼び出しが一つのスタックに集中しません。

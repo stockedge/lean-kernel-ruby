@@ -2,6 +2,7 @@
 
 require "minitest/autorun"
 require_relative "../lib/prelude"
+require_relative "../tools/regular_probe"
 
 class CheckerTest < Minitest::Test
   include MiniLean::Terms
@@ -73,6 +74,18 @@ class CheckerTest < Minitest::Test
     assert @k.equal_terms?(expanded, f)
     assert @k.equal_terms?(f, expanded)
     refute @k.equal_terms?(f, lam(@n, app(f, nat(0))))
+  end
+
+  def test_proof_irrelevance_follows_deep_dependent_propositions
+    assert_equal [
+      "PROOFCHAIN 1024 type true",
+      "PROOFCHAIN 1024 forward true",
+      "PROOFCHAIN 1024 reverse true",
+      "PROOFCHAIN 1024 same 64 depth",
+      "PROOFCHAIN 1024 same 65 ok",
+      "PROOFCHAIN 1024 other 64 depth",
+      "PROOFCHAIN 1024 other 65 mismatch"
+    ], RegularProbe.proof_cases([1024])
   end
 
   def test_alternating_application_and_lambda_do_not_exhaust_the_ruby_stack

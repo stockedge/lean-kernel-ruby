@@ -10,6 +10,47 @@ def boxB (n : Nat) : ProbeWrap := ⟨n⟩
 axiom observeLambda : (Nat → Nat) → Nat
 axiom observeIndex : Nat → Type
 
+axiom ChainP : Prop
+axiom chainA : ChainP
+axiom chainB : ChainP
+
+-- Q i の引数は直前の命題の証明。左は公理、右は lift i の適用で証明する。
+#eval show CoreM Unit from do
+  let mut env ← getEnv
+  let mut p := mkConst ``ChainP
+  let mut a := mkConst ``chainA
+  let mut b := mkConst ``chainB
+  let ax := fun name type => Declaration.axiomDecl ⟨⟨name, [], type⟩, false⟩
+  for i in [1:1025] do
+    let q := Name.num `chainQ i
+    let lift := Name.num `chainLift i
+    let proof := Name.num `chainProof i
+    let next := mkApp (mkConst q) a
+    for decl in [ax q (mkForall `h .default p (mkSort .zero)),
+                 ax lift (mkForall `h .default p (mkApp (mkConst q) (mkBVar 0))),
+                 ax proof next] do
+      let .ok child := env.addDeclCore 0 10000 decl none | throwError "invalid chain {i}"
+      env := child
+    p := next
+    a := mkConst proof
+    b := mkApp (mkConst lift) b
+    if [8, 16, 512, 1024].contains i then
+      let actual ← ofExceptKernelException (Kernel.check env {} b)
+      for (label, lhs, rhs) in [("type", p, actual), ("forward", a, b), ("reverse", b, a)] do
+        let answer ← ofExceptKernelException (Kernel.isDefEq env {} lhs rhs)
+        IO.println s!"PROOFCHAIN {i} {label} {answer}"
+      let lower := (i / 16).toUSize
+      for (label, expected) in [("same", p), ("other", mkConst ``ChainP)] do
+        let decl := Declaration.thmDecl {
+          name := `proofResult, levelParams := [], type := expected, value := b }
+        for depth in [lower, lower + 1] do
+          let result := match env.addDeclCore 0 depth decl none with
+            | .ok _ => "ok"
+            | .error .deepRecursion => "depth"
+            | .error (.declTypeMismatch ..) => "mismatch"
+            | .error _ => "other"
+          IO.println s!"PROOFCHAIN {i} {label} {depth} {result}"
+
 -- 関数適用と λ が交互に現れる。最深部が同じ値の場合と違う値の場合を比べる。
 #eval show CoreM Unit from do
   let base ← getEnv

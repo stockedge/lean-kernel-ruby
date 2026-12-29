@@ -99,8 +99,8 @@ module MiniLean
         when ApplicationPair
           left, right = result.arguments.pop
           pending << ComparisonFrame.new(result, left, right, @budget&.depth)
-        when MetadataPair
-          # 注釈では中身の判定がそのまま答えになる。次の引数はない。
+        when Subcomparison
+          # 注釈なら中身、証明なら命題を比較する。次の引数はない。
           left, right = result.left, result.right
           pending << ComparisonFrame.new(nil, left, right, @budget&.depth)
         else
@@ -139,7 +139,7 @@ module MiniLean
       in [[tag, d, x, *], [^tag, e, y, *]] if %w[lam pi].include?(tag)
         return compare_binders(left, right, ctx)
       in [["mdata", _, x], ["mdata", _, y]]
-        return MetadataPair.new(x, y)
+        return Subcomparison.new(x, y)
       else nil
       end
     end
@@ -364,12 +364,13 @@ module MiniLean
     end
 
     # h₁ : P と h₂ : P は、P : Prop のとき等しい。
-    # nil は通常の比較を続ける合図。異なる命題の証明なら false で確定する。
+    # nil は通常の比較を続ける合図。証明なら命題の比較に答えを委ねる。
     def compare_proofs(a, b, ctx)
       type = known_type(a, ctx)
       return nil unless Levels.equal?(known_sort(type, ctx), 0)
 
-      equal_terms?(type, known_type(b, ctx), ctx)
+      # 命題がさらに証明を引数に取っていても、同じ比較ループで処理する。
+      Subcomparison.new(type, known_type(b, ctx))
     end
   end
 end

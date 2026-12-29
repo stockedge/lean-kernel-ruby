@@ -43,6 +43,45 @@ module RegularProbe
     end
   end
 
+  def proof_cases(counts = [8, 16, 512, 1024])
+    k = MiniLean::Prelude.new
+    proposition = k.declare("ChainP", sort(0))
+    left = k.declare("chainA", proposition)
+    right = k.declare("chainB", proposition)
+    rows = []
+    1.upto(counts.max) do |i|
+      predicate = k.declare("chainQ.#{i}", pi(proposition, sort(0)))
+      lift = k.declare("chainLift.#{i}", pi(proposition, app(predicate, var(0))))
+      proposition = app(predicate, left)
+      left = k.declare("chainProof.#{i}", proposition)
+      right = app(lift, right)
+      next unless counts.include?(i)
+
+      actual = k.kernel_check(right)
+      { type: [proposition, actual], forward: [left, right], reverse: [right, left] }.each do |label, (a, b)|
+        rows << "PROOFCHAIN #{i} #{label} #{k.kernel_is_def_eq?(a, b)}"
+      end
+      lower = i / 16
+      { same: proposition, other: const("ChainP") }.each do |label, expected|
+        [lower, lower + 1].each do |depth|
+          result = proof_registration(k, expected, right, depth)
+          rows << "PROOFCHAIN #{i} #{label} #{depth} #{result}"
+        end
+      end
+    end
+    rows
+  end
+
+  def proof_registration(k, type, proof, depth)
+    k.add_decl_core(:theorem, name: "proofResult", type: type, value: proof, max_rec_depth: depth)
+    "ok"
+  rescue MiniLean::DepthExceeded
+    "depth"
+  rescue MiniLean::Error => error
+    raise unless error.kind == :declTypeMismatch
+    "mismatch"
+  end
+
   def alternating_cases(counts = [8, 16, 512, 1024])
     base = MiniLean::Prelude.new
     n = const("Nat")
@@ -146,8 +185,8 @@ module RegularProbe
   def compare
     out, status = Open3.capture2e("lean", File.join(__dir__, "Regular.lean"))
     abort out unless status.success?
-    official = out.lines.grep(/^(ALTAPP|ALTDEPTH|ALTSCOPE|BOXETA|BOXDEPTH|ETADEEP|ETADEPTH|PROJ|CALL) /).map(&:strip)
-    actual = alternating_cases + alternating_scopes + box_cases + eta_cases + projection_cases + cases
+    official = out.lines.grep(/^(PROOFCHAIN|ALTAPP|ALTDEPTH|ALTSCOPE|BOXETA|BOXDEPTH|ETADEEP|ETADEPTH|PROJ|CALL) /).map(&:strip)
+    actual = proof_cases + alternating_cases + alternating_scopes + box_cases + eta_cases + projection_cases + cases
     abort "Lean #{official - actual} Ruby #{actual - official}" unless official == actual
     puts actual
   end

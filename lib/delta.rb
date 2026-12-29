@@ -63,7 +63,8 @@ module MiniLean
       reduced unless @comparisons.same_syntax?(term, reduced)
     end
 
-    MetadataPair = Data.define(:left, :right)
+    # 子の比較結果をそのまま返し、成功した子の組も記録する。
+    Subcomparison = Data.define(:left, :right)
 
     # x.i と y.i の比較。x と y を別々に最後まで計算する前に共通の定義を探す。
     def matching_projections?(left, right, ctx)
@@ -115,7 +116,7 @@ module MiniLean
       return result unless projection
 
       # 対象が異なっても、取り出したフィールドは等しいことがある。
-      result = equal_terms?(result.left, result.right, ctx) if result.is_a?(MetadataPair)
+      result = equal_terms?(result.left, result.right, ctx) if result.is_a?(Subcomparison)
       result == false ? [left, right] : result
     end
 
