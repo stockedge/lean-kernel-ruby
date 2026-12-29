@@ -15,8 +15,8 @@ module MiniLean
     def nested_families(families, parents, params, container)
       containers = []
       add_container_group(container, containers) if container
-      families.each_value do |_, constructors|
-        constructors.each_value do |signature|
+      families.each do |_, (_, constructors)|
+        constructors.each do |_, signature|
           find_containers(open_params(signature, params), parents, containers)
         end
       end

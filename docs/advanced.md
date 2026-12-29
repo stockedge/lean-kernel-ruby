@@ -3161,3 +3161,36 @@ Ruby で名前をキーにした Hash に変換すると二つ目が一つ目を
 
 検査を省く `add_decl_without_checking` も図の最初の条件を確認する。
 その後の型や本体の検査は行わないため、信頼済みの入力専用にする。
+
+## 102. 帰納型の構成子名をいつ調べるか
+
+Ruby の Hash では、同じキーに二度代入すると最初の値が消える。
+宣言の重複そのものを検査するには、型と構成子の両方をペアの配列で渡せる。
+次の例では、同じ型に同名の構成子を二つ書いている。
+
+```ruby
+include MiniLean::Terms
+checker = MiniLean::Checker.new
+ctor = ["shared", const("ProbeA")]
+families = [["ProbeA", [sort(1), [ctor, ctor]]]]
+checker.add_decl_core(:inductive, families: families)
+# MiniLean::Error が発生し、メッセージは duplicate constructor name 'shared'
+```
+
+```mermaid
+flowchart TD
+  A["型と再帰子の名前を確認し、型を仮登録"] --> B["型ごとに空の seen を用意"]
+  B --> C{"同じ型で既に見た構成子名か"}
+  C -->|はい| D["other と重複した構成子名を返す"]
+  C -->|いいえ| E["型を検査して pending に追加"]
+  E -->|同じ型の次の構成子| C
+  E -->|次の型| B
+  E -->|全員の検査が終了| F["pending の順に名前を確認して登録"]
+  F -->|別の型の構成子と衝突| G["alreadyDeclared と名前を返す"]
+```
+
+[check_constructors](../lib/inductive.rb) の `seen` は型ごとに作り直す。
+一方、登録を待つ `pending` はグループで一つだけだ。別の型にも同名の
+構成子があると、二つ目の登録時には一つ目の名前が環境にある。
+このため、同じ名前の衝突でもエラーの種類が変わる。
+どちらの失敗でも、途中まで登録した型や構成子は元の環境に残らない。

@@ -4,8 +4,25 @@ open Lean
 private def member (name : Name) (safety : DefinitionSafety) (type value : Expr) : DefinitionVal :=
   { name, levelParams := [], type, value, safety, hints := .regular 1 }
 
+private def nameChecks (env : Environment) : IO Unit := do
+  let family := fun (n : Name) (cs : List Name) =>
+    InductiveType.mk n (mkSort .one) (cs.map fun c => Constructor.mk c (mkConst n))
+  let a := family `ProbeA [`shared]
+  let b := family `ProbeB [`shared]
+  for (label, group) in [("same", [family `ProbeA [`shared, `shared]]),
+      ("cross", [a, b]), ("family", [a, a]), ("rec", [family `ProbeA [`ProbeA.rec]]),
+      ("valid", [a, family `ProbeB [`otherCtor]])] do
+    let result := env.addDeclCore 1000000 1000 (.inductDecl [] 0 group false) none
+    let answer := match result with
+      | .ok _ => "ok"
+      | .error (.alreadyDeclared _ n) => s!"alreadyDeclared {n}"
+      | .error (.other msg) => s!"other {msg}"
+      | _ => "unexpected"
+    IO.println s!"SAFETY names {label} {answer}"
+
 #eval show CoreM Unit from do
   let env ← getEnv
+  nameChecks env
   let a := member `Group.a .unsafe (mkConst ``Nat) (mkRawNatLit 0)
   let safe := { a with safety := .safe }
   let levels := { a with levelParams := [`u] }

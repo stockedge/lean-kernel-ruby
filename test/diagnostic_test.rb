@@ -15,6 +15,23 @@ class DiagnosticTest < Minitest::Test
     @n = const("Nat")
   end
 
+  def test_inductive_name_collisions_preserve_input_order
+    ctor = ["shared", const("ProbeA")]
+    a = ["ProbeA", [sort(1), [ctor]]]
+    b = ["ProbeB", [sort(1), [["shared", const("ProbeB")]]]]
+    duplicate = [["ProbeA", [sort(1), [ctor, ctor]]]]
+    error = assert_raises(MiniLean::Error) { @k.inductive(duplicate) }
+    assert_equal :other, error.kind
+    assert_equal "duplicate constructor name 'shared'", error.message
+    [[a, b], [a, a]].each do |group|
+      error = assert_raises(MiniLean::Error) { @k.inductive(group) }
+      assert_equal :alreadyDeclared, error.kind
+      %w[ProbeA ProbeB shared ProbeA.rec].each { |name| assert_nil @k.find_constant(name) }
+    end
+    @k.inductive([a])
+    assert_equal const("ProbeA"), @k.infer(const("shared"))
+  end
+
   def test_mutual_header_errors_precede_body_checks
     member = { name: "Group.a", safety: :unsafe, type: @n, value: const("Missing") }
     error = assert_raises(MiniLean::Error) { @k.add_decl_core(:mutual, members: [member, member]) }

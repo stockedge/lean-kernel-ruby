@@ -12,6 +12,7 @@ module MiniLean
     Call = Struct.new(:position, :arguments, :target, :indices)
 
     # families は { 名前 => [型, { コンストラクタ名 => 型 }] }。
+    # 重複名も検査できるように、どちらの Hash もペアの配列で渡せる。
     # 共通の先頭引数だけをパラメータとして扱う。
     def inductive(families, parameters: 0, levels: [], container: nil, unsafe: false)
       previous = [@safety, @remaining_delta]
@@ -26,6 +27,7 @@ module MiniLean
         constructors.each { |ctor, signature| validate_closed(ctor, signature, inductive: true) }
       end
       check_uniform_occurrences(families, parameters, levels)
+      validate_parameters(levels)
       details = with_levels(levels) do
         parents, params = prepare_families(families, parameters, levels)
         nested = nested_families(families, parents, params, container)
@@ -50,7 +52,7 @@ module MiniLean
       # ブロック全体が成功してから、照会用の宣言種別を公開する。
       families.each do |name, (_, constructors)|
         @declaration_kinds[name] = :inductive
-        constructors.each_key { |ctor| @declaration_kinds[ctor] = :constructor }
+        constructors.each { |ctor, _| @declaration_kinds[ctor] = :constructor }
       end
       details.each_key { |name| @declaration_kinds[name] = :recursor if @recursors.key?(name) }
       @family_details.merge!(details)
@@ -66,8 +68,10 @@ module MiniLean
     def check_uniform_occurrences(families, count, levels)
       raise Error, "invalid parameter count" unless count.is_a?(Integer) && count >= 0
       stack = []
-      families.each_value do |_, constructors|
-        constructors.each_value { |type| stack << [type, 0] }
+      names = {}
+      families.each do |name, (_, constructors)|
+        names[name] = true
+        constructors.each { |_, type| stack << [type, 0] }
       end
       seen = {}
       until stack.empty?
@@ -76,7 +80,7 @@ module MiniLean
         next if layer[term]
         layer[term] = true
         head, args = spine(term)
-        if head.first == "const" && families.key?(head[1])
+        if head.first == "const" && names.key?(head[1])
           # 先頭の共通引数は外側の束縛を順に指す。残る添字の中も調べる。
           raise Error, "nonuniform universe levels" unless head[2] == levels
           valid = depth >= count && args.size >= count &&
@@ -138,24 +142,33 @@ module MiniLean
     # ここでは型名だけが環境にある。先に書いたコンストラクタも、
     # 同じブロックの全分岐が検査に通るまでは参照できない。
     def check_constructors(families, parents, group, params, levels)
-      pending = {}
-      parents.each do |family|
-        families.fetch(family.name).last.each do |name, type|
+      pending = []
+      families.each_with_index do |(_, (_, constructors)), index|
+        family = parents.fetch(index)
+        seen = {}
+        constructors.each do |name, type|
+          raise Error, "duplicate constructor name '#{name}'" if seen.key?(name)
+          seen[name] = true
           check_name(name)
-          reject(:alreadyDeclared, "duplicate: #{name}", name: name) if pending.key?(name)
           universe(type)
           family.cases << analyze_branch(group, family, params, name, type, levels)
-          pending[name] = [levels, type, nil]
+          pending << [name, type]
         end
       end
-      @schemes.merge!(pending)
+      # 別の型に属する構成子どうしの衝突は、全員の検査後、登録時に分かる。
+      pending.each do |name, type|
+        check_name(name)
+        @schemes[name] = [levels, type, nil]
+      end
     end
 
     def prepare_families(families, count, levels)
       raise Error, "empty group" if families.empty? || count.negative?
-      params = telescope(families.values.first.first).first.take(count)
+      params = telescope(families.first.last.first).first.take(count)
       raise Error, "missing parameters" unless params.size == count
       group = families.map do |name, (type, _)|
+        check_name(name)
+        check_name("#{name}.rec")
         universe(type) # 相互参照はコンストラクタからのみ許す
         # 共通パラメータの後は、各添字と最後の Sort を弱頭簡約で見つける。
         indices, result = telescope(open_params(type, params)) { |part| whnf(part) }

@@ -89,6 +89,24 @@ module SafetyProbe
     results
   end
 
+  def inductive_names
+    k = MiniLean::Checker.new
+    family = ->(name, *ctors) { [name, [sort(1), ctors.map { |ctor| [ctor, const(name)] }]] }
+    a = family.call("ProbeA", "shared")
+    groups = {
+      same: [family.call("ProbeA", "shared", "shared")],
+      cross: [a, family.call("ProbeB", "shared")], family: [a, a],
+      rec: [family.call("ProbeA", "ProbeA.rec")], valid: [a, family.call("ProbeB", "otherCtor")]
+    }
+    groups.map do |label, families|
+      k.add_decl_core(:inductive, families: families)
+      "SAFETY names #{label} ok"
+    rescue MiniLean::Error => error
+      detail = error.kind == :alreadyDeclared ? error.details.fetch(:name) : error.message
+      "SAFETY names #{label} #{error.kind} #{detail}"
+    end
+  end
+
   def mutual_errors
     k = MiniLean::Prelude.new
     a = { name: "Group.a", safety: :unsafe, type: const("Nat"), value: nat(0) }
@@ -119,6 +137,7 @@ module SafetyProbe
       family_cases(mode == :unsafe).each { |name, result| ruby << "SAFETY #{mode} #{name} #{result}" }
     end
     ruby.concat(mutual_errors)
+    ruby.concat(inductive_names)
     abort "Lean only: #{official - ruby}, Ruby only: #{ruby - official}" unless official.sort == ruby.sort
     puts official
   end
