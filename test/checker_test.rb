@@ -75,6 +75,15 @@ class CheckerTest < Minitest::Test
     refute @k.equal_terms?(f, lam(@n, app(f, nat(0))))
   end
 
+  def test_eta_keeps_the_outer_function_under_dependent_binders
+    # f : {A : Type} → A → A。内側の x を導入した後は f が #2 になる。
+    type = pi(sort(1), pi(var(0), var(1)), name: "A", info: :implicit)
+    expanded = lam(sort(1), lam(var(0), app(var(2), var(1), var(0))))
+    assert @k.equal_terms?(var(0), expanded, [type])
+    assert @k.equal_terms?(expanded, var(0), [type])
+    refute @k.equal_terms?(var(0), @id, [type])
+  end
+
   def test_nat_recursion
     # double 3 = 6
     step = lam(@n, lam(@n, app(const("Nat.add"), var(0), nat(2))))

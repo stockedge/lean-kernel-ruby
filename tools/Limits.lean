@@ -9,6 +9,10 @@ private def outcome : Except Kernel.Exception Environment → String
 -- Nat.add の引数には borrowed 注釈が付く。注釈の影響を分けて測る。
 axiom combine : Nat → Nat → Nat
 axiom ProbeProp : Prop
+axiom probeMap : Nat → Nat
+axiom ProbeOn : (Nat → Nat) → Type
+axiom plainMap : ProbeOn probeMap
+axiom expandedMap : ProbeOn (fun x => probeMap x)
 
 def ProbeFn (_ : Nat) : Type := Nat → Nat
 def ProbeOuter (i : Nat) : Type := ProbeFn i
@@ -32,6 +36,8 @@ structure ProbeHolder where
   let twice := fun a => mkApp2 (mkConst ``combine) a a
   let fn := mkForall `x .default n n
   let id := mkLambda `x .default n x
+  let plain := mkConst ``probeMap
+  let expanded := mkLambda `x .default n (mkApp plain x)
   let letx := fun a b => mkLet `x n a b
   let depType := mkForall `a .default (mkSort .one) (mkForall `x .default x (mkBVar 1))
   let depId := mkLambda `a .default (mkSort .one) (mkLambda `x .default x x)
@@ -99,6 +105,8 @@ structure ProbeHolder where
     callFn "deltaAlias" (mkApp (mkConst ``ProbeAlias) z),
     callFn "deltaConstant" (mkApp (mkConst ``ProbeConstant) z),
     ("compareArrow", mkConst ``ProbeArrow, id),
+    ("etaRight", mkApp (mkConst ``ProbeOn) expanded, mkConst ``plainMap),
+    ("etaLeft", mkApp (mkConst ``ProbeOn) plain, mkConst ``expandedMap),
     ("compareAlias", mkApp (mkConst ``ProbeAlias) z, id),
     ("compareConstant", mkApp (mkConst ``ProbeConstant) z, id),
     ("projShared", (useFn shared).1, mkLambda `f .default shared z),

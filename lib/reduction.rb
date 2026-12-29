@@ -136,6 +136,11 @@ module MiniLean
         return true if equal_terms?(f, g, ctx) && xs.size == ys.size &&
                        xs.each_index.all? { |i| equal_terms?(xs[i], ys[i], ctx) }
       end
+      # 一方だけが λ なら、構造体や単元型を調べる前に関数の η 展開を試す。
+      if (a.first == "lam") != (b.first == "lam")
+        abstraction, fn = a.first == "lam" ? [a, b] : [b, a]
+        return true if eta_equal?(abstraction, fn, ctx)
+      end
       return true if record_eta?(b, a, ctx) || record_eta?(a, b, ctx)
       # String.ofList が未展開なら、リテラル側を同じ呼び出しの形に揃える。
       # 公式の try_string_lit_expansion と同様、左右どちらでも展開後の式を先に置く。
@@ -151,10 +156,6 @@ module MiniLean
         equal_terms?(x, y, ctx)
       in [[tag, d, x, *], [^tag, e, y, *]] if %w[lam pi].include?(tag)
         compare_binders(a, b, ctx)
-      in [["lam", d, x, *], _]
-        eta_equal?(d, x, b, ctx)
-      in [_, ["lam", d, y, *]]
-        eta_equal?(d, y, a, ctx)
       else false
       end
     end
@@ -261,11 +262,12 @@ module MiniLean
     end
 
     # η：関数を新しい変数に適用し、λ の本体と比較する。
-    def eta_equal?(domain, body, fn, ctx)
+    def eta_equal?(abstraction, fn, ctx)
       case whnf(known_type(fn, ctx), ctx)
-      in ["pi", other_domain, _, *]
-        equal_terms?(domain, other_domain, ctx) &&
-          equal_terms?(body, app(shift(fn, 1), var(0)), [domain, *ctx])
+      in ["pi", domain, _, *binder]
+        # 新しい束縛の外を指す変数だけをずらし、Π の名前と暗黙指定を引き継ぐ。
+        expanded = ["lam", domain, app(shift(fn, 1), var(0)), *binder]
+        equal_terms?(abstraction, expanded, ctx)
       else false
       end
     end
