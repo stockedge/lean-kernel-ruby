@@ -511,3 +511,10 @@ Ruby 単独では `ruby test/parameter_test.rb -n /hypotheses_keep_name_componen
 | unitReverse | unitB | unitA | 49 |
 | unitSame | unitA | unitA | 22 |
 | unitBothAliases | unitB | unitC | 55 |
+
+### 深い射影の比較
+
+`ruby tools/regular_probe.rb` は関数適用16例に加え、[射影を重ねた例](advanced.md#180-射影を4096段重ねると何が積み上がるか)
+を16、1,024、2,048、4,096段で公式版と照合する。`PROJ` の4行がすべて `true` になる。
+`ruby test/delta_test.rb -n /nested_projections/` は同じ検査器で深さ制限、
+途中での中断、制限を外した再試行を順番に確かめる。

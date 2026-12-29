@@ -36,6 +36,26 @@ class DeltaTest < Minitest::Test
     assert @k.kernel_is_def_eq?(wrap.call("discard", nat(0)), wrap.call("discard", nat(1)))
   end
 
+  def test_nested_projections_share_limits_across_fibers
+    box = const("Wrap")
+    @k.inductive({ "Wrap" => [sort(1), { "Wrap.mk" => pi(@n, box) }] })
+    tower = lambda do |name, base|
+      @k.definition(name, pi(@n, box), lam(@n, app(const("Wrap.mk"), var(0))), hint: 1)
+      fn = const(name)
+      2048.times.reduce(base) { |term, _| proj("Wrap", 0, app(fn, term)) }
+    end
+    left = tower.call("boxA", nat(0))
+    right = tower.call("boxB", const("Nat.zero"))
+    assert_raises(MiniLean::DepthExceeded) do
+      @k.with_limits(max_rec_depth: 8) { @k.kernel_is_def_eq?(left, right) }
+    end
+    checks = 0
+    assert_raises(MiniLean::Interrupted) do
+      @k.with_limits(cancelled: -> { (checks += 1) > 1000 }) { @k.kernel_is_def_eq?(left, right) }
+    end
+    assert @k.kernel_is_def_eq?(left, right)
+  end
+
   def test_exposed_function_types_compare_both_domain_and_result
     name = @k.declare("NumberAlias", sort(1), @n)
     bool = const("Bool")

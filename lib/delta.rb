@@ -90,7 +90,9 @@ module MiniLean
     # 公式の is_def_eq_core と同様、既知の一致は使うが、ここでの一致は
     # 登録しない。呼び出し元が射影全体の比較結果を登録する。
     def compare_projection_parts(left, right, ctx)
-      @comparisons.known_equal?(left, right, ctx) || compare_terms(left, right, ctx)
+      return true if @comparisons.known_equal?(left, right, ctx)
+
+      @comparisons.with_comparison_branch { compare_terms(left, right, ctx) }
     end
 
     # 同じ文脈の簡約ループで、引数まで同じ状態に戻ったときだけ循環と判断する。

@@ -20,7 +20,7 @@ module MiniLean
       @active_heads = {}
       @success = {}
       @failed_arguments = {}
-      @argument_depth = 0
+      @branch_depth = 0
     end
 
     def extend_context(context, entry)
@@ -139,26 +139,26 @@ module MiniLean
     def arguments_match?(left, right, context)
       key = pair(left, right, context)
       return false if @failed_arguments[key]
-      return true if with_argument_frame { yield }
+      return true if with_comparison_branch { yield }
 
       @failed_arguments[key] = true
       false
     end
 
-    private
-
-    # 引数の比較に失敗すると、呼び出し元は定義を展開して比較を続ける。
+    # 引数や射影の比較に失敗したら、呼び出し元で別の簡約を試す。
     # その戻り先を残したまま、深い比較だけ Ruby のスタックを切り替える。
-    ARGUMENT_BATCH = 16
+    BRANCH_BATCH = 16
 
-    def with_argument_frame
-      depth = @argument_depth
-      @argument_depth += 1
-      split = depth.positive? && (depth % ARGUMENT_BATCH).zero?
+    def with_comparison_branch
+      depth = @branch_depth
+      @branch_depth += 1
+      split = depth.positive? && (depth % BRANCH_BATCH).zero?
       split ? Fiber.new { yield }.resume : yield
     ensure
-      @argument_depth = depth
+      @branch_depth = depth
     end
+
+    private
 
     FirstType = Data.define(:term, :context, :type)
 

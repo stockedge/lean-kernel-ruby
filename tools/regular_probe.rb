@@ -24,11 +24,30 @@ module RegularProbe
     end
   end
 
+  def projection_cases(counts = [16, 1024, 2048, 4096])
+    k = MiniLean::Prelude.new
+    n = const("Nat")
+    box = const("ProbeWrap")
+    k.inductive({ "ProbeWrap" => [sort(1), { "ProbeWrap.mk" => pi(n, box) }] })
+    %w[boxA boxB].each do |name|
+      k.definition(name, pi(n, box), lam(n, app(const("ProbeWrap.mk"), var(0))), hint: 1)
+    end
+    tower = lambda do |name, count, base|
+      fn = const(name)
+      count.times.reduce(base) { |term, _| proj("ProbeWrap", 0, app(fn, term)) }
+    end
+    counts.map do |count|
+      left = tower.call("boxA", count, nat(0))
+      right = tower.call("boxB", count, const("Nat.zero"))
+      "PROJ #{count} #{k.kernel_is_def_eq?(left, right)}"
+    end
+  end
+
   def compare
     out, status = Open3.capture2e("lean", File.join(__dir__, "Regular.lean"))
     abort out unless status.success?
-    official = out.lines.grep(/^CALL /).map(&:strip)
-    actual = cases
+    official = out.lines.grep(/^(PROJ|CALL) /).map(&:strip)
+    actual = projection_cases + cases
     abort "Lean #{official - actual} Ruby #{actual - official}" unless official == actual
     puts actual
   end
