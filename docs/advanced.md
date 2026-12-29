@@ -4539,3 +4539,44 @@ flowchart TD
 左右を入れ替える場合も扱う。関数の引数比較に失敗した記録は、式全体の
 等価性に成功した記録と別に保つ。引数が異なっていても、関数の定義を
 開けば同じ値が得られることがあるからだ。
+
+## 138. Std.HashMap を入口に、依存する宣言を検査する
+
+Ruby の `Hash` でキーから値を引くとき、値の型を意識することは少ない。
+Lean の `HashMap α β` はキーの型を α、値の型を β と決めておく。
+内部には、キーごとに値の型を選べる `DHashMap` が入っている。
+ここでは選び方が `fun _ => β` なので、どのキーでも値の型は β になる。
+
+次の矢印は宣言の型や本体に現れる名前を示す。読みやすいように一部を抜き出した。
+
+```mermaid
+flowchart TD
+  I["HashMap.insert"] --> P["HashMap.inner<br/>内部の表を取り出す"]
+  G["HashMap.get?"] --> P
+  I --> D["DHashMap.insert"]
+  I --> M["HashMap.mk<br/>更新後の表を包む"]
+  G --> C["DHashMap.Const.get?"]
+  G --> O["Option β<br/>値が見つからない場合も表せる"]
+```
+
+リポジトリのルートで次のコマンドを実行する。
+
+```sh
+ruby tools/module_replay.rb Std.Data.HashMap.Basic --only=Std.HashMap.insert --only=Std.HashMap.get? --steps=2000000
+```
+
+1. [Lean 側](../tools/Module.lean) がモジュールと依存先の宣言を
+   `tmp/Std.Data.HashMap.Basic/modules.jsonl` に書く。各行の `deps` が図の矢印に当たる。
+2. [Ruby 側](../tools/module_replay.rb) の `visit` が、二つの名前から依存先へ進む。
+   先に検査した `HashMap.inner` は、もう一方から到達したときに結果を再利用する。
+3. `tmp/Std.Data.HashMap.Basic/selected.json` で、両方の名前の結果が
+   `checked` であることを確かめる。`generated` は帰納型の登録から生成した宣言、
+   `assumed` は公理、`primitive` は商型の組み込み宣言を表す。
+
+Lean 4.37.1 では 2,430 件の結果を得た。内訳は検査済み 2,239 件、
+生成物 185 件、公理 3 件（`Classical.choice`、`Quot.sound`、`propext`）、
+組み込み 3 件（`Quot`、`Quot.mk`、`Quot.lift`）だった。商型の登録は
+4 宣言をまとめて行うが、今回の依存先として訪れた名前に `Quot.ind` はない。
+
+この試験は挿入と検索の定義が型に合うかを検査する。挿入した値が検索で
+返るという性質の証明や、指定した宣言から到達しない定理は対象に含めていない。

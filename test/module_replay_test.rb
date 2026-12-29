@@ -6,6 +6,15 @@ require_relative "../tools/module_replay"
 class ModuleReplayTest < Minitest::Test
   include MiniLean::Terms
 
+  def test_replay_targets_are_single_library_module_names
+    %w[Init Init.Prelude Std Std.Data.HashMap.Basic].each do |name|
+      assert_match ModuleReplay::TARGET, name
+    end
+    ["Std.", "Std..Data", "Std/../Init", "Std\nimport Lean", "StdExtra"].each do |name|
+      assert_raises(ArgumentError) { ModuleReplay.export(name) }
+    end
+  end
+
   def row(name, kind, type, body = nil, deps = [])
     { "name" => name, "kind" => kind, "levels" => [], "type" => type,
       "body" => body, "deps" => deps, "hint" => 0 }
