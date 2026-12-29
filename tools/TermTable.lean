@@ -3,11 +3,33 @@
 private structure TermTable where
   -- 通常の Expr の比較では、束縛名や暗黙指定だけが違う項が一つにまとまる。
   ids : ExprStructMap Nat := {}
+  -- 宇宙変数を含む式は構造だけでまとめない。参照元を保持し、アドレスの再利用を防ぐ。
+  exprIds : Std.HashMap USize (Expr × Nat) := {}
+  paramIds : Std.HashMap USize (Level × Nat) := {}
   nodes : Array Json := #[]
 
-private partial def internTerm (e : Expr) : StateM TermTable Json := do
-  if let some i := (← get).ids[ExprStructEq.mk e]? then return node "ref" [toJson i]
+-- アドレスは表の検索にだけ使う。出力には宣言内で最初に出現した順の番号を載せる。
+private unsafe def internLevel (l : Level) : StateM TermTable Json := do
+  if !l.hasParam then return encodeLevel l
+  match l with
+  | .param n =>
+    let key := ptrAddrUnsafe l
+    let ids := (← get).paramIds
+    let i := (ids[key]?.map Prod.snd).getD ids.size
+    if i == ids.size then modify fun t => { t with paramIds := ids.insert key (l, i) }
+    return node "param" [toJson (exportName n), toJson i]
+  | .succ a => return node "succ" [← internLevel a]
+  | .max a b => return node "max" [← internLevel a, ← internLevel b]
+  | .imax a b => return node "imax" [← internLevel a, ← internLevel b]
+  | _ => return encodeLevel l
+
+private unsafe def internTerm (e : Expr) : StateM TermTable Json := do
+  if e.hasLevelParam then
+    if let some (_, i) := (← get).exprIds[ptrAddrUnsafe e]? then return node "ref" [toJson i]
+  else if let some i := (← get).ids[ExprStructEq.mk e]? then return node "ref" [toJson i]
   let row ← match e with
+    | .sort l => pure (node "sort" [← internLevel l])
+    | .const n ls => pure (node "const" [toJson (exportName n), toJson (← ls.mapM internLevel)])
     | .app f a => pure (node "app" [← internTerm f, ← internTerm a])
     | .lam n a b i => pure (node "lam" [← internTerm a, ← internTerm b, toJson (exportName n), encodeBinder i])
     | .forallE n a b i => pure (node "pi" [← internTerm a, ← internTerm b, toJson (exportName n), encodeBinder i])
@@ -16,11 +38,14 @@ private partial def internTerm (e : Expr) : StateM TermTable Json := do
     | .mdata data x => pure (node "mdata" [ReplayMetadata.encode data, ← internTerm x])
     | _ => pure (encodeTerm e)
   let i := (← get).nodes.size
-  modify fun t => { ids := t.ids.insert e i, nodes := t.nodes.push row }
+  modify fun t =>
+    let t := { t with nodes := t.nodes.push row }
+    if e.hasLevelParam then { t with exprIds := t.exprIds.insert (ptrAddrUnsafe e) (e, i) }
+    else { t with ids := t.ids.insert e i }
   return node "ref" [toJson i]
 
 -- 同じ式だけを共有し、表示名と暗黙指定は別々に復元できることを確かめる。
-private def checkBinderSharing : StateM TermTable Bool := do
+private unsafe def checkBinderSharing : StateM TermTable Bool := do
   let fn := fun name info => mkLambda name info (mkSort .one) (mkBVar 0)
   let x ← internTerm (fn `x .default)
   let y ← internTerm (fn `y .default)
@@ -31,13 +56,15 @@ private def checkBinderSharing : StateM TermTable Bool := do
   let nondep ← internTerm (localTerm true)
   return x != y && x != implicitX && y != implicitX && x == again && ordinary != nondep
 
-#guard (checkBinderSharing.run {}).1
+#eval show IO Unit from do
+  unless (checkBinderSharing.run {}).1 do throw <| IO.userError "binder sharing"
 
-private def checkMetadataSharing : StateM TermTable Bool := do
+private unsafe def checkMetadataSharing : StateM TermTable Bool := do
   let n := mkConst ``Nat
   let plain ← internTerm n
   let tagged ← internTerm (.mdata ⟨[(`borrowed, .ofBool true)]⟩ n)
   let other ← internTerm (.mdata ⟨[(`borrowed, .ofBool false)]⟩ n)
   return plain != tagged && tagged != other
 
-#guard (checkMetadataSharing.run {}).1
+#eval show IO Unit from do
+  unless (checkMetadataSharing.run {}).1 do throw <| IO.userError "metadata sharing"

@@ -325,11 +325,12 @@ module MiniLean
           return false unless parameter_name(a) == parameter_name(b)
           next
         end
-        return false unless a.length == b.length && a.first == b.first
+        return false unless a.length == b.length
         pair = [a.object_id, b.object_id]
         next if seen[pair]
         seen[pair] = true
-        (a.length - 1).downto(1) { |i| stack << [a[i], b[i]] }
+        # 定数の宇宙引数列では、先頭もタグではなく比較対象の変数。
+        (a.length - 1).downto(0) { |i| stack << [a[i], b[i]] }
       end
       true
     end

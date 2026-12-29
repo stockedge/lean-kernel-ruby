@@ -71,11 +71,11 @@ module LevelProbe
   end
 
   def compare_parameter_nodes(out)
-    u = MiniLean::Levels::Parameter.new(:u)
-    other = MiniLean::Levels::Parameter.new(:u)
-    type = pi(sort([:max, u, 0]), sort([:max, other, 0]))
-    base = MiniLean::Checker.new.add_decl_core(:axiom, name: "TwoNodes", levels: [:u], type: type)
-    rows = [u, other, 1].map do |arg|
+    line = out.lines.find { |row| row.start_with?("NODETABLE ") } or abort "missing node table"
+    type, nodes, args = JSON.parse(line.delete_prefix("NODETABLE "))
+    sig = Signature.new("TwoNodes", type, ["u"], nodes: nodes)
+    base = MiniLean::Checker.new.add_decl_core(:axiom, name: sig.name, levels: sig.params, type: sig.type)
+    rows = sig.decode_levels(args).map do |arg|
       _, a, b = base.kernel_check(const("TwoNodes", arg))
       raw = sort([:max, arg, 0])
       "NODES #{a == raw} #{b == raw} #{a == sort(arg)} #{b == sort(arg)}"
@@ -87,7 +87,7 @@ module LevelProbe
 
   def compare
     FileUtils.mkdir_p("tmp")
-    parts = %w[Export Levels].map { |file| File.read("tools/#{file}.lean", encoding: "UTF-8") }
+    parts = %w[Export TermTable Levels].map { |file| File.read("tools/#{file}.lean", encoding: "UTF-8") }
     File.write("tmp/RunLevels.lean", (["import Lean.CoreM"] + parts).join("\n"))
     out, status = Open3.capture2e("lean", "tmp/RunLevels.lean")
     abort out.lines.first(6).join unless status.success?

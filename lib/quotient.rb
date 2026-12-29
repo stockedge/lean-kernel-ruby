@@ -38,14 +38,16 @@ module MiniLean
       u = eq.levels.first
       expected = pi(sort(u), pi(var(0), pi(var(1), sort(0))))
       # 公式版の診断はこの場合も "expected" と表記する。
-      quotient_error("'Eq' has an expected type") unless Terms.structure(eq.type) == expected
+      quotient_error("'Eq' has an expected type") unless Levels.same_tree?(Terms.structure(eq.type), expected)
 
       # 名前は問わず、結論の左右に同じ束縛変数を要求する。
       constructor = constant_info(constructors.first)
       u = constructor.levels.first
       target = app(const("Eq", u), var(1), var(0), var(0))
       refl = pi(sort(u), pi(var(0), target))
-      quotient_error("unexpected type for 'Eq' type constructor") unless Terms.structure(constructor.type) == refl
+      unless Levels.same_tree?(Terms.structure(constructor.type), refl)
+        quotient_error("unexpected type for 'Eq' type constructor")
+      end
     end
 
     def quotient_error(reason)

@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "../lib/levels"
+
 # 宇宙変数を宣言順に改名する。型とコンストラクタで元の変数名が違ってもよい。
 class Signature
   attr_reader :name, :type, :params, :proof
@@ -8,6 +10,7 @@ class Signature
     @name = name
     @params = names.each_index.map { |i| :"level#{i}" }
     @mapping = names.zip(params).to_h
+    @parameter_nodes = {}
     @nodes = []
     nodes&.each do |row|
       term = decode(row)
@@ -15,6 +18,11 @@ class Signature
     end
     @type = decode(type)
     @proof = decode(proof) if proof
+  end
+
+  # 同じ表から出力した宇宙引数を、宣言と同じ参照番号で復元する。
+  def decode_levels(arguments)
+    arguments.map { |level| decode(level) }
   end
 
   def replay(checker)
@@ -26,7 +34,7 @@ class Signature
     if exact_binders
       info = checker.constant_info(name)
       generated = MiniLean::Levels.replace(info.type, info.levels.zip(params).to_h)
-      raise "signature mismatch for #{name}" unless generated == type
+      raise "signature mismatch for #{name}" unless MiniLean::Levels.same_tree?(generated, type)
     end
     checker.with_levels(params) do
       checker.universe(type)
@@ -40,7 +48,7 @@ class Signature
     rules = info.details.fetch(:rules)
     raise "rule count mismatch for #{name}" unless rules.size == rows.size
     mapping = info.levels.zip(params).to_h
-    if exact_binders && MiniLean::Levels.replace(info.type, mapping) != type
+    if exact_binders && !MiniLean::Levels.same_tree?(MiniLean::Levels.replace(info.type, mapping), type)
       raise "recursor type mismatch for #{name}"
     end
     rules.zip(rows).each do |rule, (ctor, fields, rhs)|
@@ -53,7 +61,7 @@ class Signature
         generated = MiniLean::Terms.structure(generated)
         expected = MiniLean::Terms.structure(expected)
       end
-      unless generated == expected
+      unless MiniLean::Levels.same_tree?(generated, expected)
         raise "rule body mismatch for #{name} at #{ctor}"
       end
     end
@@ -86,6 +94,13 @@ class Signature
     in ["ref", *]
       raise "invalid term reference in #{name}"
     in ["param", key] then @mapping.fetch(key)
+    in ["param", key, Integer => id] if id >= 0
+      label = @mapping.fetch(key)
+      parameter = @parameter_nodes[id] ||= MiniLean::Levels::Parameter.new(label)
+      raise "conflicting parameter reference in #{name}" unless parameter.name == label
+      parameter
+    in ["param", *]
+      raise "invalid parameter reference in #{name}"
     in ["levelMVar", key] then [:mvar, key]
     in ["succ", a] then [:succ, decode(a)]
     in ["max" | "imax" => op, a, b] then [op.to_sym, decode(a), decode(b)]

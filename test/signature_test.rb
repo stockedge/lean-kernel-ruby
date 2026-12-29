@@ -7,6 +7,22 @@ require_relative "../tools/signature"
 class SignatureTest < Minitest::Test
   include MiniLean::Terms
 
+  def test_parameter_references_are_local_to_a_declaration
+    first = ["param", "u", 0]
+    second = ["param", "u", 1]
+    type = ["sort", ["max", first, second]]
+    sig = Signature.new("Pair", type, ["u"], ["const", "f", [first, second]])
+    _, u, other = sig.type.last
+    assert_equal u, other
+    refute_same u, other
+    assert_same u, sig.proof.last.first
+    assert_same other, sig.proof.last.last
+    refute_same u, Signature.new("Next", type, ["u"]).type.last[1]
+    assert_equal sort(:level0), Signature.new("Legacy", ["sort", ["param", "u"]], ["u"]).type
+    assert_raises(RuntimeError) { Signature.new("Bad", type, %w[u v], ["sort", ["param", "v", 0]]) }
+    assert_raises(RuntimeError) { Signature.new("Bad", ["sort", ["param", "u", -1]], ["u"]) }
+  end
+
   def test_annotations_are_removed_only_on_the_outer_spine
     n = const("Nat")
     type = app(const("optParam", 1), n, nat(0))

@@ -1,5 +1,5 @@
 -- モジュール内の全宣言を列挙し、宣言ごとに依存先を記録する。
-private def exportEntry (c : ConstantInfo) : Json := Id.run do
+private unsafe def exportEntry (c : ConstantInfo) : Json := Id.run do
   let mut group : List Name := []
   let mut ctors : List Name := []
   let mut params := 0

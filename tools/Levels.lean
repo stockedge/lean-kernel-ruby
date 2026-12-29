@@ -22,8 +22,12 @@
   let other := freshLevelParam `u
   let raw := fun x => mkSort (.max x .zero)
   let arrow := fun a b => mkForall `x .default a b
+  let type := arrow (raw u) (raw other)
+  let (typeRef, table) := (internTerm type).run {}
+  let (args, table) := ([u, other, .one].mapM internLevel).run table
+  IO.println ("NODETABLE " ++ (Json.arr #[typeRef, .arr table.nodes, toJson args]).compress)
   let d := Declaration.axiomDecl {
-    name := `TwoNodes, levelParams := [`u], type := arrow (raw u) (raw other), isUnsafe := false }
+    name := `TwoNodes, levelParams := [`u], type, isUnsafe := false }
   let .ok base := env.addDeclCore 0 10000 d none | throw <| IO.userError "TwoNodes"
   for arg in [u, other, .one] do
     let .ok (.forallE _ a b _) := Kernel.check base {} (mkConst `TwoNodes [arg])
