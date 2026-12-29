@@ -126,6 +126,12 @@ module MiniLean
       reduced = lazy_delta(left, right, ctx)
       return reduced unless reduced.is_a?(Array)
       left, right = reduced
+      # 同じ定数でも、宇宙引数は構文が違ってよい。max u v と max v u
+      # のようにレベルの比較で決着すれば、再度の簡約や単元型の検査は不要。
+      if left.first == "const" && right.first == "const" && same_head?(left, right)
+        return true
+      end
+
       # 同じ射影なら対象を先に比較する。その後、射影の簡約を許して両辺を
       # 一度だけ調べ、どちらかが変化したときだけ比較をやり直す。
       return true if matching_projections?(left, right, ctx)
@@ -165,8 +171,6 @@ module MiniLean
       case [a, b]
       in [["sort", u], ["sort", v]]
         Levels.equal?(u, v)
-      in [["const", n, us], ["const", ^n, vs]]
-        us.size == vs.size && us.zip(vs).all? { |u, v| Levels.equal?(u, v) }
       in [[tag, d, x, *], [^tag, e, y, *]] if %w[lam pi].include?(tag)
         compare_binders(a, b, ctx)
       else false

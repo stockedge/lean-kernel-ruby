@@ -100,9 +100,12 @@ class ResourceTest < Minitest::Test
                  compareArrow: 12, compareAlias: 24, compareConstant: 19,
                  namedArrow: 19, betaNamedArrow: 27,
                  sameOuter: 41, sameInner: 41, differentLocal: 52,
-                 etaRight: 34, etaLeft: 31 }
+                 etaRight: 34, etaLeft: 31,
+                 sameLevel: 3, sameAt: 6, sameLiteral: 23,
+                 flippedLevel: 7, flippedAt: 25, flippedLiteral: 29 }
     rows = expected.map { |name, beats| "COST #{name} #{beats} ok" }
-    rejected = { otherPair: 33, otherField: 24, unknownFieldType: 15 }
+    rejected = { otherPair: 33, otherField: 24, unknownFieldType: 15,
+                 differentLevel: 10, differentAt: 28, differentLiteral: 28 }
     rows.concat(rejected.map { |name, beats| "COST #{name} #{beats} mismatch" })
     assert_equal rows.sort, LimitProbe.expression_costs.sort
   end

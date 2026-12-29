@@ -122,7 +122,29 @@ module LimitProbe
     end
     declarations.map do |label, kind, decl|
       measure_cost(k, label, kind, decl)
-    end + recursor_costs + projection_costs + delta_costs + eta_costs
+    end + recursor_costs + projection_costs + delta_costs + eta_costs + level_costs
+  end
+
+  def level_costs
+    k = MiniLean::Checker.new(lean_nat: true)
+    universe = sort(MiniLean::Levels.succ(:u))
+    k.polymorphic("Nat", [], sort(1))
+    k.polymorphic("ProbeLevel", [:u], universe)
+    k.polymorphic("levelWitness", [:u], const("ProbeLevel", :u))
+    k.polymorphic("ProbeAt", [:u], pi(const("Nat"), universe))
+    zero = const("Nat.zero")
+    k.polymorphic("Nat.zero", [], const("Nat"))
+    k.polymorphic("atWitness", [:u], app(const("ProbeAt", :u), zero))
+    uv = [:max, :u, :v]
+    { same: uv, flipped: [:max, :v, :u], different: :u }.flat_map do |label, level|
+      cases = { Level: [const("ProbeLevel", level), "levelWitness"],
+                At: [app(const("ProbeAt", level), zero), "atWitness"],
+                Literal: [app(const("ProbeAt", level), nat(0)), "atWitness"] }
+      cases.map do |suffix, (type, witness)|
+        decl = { name: "beatProbe", levels: %i[u v], type: type, hint: :opaque, value: const(witness, uv) }
+        measure_cost(k, "#{label}#{suffix}", :definition, decl)
+      end
+    end
   end
 
   def eta_costs

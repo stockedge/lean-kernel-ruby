@@ -4649,3 +4649,53 @@ flowchart TD
 [Lean の試験](../tools/Limits.lean) では `p` を `probePair`、`q` を
 `otherPair`、`x` を `firstWitness` と呼ぶ。[Ruby の試験](../tools/limit_probe.rb)
 では各予算を別スレッドで試し、直前の試行の消費量が混ざるのを防いでいる。
+
+## 141. 同じ名前の定数に違う宇宙引数を渡す
+
+Ruby で `[:max, :u, :v] == [:max, :v, :u]` は `false` になる。
+配列の要素が並ぶ順番が違うからだ。一方、宇宙レベルとしては、どんな
+`u` と `v` を選んでも両者の最大値は同じになる。
+
+例として、宇宙引数を一つ取る型 `ProbeLevel` と、その型の値を用意する。
+
+```lean
+axiom ProbeLevel.{u} : Type u
+axiom levelWitness.{u} : ProbeLevel.{u}
+universe u v
+noncomputable example : ProbeLevel.{max v u} := levelWitness.{max u v}
+```
+
+```mermaid
+flowchart TD
+  A["二つの型を比較"] --> B{"構文が同じか"}
+  B -->|はい| C["等しい"]
+  B -->|いいえ| D["証明の比較や定義の展開を試す"]
+  D --> E{"同名の定数で宇宙引数も等しいか"}
+  E -->|"max u v と max v u"| C
+  E -->|"max u v と u"| F["残りの規則を調べる"]
+  F --> G["この例では型不一致"]
+```
+
+[compare_once](../lib/reduction.rb) は定義の展開が止まったところで
+[same_head?](../lib/delta.rb) を呼ぶ。名前と引数の個数が一致したら、
+宇宙引数を一組ずつ [Levels.equal?](../lib/levels.rb) で調べる。
+ここで成功すれば、もう一度簡約したり単元型か調べたりする手間を省ける。
+最後の行で型が一致しない理由は、例えば `u = 0`、`v = 1` なら
+`max u v` は 1 になるのに対し、`u` は 0 のままだからだ。
+
+| 値の型にある max u v の比較相手 | 定数だけ | 両側に Nat.zero を適用 | 片側だけ生の数値リテラル 0 | 結果 |
+| --- | ---: | ---: | ---: | --- |
+| max u v | 3 | 6 | 23 | 受理 |
+| max v u | 7 | 25 | 29 | 受理 |
+| u | 10 | 28 | 28 | 型不一致 |
+
+表の数値は宣言全体を検査する最小のハートビート予算。後ろの二列には
+`ProbeAt.{u} : Nat → Type u` を使った。関数部分の比較に失敗すると
+引数の比較まで進まないので、最後の行では 28 が二つ並ぶ。
+試験は [Lean](../tools/Limits.lean) の `levelCases` と
+[Ruby](../tools/limit_probe.rb) の `level_costs` で対にしている。
+
+なお、Lean のソースに `ProbeAt.{u} 0` と書くと、引数は
+`OfNat.ofNat Nat (nat_lit 0) (instOfNatNat (nat_lit 0))` に展開される。
+実験で生のリテラルを渡すには `mkRawNatLit 0` を使う。この区別をしないと、
+数値を変換する処理まで測ることになる。

@@ -10,6 +10,10 @@ private def outcome : Except Kernel.Exception Environment → String
 -- Nat.add の引数には borrowed 注釈が付く。注釈の影響を分けて測る。
 axiom combine : Nat → Nat → Nat
 axiom ProbeProp : Prop
+axiom ProbeLevel.{u} : Type u
+axiom levelWitness.{u} : ProbeLevel.{u}
+axiom ProbeAt.{u} : Nat → Type u
+axiom atWitness.{u} : ProbeAt.{u} Nat.zero
 axiom probeMap : Nat → Nat
 axiom ProbeOn : (Nat → Nat) → Type
 axiom plainMap : ProbeOn probeMap
@@ -182,7 +186,18 @@ def concretePair : ProbeTypes := ⟨Nat, Nat⟩
   let group := fun safety (names : List Name) => Declaration.mutualDefnDecl (names.map fun name => {
     name, levelParams := [], type := (identity (tag n)).1,
     value := (identity (tag n)).2, hints := .opaque, safety })
-  for (label, decl) in definitions ++ [
+  let u := Level.param `u
+  let v := Level.param `v
+  let levelCases := [("same", Level.max u v), ("flipped", Level.max v u), ("different", u)]
+  let levels := levelCases.flatMap fun (label, w) =>
+    let probe := fun suffix type name =>
+      (label ++ suffix, Declaration.defnDecl {
+        name := `beatProbe, levelParams := [`u, `v], type,
+        value := mkConst name [Level.max u v], hints := .opaque, safety := .safe })
+    [probe "Level" (mkConst ``ProbeLevel [w]) ``levelWitness,
+     probe "At" (mkApp (mkConst ``ProbeAt [w]) (mkConst ``Nat.zero)) ``atWitness,
+     probe "Literal" (mkApp (mkConst ``ProbeAt [w]) z) ``atWitness]
+  for (label, decl) in definitions ++ levels ++ [
       ("opaqueId", opq), ("proofId", thm p), ("taggedProof", thm (tag p)),
       ("singleUnsafe", group .unsafe [`probeA]),
       ("sharedUnsafe", group .unsafe [`probeA, `probeB]),
