@@ -432,3 +432,10 @@ TAGAPP 行では同じ21通りについて、各適用の引数を `Expr.mdata` 
 上限256で1,024段を受理するか、上限2では同じ入力を深さ超過として扱うかを確認する。
 第173節の不一致例は `ruby test/resource_test.rb -n /alternating_metadata/` と
 `ruby test/delta_test.rb -n /metadata_on_projection/` で再現できる。
+
+### 帰納型の診断順序（発展編第174節）
+
+`ruby tools/parameter_probe.rb` の `PARAM priority` は宇宙名を二つとも `u` に固定し、
+空の宣言、引数不足、注釈で隠れた Π、正しい引数、未知の定数、過大な引数個数、
+予約名の7例で最初のエラーの種類と本文を照合する。
+Ruby 単独では `ruby test/parameter_test.rb -n /common_parameters_are_extracted/` を実行する。

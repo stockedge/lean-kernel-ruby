@@ -235,6 +235,24 @@ private def mutualProbe (different : Bool) : CoreM Unit := do
       | .ok _ => "accepted"
     IO.println s!"PARAM invalid {label} {result}"
 
+-- 宇宙パラメータが重複しているとき、先に検出される誤りはどれか。
+#eval show CoreM Unit from do
+  let env := (← getEnv).toKernelEnv
+  let family := fun header => [InductiveType.mk `ChoiceTest header []]
+  let type := mkSort .one
+  let cases := [
+    ("empty", 0, []), ("missing", 1, family type),
+    ("wrapped", 1, family (.mdata {} (bindParam type type))),
+    ("valid", 1, family (bindParam type type)),
+    ("unknown", 0, family (mkConst `Absent)),
+    ("large", 2^63, family type),
+    ("reserved", 0, family (mkConst `_nested.Hidden))]
+  for (label, count, families) in cases do
+    let decl := Declaration.inductDecl [`u, `u] count families false
+    match env.addDeclCore 1000000 1000 decl none with
+    | .error (.other msg) => IO.println s!"PARAM priority {label} {msg}"
+    | _ => throwError "expected a kernel error for {label}"
+
 -- 二つの List に対して同じ補助再帰子を使えるか。
 #eval show CoreM Unit from do
   let env := (← getEnv).toKernelEnv

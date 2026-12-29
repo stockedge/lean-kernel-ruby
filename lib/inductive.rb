@@ -30,7 +30,6 @@ module MiniLean
         constructors.each { |ctor, signature| validate_closed(ctor, signature, inductive: true) }
       end
       check_uniform_occurrences(families, parameters, levels)
-      validate_parameters(levels)
       details = with_levels(levels) do
         parents, params = prepare_families(families, parameters, levels)
         nested = nested_families(families, parents, params, container)
@@ -179,12 +178,13 @@ module MiniLean
         raise Error, "invalid empty (mutual) inductive datatype declaration, it must contain at least one inductive type."
       end
       # 入れ子の展開に使う最初の型のパラメータは、簡約前から Π である必要がある。
-      binders = telescope(families.first.last.first).first
-      # Windows の Array#take は 63 ビットの個数を受け取れない場合がある。
-      if count > binders.size
+      first_type, = families.first.last
+      params, = telescope(first_type, limit: count)
+      if count > params.size
         raise Error, "invalid inductive datatype declaration, incorrect number of parameters"
       end
-      params = binders.take(count)
+      # 公式版は共通引数を取り出してから、型の検査に入る前に宇宙名を調べる。
+      validate_parameters(levels)
       result_level = nil
       group = families.each_with_index.map do |(name, (type, _)), index|
         check_name(name)

@@ -60,6 +60,20 @@ class ParameterTest < Minitest::Test
                   "PARAM field deepNegative true ok 2 true true"], rows
   end
 
+  def test_common_parameters_are_extracted_before_universe_names_are_checked
+    rows = ParameterProbe.priority_cases.to_h do |row|
+      _, _, label, message = row.split(" ", 4)
+      [label, message]
+    end
+    assert_match(/invalid empty/, rows.fetch("empty"))
+    assert_match(/incorrect number of parameters/, rows.fetch("missing"))
+    assert_equal rows.fetch("missing"), rows.fetch("wrapped")
+    assert_match(/duplicate universe level parameter/, rows.fetch("valid"))
+    assert_equal rows.fetch("valid"), rows.fetch("unknown")
+    assert_match(/too big/, rows.fetch("large"))
+    assert_match(/reserved prefix/, rows.fetch("reserved"))
+  end
+
   def test_inductive_diagnostics_follow_kernel_order
     rows = ParameterProbe.invalid_cases
     assert_equal 11, rows.size

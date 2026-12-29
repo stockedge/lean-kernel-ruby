@@ -32,9 +32,10 @@ module MiniLean
     end
 
     # Π の列を開く。後ろの型が前の変数を参照できる。
-    def telescope(type)
+    def telescope(type, limit: nil)
       fields = []
       loop do
+        break if fields.size == limit
         type = yield(type) if block_given?
         break unless type.first == "pi"
         x = local

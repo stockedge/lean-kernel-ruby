@@ -229,6 +229,26 @@ module ParameterProbe
     end
   end
 
+  def priority_cases
+    type = sort(1)
+    header = pi(type, type)
+    cases = {
+      empty: [0, nil], missing: [1, type],
+      wrapped: [1, ["mdata", {}, header]], valid: [1, header],
+      unknown: [0, const("Absent")], large: [1 << 63, type],
+      reserved: [0, const("_nested.Hidden")]
+    }
+    parent = MiniLean::Prelude.new
+    cases.map do |label, (count, signature)|
+      families = signature ? { "ChoiceTest" => [signature, {}] } : {}
+      parent.add_decl_core(:inductive, families: families, parameters: count, levels: %i[u u])
+      raise "expected a duplicate universe parameter: #{label}"
+    rescue MiniLean::Error => e
+      raise unless e.kind == :other
+      "PARAM priority #{label} #{e.message}"
+    end
+  end
+
   def container_cases
     parent = MiniLean::Prelude.new
     tree = const("BranchTree")
@@ -268,6 +288,7 @@ module ParameterProbe
     [false, true].each { |d| expected << "PARAM mutual #{d} #{mutual?(d)}" }
     expected.concat(header_cases)
     expected.concat(invalid_cases)
+    expected.concat(priority_cases)
     expected.concat(container_cases)
     expected.concat(field_cases)
     [%i[u], %i[u u_1], %i[result], %i[succ max imax], %i[u u]].each do |params|
