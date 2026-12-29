@@ -59,6 +59,13 @@ structure ProbeBox where
   value : Nat
 axiom probeBox : ProbeBox
 
+structure ProbeUnit where
+def UnitAlias := ProbeUnit
+axiom unitA : ProbeUnit
+axiom unitB : UnitAlias
+axiom unitC : UnitAlias
+axiom UnitIndex : UnitAlias → Type
+
 #eval show CoreM Unit from do
   let env ← getEnv
   let n := mkConst ``Nat
@@ -131,7 +138,16 @@ axiom probeBox : ProbeBox
     (label, mkForall `f .default (pairArrow name result) n,
       mkLambda `f .default (pairArrow ``concretePair expected) z)
   let second := fun name => field 1 (mkConst name)
+  let unitArrow := fun value result =>
+    mkForall `x .default (mkApp (mkConst ``UnitIndex) (mkConst value)) (mkConst result)
+  let unitCase := fun label a b =>
+    (label, mkForall `f .default (unitArrow a ``ProbeUnit) n,
+      mkLambda `f .default (unitArrow b ``UnitAlias) z)
   let cases := [
+    unitCase "unitForward" ``unitA ``unitB,
+    unitCase "unitReverse" ``unitB ``unitA,
+    unitCase "unitSame" ``unitA ``unitA,
+    unitCase "unitBothAliases" ``unitB ``unitC,
     callFn "letFn" letFn, callFn "betaFn" betaFn,
     callFn "nestedLetFn" (mkLet `T (mkSort .one) letFn x),
     callFn "tagAfterBeta" (mkApp (mkLambda `T .default (mkSort .one) (tag x)) fn),

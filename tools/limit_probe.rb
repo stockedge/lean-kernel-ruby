@@ -345,7 +345,25 @@ module LimitProbe
     decl = { name: "beatProbe", type: pi(first, pi(inner, n)), hint: :opaque,
              value: lam(first, lam(inner, body)) }
     calls << measure_cost(k, :projLet, :definition, decl)
-    calls + record_costs(k, pair)
+    calls + unit_costs(k, n) + record_costs(k, pair)
+  end
+
+  def unit_costs(k, n)
+    unit = const("ProbeUnit")
+    k.inductive({ "ProbeUnit" => [sort(1), { "ProbeUnit.mk" => unit }] })
+    k.definition("UnitAlias", sort(1), unit)
+    k.polymorphic("unitA", [], unit)
+    k.polymorphic("unitB", [], const("UnitAlias"))
+    k.polymorphic("unitC", [], const("UnitAlias"))
+    k.polymorphic("UnitIndex", [], pi(const("UnitAlias"), sort(1)))
+    arrow = ->(name, result) { pi(app(const("UnitIndex"), const(name)), result) }
+    cases = { unitForward: %w[unitA unitB], unitReverse: %w[unitB unitA],
+              unitSame: %w[unitA unitA], unitBothAliases: %w[unitB unitC] }
+    cases.map do |label, (a, b)|
+      type = pi(arrow.call(a, unit), n)
+      value = lam(arrow.call(b, const("UnitAlias")), nat(0))
+      measure_cost(k, label, :definition, { name: "beatProbe", type: type, hint: :opaque, value: value })
+    end
   end
 
   def record_costs(k, pair)

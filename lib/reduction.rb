@@ -211,7 +211,8 @@ module MiniLean
       # 公式の try_string_lit_expansion と同様、左右どちらでも展開後の式を先に置く。
       return NextPair.new(expand_string(a.last), b) if a.first == "str" && string_of_list?(b)
       return NextPair.new(expand_string(b.last), a) if b.first == "str" && string_of_list?(a)
-      return true if unit_like?(a, b, ctx)
+      unit_types = unit_like_types(a, b, ctx)
+      return unit_types if unit_types
       case [a, b]
       in [["sort", u], ["sort", v]]
         Levels.equal?(u, v)
@@ -308,11 +309,13 @@ module MiniLean
       substitute_many(type, pending)
     end
 
-    def unit_like?(a, b, ctx)
+    # フィールドがない構造体の値なら、残る仕事は型の比較だけ。
+    # NextPair で同じ比較を続け、途中の型の組を成功キャッシュに追加しない。
+    def unit_like_types(a, b, ctx)
       type = whnf(known_type(a, ctx), ctx)
       head, = spine(type)
-      return false unless head.first == "const" && @records[head[1]]&.last == 0
-      equal_terms?(type, known_type(b, ctx), ctx)
+      return unless head.first == "const" && @records[head[1]]&.last == 0
+      NextPair.new(type, known_type(b, ctx))
     end
 
     def record_eta?(a, b, ctx)

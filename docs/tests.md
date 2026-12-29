@@ -497,3 +497,17 @@ Ruby 単独では `ruby test/parameter_test.rb -n /hypotheses_keep_name_componen
 | pairRepeat | 二番目の射影を通して別名と本名を比較 | 60 |
 | pairMixed | 二番目の射影から両方とも Nat が得られる | 55 |
 | fieldThenDirect | 別名と本名を直接比較 | 43 |
+
+### 単元型と別名
+
+[フィールドがない値の比較](advanced.md#179-フィールドがない値をどう比べるか) も
+`ruby test/resource_test.rb` と `ruby tools/upstream.rb` で調べる。
+`unitA` は本名、`unitB` と `unitC` は別名で型を宣言した公理。
+各行の二つの値は、宣言した型とラムダ式の引数型にそれぞれ現れる。
+
+| ケース | 宣言側 | ラムダ側 | 宣言が通る最小予算 |
+|---|---|---|---:|
+| unitForward | unitA | unitB | 50 |
+| unitReverse | unitB | unitA | 49 |
+| unitSame | unitA | unitA | 22 |
+| unitBothAliases | unitB | unitC | 55 |

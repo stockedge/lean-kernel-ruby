@@ -6527,3 +6527,41 @@ Ruby の Hash に保存するキーを考えると、二度目の展開が必要
 二番目の型だけを `Nat` に変えた `mixedPair` でも同じ実験ができます。
 公式版で宣言全体が通る最小予算は `namedPair` で60、`mixedPair` で55です。
 この差はこの例での実測値です。一般に別名一つの展開が常に5を消費するわけではありません。
+
+## 179. フィールドがない値をどう比べるか
+
+次の Lean の宣言では、`ProbeUnit` のコンストラクタは一つで、フィールドはありません。
+値を区別する情報がないため、カーネルは二つの値が同じ型に属すると確認できれば、
+その値を定義上等しいと判定できます。名前の異なる公理でもこの規則が働きます。
+
+```lean
+structure ProbeUnit where
+def UnitAlias := ProbeUnit
+axiom unitB : UnitAlias
+axiom unitC : UnitAlias
+axiom UnitIndex : UnitAlias → Type
+```
+
+たとえば `UnitIndex unitC → UnitAlias` と `UnitIndex unitB → ProbeUnit` を比べます。
+引数型を比べる途中と、戻り値の型を比べるときの二度、同じ別名が登場します。
+
+```mermaid
+flowchart TD
+  A["引数型の比較"] --> B["unitC と unitB を比較"]
+  B --> C["左の型を弱頭正規形にする<br/>UnitAlias → ProbeUnit"]
+  C --> D{"コンストラクタが一つで<br/>非再帰かつフィールドなし？"}
+  D -->|はい| E["NextPair に左の ProbeUnit と右の UnitAlias を渡す"]
+  D -->|いいえ| F["この規則は使えない"]
+  E --> G["型が一致するので unitC と unitB の一致を記録"]
+  G --> H["戻り値の比較で UnitAlias を改めて展開"]
+```
+
+[unit_like_types](../lib/reduction.rb) の戻り値を Ruby のデバッガで見ると、
+`NextPair` には次に比べる二つの式が入っています。`compare_terms` のループは、
+いまの比較を続けたまま、対象を値から型に切り替えます。
+ここで `equal_terms?` を呼ぶと、型の組にも独立した成功記録が残り、
+図の最後の展開を飛ばしてしまいます。
+
+この違いを観察するには、`unitB` と `unitC` の**両方**を `UnitAlias` で宣言するのがポイントです。
+片方を `ProbeUnit` で宣言すると、`UnitIndex` にその値を渡せるか検査する時点で
+別名と本名の一致が記録されるため、後の比較でどちらの実装もその記録を使えます。
