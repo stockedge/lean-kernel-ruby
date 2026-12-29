@@ -175,6 +175,9 @@ LevelProbe.compare
 require_relative "codegen_name_probe"
 CodegenNameProbe.compare
 
+require_relative "extension_probe"
+ExtensionProbe.compare
+
 require_relative "utf8_probe"
 Utf8Probe.compare
 

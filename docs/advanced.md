@@ -7075,3 +7075,58 @@ flowchart TD
 `ruby tools/codegen_name_probe.rb` を実行してみてください。
 [Lean 側](../tools/CodegenNames.lean) は公式の `looksLikeCodegenName` を呼びます。
 Ruby 側は二つの表に異なるモジュール番号を登録し、実際にどちらが返るかを21例で照合します。
+
+## 環境拡張の状態と世代番号
+
+環境に宣言以外の情報も持たせたいとき、Lean は環境拡張を使います。
+例えば、ある拡張に依存した計算結果を再利用するとき、拡張が更新されたかどうかを
+世代番号で調べられます。ここでは二つの整数を状態にして、更新の順序を追います。
+
+```ruby
+require_relative "lib/checker"
+
+a = MiniLean::EnvExtension.new(0, track_gen: true)
+b = MiniLean::EnvExtension.new(10, mode: :local, track_gen: true)
+base = MiniLean::Checker.new(extensions: [a, b])
+first = a.modify_state(base) { |n| n + 1 }
+left = a.set_state(first, 1)
+right = b.set_state(first, 20)
+
+[base, first, left, right].each do |env|
+  p [a.get_state(env), b.get_state(env), a.get_gen(env), b.get_gen(env), env.tracked_gen]
+end
+```
+
+各行の先頭二つが値、次の二つが拡張ごとの世代番号、最後が全体の世代番号です。
+
+```mermaid
+flowchart TD
+  A["base　値 0, 10　世代 0, 0　全体 0"] -->|a に 1 を足す| B["first　値 1, 10　世代 1, 0　全体 1"]
+  B -->|a に同じ値を書き戻す| C["left　値 1, 10　世代 2, 0　全体 2"]
+  B -->|b に 20 を書く| D["right　値 1, 20　世代 1, 1　全体 2"]
+```
+
+`left` では値が同じでも書き込みがあったため、世代が進みます。
+`first` から別の枝を作った `right` では、全体の世代番号が同じ 2 でも値が異なります。
+そのため、枝の外に保存した計算結果を世代番号だけで別の枝に流用すると誤る場合があります。
+`modify_state(env, bump_gen: false)` を使うと、その書き込みは世代に反映されません。
+
+### 検査済みの環境には何が残るか
+
+Ruby 版は [EnvExtension](../lib/extensions.rb) の登録先を `Checker.new` で指定します。
+更新すると、既存の環境を残したまま新しい環境が返ります。
+配列、ハッシュ、文字列は保存時に複製して凍結するため、元の配列を編集しても以前の状態を保てます。
+
+| モード | 現在の枝に更新を反映 | `to_kernel_env` に更新を反映 | 世代の追跡 |
+|---|---|---|---|
+| `:main_only`（既定） | する | しない | 任意 |
+| `:local` | する | しない | 任意 |
+| `:sync` | する | する | 不可 |
+
+この表は同期的に宣言を追加する場合の動作です。非同期タスク間の状態の統合や、
+拡張を `.olean` に保存して再読み込みする機能は未対応です。
+
+`ruby tools/extension_probe.rb` は [Lean の初期化モジュール](../tools/ExtensionSetup.lean) を
+一時ディレクトリでコンパイルし、[公式版の11地点](../tools/Extensions.lean) と
+[Ruby の状態](../tools/extension_probe.rb) を照合します。
+宣言を追加した後も、現在の枝と検査済み環境の二つを区別して観察します。

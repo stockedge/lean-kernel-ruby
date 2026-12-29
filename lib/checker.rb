@@ -6,6 +6,7 @@ require_relative "context"
 require_relative "binders"
 require_relative "levels"
 require_relative "environment"
+require_relative "extensions"
 require_relative "declaration"
 require_relative "trusted_import"
 require_relative "inductive"
@@ -25,6 +26,7 @@ module MiniLean
     include Context
     include Diagnostics
     include Environment
+    include Extensions
     include Declaration
     include TrustedImport
     include Inductive
@@ -35,7 +37,8 @@ module MiniLean
     include Reduction
 
     # 空の環境では Nat.add という名前だけを根拠に再帰規則を補わない。
-    def initialize(lean_nat: true, nat_max_bytes: NatSize.configured_bytes, module_names: [])
+    def initialize(lean_nat: true, nat_max_bytes: NatSize.configured_bytes, module_names: [], extensions: [])
+      register_extensions(extensions)
       @module_names = module_names.map { |name| name.dup.freeze }.freeze
       @origins = {}
       @extra_origins = {}
