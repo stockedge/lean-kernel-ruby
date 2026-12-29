@@ -196,7 +196,13 @@ module MiniLean
         end
         Family.new(name, indices, result.last, local, [])
       end
-      families.each { |name, (type, _)| polymorphic(name, levels, type) }
+      # 全員の型を検査し終えてから登録する。polymorphic を通すと infer が二重になる。
+      closed_declaration!
+      parameters = levels.dup.freeze
+      families.each do |name, (type, _)|
+        check_name(name) # 同じブロック内の重複も検出する
+        @schemes[name] = [parameters, type, nil]
+      end
       [group, params]
     end
 
@@ -285,7 +291,6 @@ module MiniLean
         declared_domains << part[1] if part.first == "pi"
         part
       end
-      calls = []
       fields.each_with_index do |(_, domain), position|
         argument = "arg ##{params.size + position + 1} of '#{name}'"
         u = field_level(params + fields.take(position), domain)
@@ -293,20 +298,16 @@ module MiniLean
           raise Error, "universe level of type_of(arg ##{params.size + position + 1}) of '#{name}' " \
                        "is too big for the corresponding inductive datatype"
         end
-        next unless occurs?(domain, group)
-        arguments, codomain = recursive_domain(domain, group, argument)
+        next if @safety == :unsafe
+        _, codomain = recursive_domain(domain, group, argument)
         next unless occurs?(codomain, group)
-        child, child_indices = family_use(codomain, group, params, levels)
-        unless child
-          # unsafe では正値性を要求しない。再帰先が決まらない場合、帰納法の仮定も作らない。
-          next if @safety == :unsafe
+        unless family_use(codomain, group, params, levels)
           raise Error, "#{argument} contains a non valid occurrence of the datatypes being declared"
         end
-        calls << Call.new(position, arguments, child, child_indices)
       end
       target, indices = family_use(result, group, params, levels)
       raise Error, "invalid return type for '#{name}'" unless target == owner
-      Branch.new(name, fields, indices, calls, nil, declared_domains)
+      Branch.new(name, fields, indices, nil, nil, declared_domains)
     end
 
     # 文脈に戻してから型の宇宙を調べる。外側の Π の宇宙は数えない。

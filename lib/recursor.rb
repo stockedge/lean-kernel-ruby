@@ -18,6 +18,22 @@ module MiniLean
       candidate
     end
 
+    # 分岐の型と計算規則では束縛が異なる。各段階で再帰引数を選び、
+    # その変数の型から新しい束縛変数と添字を取り出す。
+    def recursor_branch(branch, group, params, levels)
+      result = branch.dup
+      result.calls = branch.fields.each_with_index.filter_map do |(_, domain), position|
+        _, target = telescope(domain) { |part| whnf(part) }
+        next unless family_use(target, group, params, levels)
+
+        field_type = infer(var(0), [domain])
+        arguments, codomain = telescope(field_type) { |part| whnf(part) }
+        child, indices = family_use(codomain, group, params, levels)
+        Call.new(position, arguments, child, indices)
+      end
+      result
+    end
+
     def install_recursors(group, params, levels, recursive)
       # 相互帰納型が Prop になり得るときは、各型が空または単一分岐でも
       # データへの除去を許さない。全メンバーの結果宇宙は検査済みで等しい。
@@ -44,6 +60,7 @@ module MiniLean
           branches[family.name][branch.name] = [prefix.size, branch]
           parent = family.specialization ? spine(family.specialization).first[1] : family.name
           label = branch.name.delete_prefix("#{parent}.")
+          branch = recursor_branch(branch, group, params, levels)
           prefix << [local, branch_type(branch, family, levels, arguments, motives), label]
         end
       end
@@ -57,6 +74,7 @@ module MiniLean
         k_rule = group.one? && family.cases.one? && branch.fields.empty? && Levels.zero?(family.level)
         cases = branches.fetch(family.name, {})
         rules = cases.to_h do |ctor, (position, alternative)|
+          alternative = recursor_branch(alternative, group, params, levels)
           rhs = rule_body(prefix, position, alternative, rec_levels)
           [ctor, { constructor: ctor, fields: alternative.fields.size, rhs: rhs }]
         end

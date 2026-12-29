@@ -223,7 +223,19 @@ axiom probeBox : ProbeBox
      probe "At" (mkApp (mkConst ``ProbeAt [w]) (mkConst ``Nat.zero)) ``atWitness,
      probe "Literal" (mkApp (mkConst ``ProbeAt [w]) z) ``atWitness,
      probe "Numeral" (mkApp (mkConst ``ProbeAt [w]) z) ``numWitness]
-  for (label, decl) in definitions ++ levels ++ [
+  let tree := mkConst `BeatTree
+  let induct := fun (type : Expr) (ctors : List Constructor) =>
+    Declaration.inductDecl [] 0 [⟨`BeatTree, type, ctors⟩] false
+  let families := [
+    ("indField", induct (mkSort .one) [⟨`BeatTree.mk, mkForall .anonymous .default n tree⟩]),
+    ("indRec", induct (mkSort .one) [⟨`BeatTree.mk, mkForall .anonymous .default tree tree⟩]),
+    ("indEmpty", induct (mkSort .one) []),
+    ("indEmptyProp", induct (mkSort .zero) []),
+    ("indEmptyIndex", induct (mkForall `i .default n (mkSort .one)) []),
+    ("indUnit", induct (mkSort .one) [⟨`BeatTree.mk, tree⟩]),
+    ("indTrue", induct (mkSort .zero) [⟨`BeatTree.mk, tree⟩]),
+    ("indBool", induct (mkSort .one) [⟨`BeatTree.a, tree⟩, ⟨`BeatTree.b, tree⟩])]
+  for (label, decl) in definitions ++ levels ++ families ++ [
       ("opaqueId", opq), ("proofId", thm p), ("taggedProof", thm (tag p)),
       ("singleUnsafe", group .unsafe [`probeA]),
       ("sharedUnsafe", group .unsafe [`probeA, `probeB]),

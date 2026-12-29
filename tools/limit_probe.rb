@@ -127,7 +127,27 @@ module LimitProbe
     end
     declarations.map do |label, kind, decl|
       measure_cost(k, label, kind, decl)
-    end + recursor_costs + projection_costs + delta_costs + eta_costs + level_costs + numeral_costs
+    end + recursor_costs + projection_costs + delta_costs + eta_costs + level_costs + numeral_costs + inductive_costs
+  end
+
+  def inductive_costs
+    k = MiniLean::Checker.new(lean_nat: true)
+    k.polymorphic("Nat", [], sort(1))
+    tree = const("BeatTree")
+    unit = { "BeatTree.mk" => tree }
+    cases = {
+      "indField" => [sort(1), { "BeatTree.mk" => pi(const("Nat"), tree) }],
+      "indRec" => [sort(1), { "BeatTree.mk" => pi(tree, tree) }],
+      "indEmpty" => [sort(1), {}],
+      "indEmptyProp" => [sort(0), {}],
+      "indEmptyIndex" => [pi(const("Nat"), sort(1)), {}],
+      "indUnit" => [sort(1), unit],
+      "indTrue" => [sort(0), unit],
+      "indBool" => [sort(1), { "BeatTree.a" => tree, "BeatTree.b" => tree }]
+    }
+    cases.map do |label, family|
+      measure_cost(k, label, :inductive, { families: { "BeatTree" => family } })
+    end
   end
 
   # Lean ソースの 0 は OfNat.ofNat と辞書を含む。比較相手には生のリテラルを使う。
