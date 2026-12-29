@@ -8,8 +8,9 @@ module LossyProbe
   TARGET = "_private.#{SOURCE}.0.String.fromUTF8Lossy_surrogate_append._proof_1_10"
   module_function
 
-  def official
-    output, status = Open3.capture2e("lean", "tools/LossyBudget.lean")
+  def official(x, y)
+    env = { "LOSSY_X" => x.to_s, "LOSSY_Y" => y.to_s }
+    output, status = Open3.capture2e(env, "lean", "tools/LossyBudget.lean")
     abort output unless status.success?
     cost = output[/^COST #{Regexp.escape(TARGET)} (\d+) ok/, 1]
     counts = output.scan(/^UNFOLD (.+) (\d+)/).to_h.transform_values(&:to_i)
@@ -17,7 +18,7 @@ module LossyProbe
     [Integer(cost), counts]
   end
 
-  def measure(rows)
+  def prepare(rows)
     entries = ModuleReplay.merge_modules(rows)
     target = entries.find { |entry| entry.fetch("name") == TARGET }
     abort "missing #{TARGET}" unless target
@@ -30,9 +31,23 @@ module LossyProbe
     sig = Signature.new(TARGET, target.fetch("type"), target.fetch("levels"),
                         target.fetch("body"), nodes: target.fetch("nodes"))
     replay.checker.enable_diagnostics
+    [replay.checker, sig]
+  end
+
+  def resize(term, x, y, memo = {}.compare_by_identity)
+    return term unless term.is_a?(Array)
+    memo[term] ||= case term
+                   in ["nat", 32] then ["nat", x]
+                   in ["nat", 64] then ["nat", y]
+                   else term.map { |part| resize(part, x, y, memo) }
+                   end
+  end
+
+  def measure(checker, sig, x, y)
+    type, proof = resize([sig.type, sig.proof], x, y)
     Thread.new do
-      checked = replay.checker.add_decl_core(:theorem, name: "lossProbe", levels: sig.params,
-                                             type: sig.type, value: sig.proof, max_rec_depth: 100_000)
+      checked = checker.add_decl_core(:theorem, name: "lossProbe", levels: sig.params,
+                                      type: type, value: proof, max_rec_depth: 100_000)
       [MiniLean::Budget.kernel_counter.total, checked.unfold_counts]
     end.value
   end
@@ -53,12 +68,18 @@ end
 
 if $PROGRAM_NAME == __FILE__
   Dir.chdir(File.expand_path("..", __dir__))
-  abort "usage: ruby tools/lossy_probe.rb [--reuse]" unless [[], ["--reuse"]].include?(ARGV)
-  expected = LossyProbe.official
+  small = ARGV.delete("--small")
+  abort "usage: ruby tools/lossy_probe.rb [--reuse] [--small]" unless [[], ["--reuse"]].include?(ARGV)
   rows = if ARGV.empty?
            ModuleReplay.export(LossyProbe::SOURCE).first
          else
            ModuleNodes.read_rows("tmp/#{LossyProbe::SOURCE}/modules.jsonl")
          end
-  exit LossyProbe.compare(expected, LossyProbe.measure(rows))
+  checker, sig = LossyProbe.prepare(rows)
+  sizes = small ? [[0, 0], [1, 0], [1, 1], [1, 2], [2, 1], [2, 2], [4, 8]] : [[32, 64]]
+  results = sizes.map do |x, y|
+    puts "BOUNDS #{x} #{y}"
+    LossyProbe.compare(LossyProbe.official(x, y), LossyProbe.measure(checker, sig, x, y))
+  end
+  exit results.all?
 end

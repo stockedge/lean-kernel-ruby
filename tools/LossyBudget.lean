@@ -9,7 +9,16 @@ open Lean
   let name := Name.num `_private.Init.Data.String.Lemmas.Lossy 0 ++
     `String.fromUTF8Lossy_surrogate_append._proof_1_10
   let some (.thmInfo info) := env.find? name | throwError "missing {name}"
-  let decl := Declaration.thmDecl { info with name := `lossProbe, all := [`lossProbe] }
+  -- 小さい反例を探すときだけ、型と証明に現れる二つの探索上限を同時に置換する。
+  let x := (← IO.getEnv "LOSSY_X").bind String.toNat?
+  let y := (← IO.getEnv "LOSSY_Y").bind String.toNat?
+  let resize := fun (e : Expr) => e.replace fun
+    | .lit (.natVal 32) => x.map mkRawNatLit
+    | .lit (.natVal 64) => y.map mkRawNatLit
+    | _ => none
+  let decl := Declaration.thmDecl { info with
+    name := `lossProbe, all := [`lossProbe],
+    type := resize info.type, value := resize info.value }
   -- 各試行を専用スレッドで開始し、前の試行の消費量を引き継がない。
   let accepts := fun (budget : Nat) => (Task.spawn (prio := .dedicated) fun _ =>
     match env.addDeclCore budget.toUSize 100000 decl none with

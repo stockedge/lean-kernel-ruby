@@ -126,8 +126,12 @@ class SpineReductionTest < Minitest::Test
     call = app(const("Nat.succ"), var(0))
     one = MiniLean::Context::LocalDefinition.new(@nat, nat(1))
     two = MiniLean::Context::LocalDefinition.new(@nat, nat(2))
-    assert_equal nat(2), cache.reduced_head(call, [one]) { nat(2) }
-    assert_equal nat(2), cache.reduced_head(call, [one]) { flunk }
+    context = [one]
+    assert_equal nat(2), cache.reduced_head(call, context) { nat(2) }
+    assert_equal nat(2), cache.reduced_head(call, context) { flunk }
+    called = false
+    cache.reduced_head(call, context.dup) { called = true; nat(2) }
+    assert called
     assert_equal nat(3), cache.reduced_head(call, [two]) { nat(3) }
   end
 end

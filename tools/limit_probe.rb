@@ -34,6 +34,8 @@ module LimitProbe
     k = k.add_decl_without_checking(:axiom, name: "Nat.add", type: pi(borrowed, pi(borrowed, n)))
     succ = app(const("Nat.succ"), z)
     twice = ->(a) { app(const("combine"), a, a) }
+    successor = app(const("Nat.succ"), x)
+    use_local = ->(body) { app(lam(n, body), z) }
     fn, id = pi(n, n), lam(n, x)
     tag = ->(term) { ["mdata", { flag: true }, term] }
     tagged = tag.call(tag.call(succ))
@@ -55,6 +57,8 @@ module LimitProbe
       shared: [n, twice.call(succ)], nested: [n, twice.call(twice.call(succ))],
       letShared: [n, bind(n, succ, twice.call(succ))],
       body: [fn, lam(n, twice.call(app(const("Nat.succ"), x)))],
+      distinctLocals: [n, app(const("combine"), use_local.call(successor),
+                             use_local.call(twice.call(successor)))],
       shadow: [n, bind(n, succ, bind(n, succ, x))],
       dependent: [pi(sort(1), pi(x, var(1))), lam(sort(1), lam(x, x))],
       borrowed: [n, app(const("Nat.add"), succ, succ)],

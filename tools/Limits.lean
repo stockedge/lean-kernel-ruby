@@ -37,6 +37,8 @@ structure ProbeHolder where
   let depId := mkLambda `a .default (mkSort .one) (mkLambda `x .default x x)
   let tag := fun e => Expr.mdata ⟨[(`flag, .ofBool true)]⟩ e
   let combinePair := fun a b => mkApp2 (mkConst ``combine) a b
+  let next := mkApp (mkConst ``Nat.succ) x
+  let useLocal := fun body => mkApp (mkLambda `x .default n body) z
   let tagged := tag (tag succ)
   let p := mkConst ``ProbeProp
   let identity := fun a => (mkForall `x .default a a, mkLambda `x .default a x)
@@ -71,6 +73,7 @@ structure ProbeHolder where
     ("shared", n, twice succ), ("nested", n, twice (twice succ)),
     ("letShared", n, letx succ (twice succ)),
     ("body", fn, mkLambda `x .default n (twice (mkApp (mkConst ``Nat.succ) x))),
+    ("distinctLocals", n, combinePair (useLocal next) (useLocal (twice next))),
     ("shadow", n, letx succ (letx succ x)), ("dependent", depType, depId),
     ("borrowed", n, mkApp2 (mkConst ``Nat.add) succ succ),
     ("innerFirst", n, combinePair tagged (tag tagged)),

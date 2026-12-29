@@ -88,11 +88,13 @@ class ComparisonCacheTest < Minitest::Test
     term = app(var(0), nat(1))
     n = const("Nat")
     b = const("Bool")
+    context = [pi(n, n)]
     assert_raises(MiniLean::Error) do
-      cache.inferred_type(term, [pi(n, n)]) { raise MiniLean::Error }
+      cache.inferred_type(term, context) { raise MiniLean::Error }
     end
-    assert_equal n, cache.inferred_type(term, [pi(n, n)]) { n }
-    assert_equal n, cache.inferred_type(term, [pi(n, n)]) { flunk }
+    assert_equal n, cache.inferred_type(term, context) { n }
+    assert_equal n, cache.inferred_type(term, context) { flunk }
+    assert_nil cache.cached_type(term, context.dup)
     assert_equal b, cache.inferred_type(term, [pi(n, b)]) { b }
   end
 
