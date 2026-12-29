@@ -86,6 +86,17 @@ class SafetyTest < Minitest::Test
     assert k.declare("bad", const("Nat"), nat(0))
   end
 
+  def test_distinct_aliases_and_repeated_unfolds
+    budget = MiniLean::UnfoldBudget.new
+    10_001.times { |i| budget.unfold("alias#{i}") }
+    10_000.times { budget.unfold("alias0") }
+    assert_raises(MiniLean::Error) { budget.unfold("alias1") }
+
+    explicit = MiniLean::UnfoldBudget.new(1)
+    explicit.unfold("a")
+    assert_raises(MiniLean::Error) { explicit.unfold("b") }
+  end
+
   def test_recursive_unfolding_restores_environment
     k = MiniLean::Prelude.new
     k.mutual({ "Loop" => [sort(1), const("Loop")] }, safety: :partial)

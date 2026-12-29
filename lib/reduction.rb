@@ -102,7 +102,7 @@ module MiniLean
     # 宣言を追加する権限は変えず、再帰定義の展開回数だけを管理する。
     def reduction_query(ctx, &query)
       previous = @query_delta
-      @query_delta = 10_000
+      @query_delta = UnfoldBudget.new
       kernel_query(ctx, &query)
     ensure
       @query_delta = previous

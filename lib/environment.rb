@@ -89,7 +89,7 @@ module MiniLean
     def unsafe_axiom(name, levels, type)
       previous = [@safety, @remaining_delta]
       @safety = :unsafe
-      @remaining_delta = 10_000
+      @remaining_delta = UnfoldBudget.new
       key = polymorphic(name, levels, type)
       @restrictions[name] = :unsafe
       key
@@ -134,16 +134,18 @@ module MiniLean
 
     # 型は旧環境で検査し、本体は全員を仮登録した環境で検査する。
     # 名前の重複を検出できるように、Hash のほかにペアの配列も受け取る。
-    def mutual(definitions, safety:, levels: [], delta_limit: 10_000)
+    def mutual(definitions, safety:, levels: [], delta_limit: nil)
       closed_declaration!
       entries = definitions.to_a
       validate_mutual_group(entries, safety)
-      raise Error, "invalid delta limit" unless delta_limit.is_a?(Integer) && delta_limit.positive?
+      unless delta_limit.nil? || (delta_limit.is_a?(Integer) && delta_limit.positive?)
+        raise Error, "invalid delta limit"
+      end
 
       previous = [@safety, @remaining_delta]
       saved = [@schemes, @restrictions, @priorities, @declaration_groups].map(&:dup)
       @safety = safety
-      @remaining_delta = delta_limit
+      @remaining_delta = UnfoldBudget.new(delta_limit)
       with_levels(levels) do
         seen = {}
         # 公式版は各宣言の安全性・宇宙・型を調べてから次の宣言へ進む。
@@ -243,7 +245,7 @@ module MiniLean
       expected = unsafe ? :unsafe : nil
       raise Error, "unexpected safety: #{name}" unless @restrictions[name] == expected
       @safety = :unsafe if unsafe
-      @remaining_delta = 10_000 if unsafe
+      @remaining_delta = UnfoldBudget.new if unsafe
       with_levels(levels) do
         universe(type)
         check(const(name, *levels), type)
@@ -397,13 +399,7 @@ module MiniLean
         end
         raise Error, "invalid declaration, safe declaration must not contain partial declaration '#{name}'"
       end
-      if restriction && body && @query_delta
-        raise Error, "recursive unfolding limit reached" if @query_delta.zero?
-        @query_delta -= 1
-      elsif restriction && body
-        raise Error, "recursive unfolding limit reached" if @remaining_delta.zero?
-        @remaining_delta -= 1
-      end
+      (@query_delta || @remaining_delta).unfold(name) if restriction && body
     end
   end
 end

@@ -106,3 +106,19 @@ private def familyProbe (flag : Bool) : CoreM Unit := do
 
 #eval familyProbe false
 #eval familyProbe true
+
+-- 個々の定義は前の関数を指すだけで、自分自身には戻らない。
+#eval show CoreM Unit from do
+  let n := mkConst ``Nat
+  let fn := mkForall `x .default n n
+  let mut value := mkLambda `x .default n (mkBVar 0)
+  let mut defs := []
+  for i in [:10001] do
+    let name := Name.num `AliasProbe i
+    defs := member name .unsafe fn value :: defs
+    value := mkConst name
+  let .ok env := (← getEnv).addDeclCore 0 1000 (.mutualDefnDecl defs) none
+    | throwError "alias group rejected"
+  let x := mkRawNatLit 7
+  let result := Kernel.whnf env {} (mkApp value x)
+  IO.println s!"SAFETY alias long {result.toOption == some x}"

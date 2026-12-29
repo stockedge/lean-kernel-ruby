@@ -125,6 +125,21 @@ module SafetyProbe
     end
   end
 
+  def long_alias
+    k = MiniLean::Prelude.new
+    n = const("Nat")
+    fn = pi(n, n)
+    value = lam(n, var(0))
+    entries = Array.new(10_001) do |i|
+      name = "AliasProbe.#{i}"
+      entry = [name, [fn, value]]
+      value = const(name)
+      entry
+    end
+    k.mutual(entries.reverse, safety: :unsafe)
+    k.kernel_whnf(app(value, nat(7))) == nat(7)
+  end
+
   def compare
     out, status = Open3.capture2e("lean", File.join(__dir__, "Safety.lean"))
     abort out unless status.success?
@@ -138,6 +153,7 @@ module SafetyProbe
     end
     ruby.concat(mutual_errors)
     ruby.concat(inductive_names)
+    ruby << "SAFETY alias long #{long_alias}"
     abort "Lean only: #{official - ruby}, Ruby only: #{ruby - official}" unless official.sort == ruby.sort
     puts official
   end
