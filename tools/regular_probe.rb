@@ -43,6 +43,34 @@ module RegularProbe
     end
   end
 
+  def tag_cases(counts = [8, 700, 1024])
+    k = MiniLean::Prelude.new
+    type = const("Nat")
+    a = nat(0)
+    other = nat(1)
+    b = const("Nat.zero")
+    rows = []
+    1.upto(counts.max) do |i|
+      name = "Tag#{i}"
+      family = const(name)
+      ctor = "#{name}.mk"
+      intro = pi(type, app(family, var(0)))
+      k.inductive({ name => [pi(type, sort(1)), { ctor => intro }] }, parameters: 1)
+      a = app(const(ctor), a)
+      other = app(const(ctor), other) if i <= 8
+      type = app(family, b)
+      b = k.declare("witness#{i}", type)
+      next unless counts.include?(i)
+
+      actual = k.kernel_check(a)
+      { type: [type, actual], forward: [b, a], reverse: [a, b] }.each do |label, (lhs, rhs)|
+        rows << "TAGCHAIN #{i} #{label} #{k.kernel_is_def_eq?(lhs, rhs)}"
+      end
+      rows << "TAGCHAIN #{i} different #{k.kernel_is_def_eq?(b, other)}" if i == 8
+    end
+    rows
+  end
+
   def proof_cases(counts = [8, 16, 512, 1024])
     k = MiniLean::Prelude.new
     proposition = k.declare("ChainP", sort(0))
@@ -185,8 +213,8 @@ module RegularProbe
   def compare
     out, status = Open3.capture2e("lean", File.join(__dir__, "Regular.lean"))
     abort out unless status.success?
-    official = out.lines.grep(/^(PROOFCHAIN|ALTAPP|ALTDEPTH|ALTSCOPE|BOXETA|BOXDEPTH|ETADEEP|ETADEPTH|PROJ|CALL) /).map(&:strip)
-    actual = proof_cases + alternating_cases + alternating_scopes + box_cases + eta_cases + projection_cases + cases
+    official = out.lines.grep(/^(TAGCHAIN|PROOFCHAIN|ALTAPP|ALTDEPTH|ALTSCOPE|BOXETA|BOXDEPTH|ETADEEP|ETADEPTH|PROJ|CALL) /).map(&:strip)
+    actual = tag_cases + proof_cases + alternating_cases + alternating_scopes + box_cases + eta_cases + projection_cases + cases
     abort "Lean #{official - actual} Ruby #{actual - official}" unless official == actual
     puts actual
   end

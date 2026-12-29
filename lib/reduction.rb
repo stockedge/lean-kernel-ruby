@@ -328,8 +328,17 @@ module MiniLean
       name = @family_details.dig(head[1], :inductive)
       count, ctor, size = @records[name]
       return false unless ctor == head[1] && args.size <= count + size
+      # フィールドが空でも、型の引数がさらに構造体の値を含むことがある。
+      # 型の比較からフィールドの比較まで、同じ戻り先を保つ。
+      @comparisons.with_comparison_branch do
+        compare_record_fields(a, b, ctx, name, args, count, size)
+      end
+    end
+
+    def compare_record_fields(a, b, ctx, name, args, count, size)
+      other_type = known_type(b, ctx)
       type = known_type(a, ctx)
-      return false unless equal_terms?(known_type(b, ctx), type, ctx)
+      return false unless equal_terms?(other_type, type, ctx)
 
       # 部分適用なら両辺に同じ仮引数を補う。既存の引数は新しい束縛の外を指す。
       missing = count + size - args.size
@@ -343,11 +352,7 @@ module MiniLean
         args = args.map { |arg| shift(arg, missing) } + fresh
         b = app(shift(b, missing), *fresh)
       end
-      # フィールド自身が構造体なら、その比較でも η 展開が続く。
-      # 次のフィールドに戻る位置を保持しながら、深い比較は別の Fiber に渡す。
-      @comparisons.with_comparison_branch do
-        size.times.all? { |i| equal_terms?(proj(name, i, b), args[count + i], ctx) }
-      end
+      size.times.all? { |i| equal_terms?(proj(name, i, b), args[count + i], ctx) }
     end
 
     # η：関数を新しい変数に適用し、λ の本体と比較する。

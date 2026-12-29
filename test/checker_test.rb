@@ -76,6 +76,11 @@ class CheckerTest < Minitest::Test
     refute @k.equal_terms?(f, lam(@n, app(f, nat(0))))
   end
 
+  def test_record_eta_compares_deeply_dependent_parameters
+    assert_equal %w[type forward reverse].map { |label| "TAGCHAIN 1024 #{label} true" },
+                 RegularProbe.tag_cases([1024])
+  end
+
   def test_proof_irrelevance_follows_deep_dependent_propositions
     assert_equal [
       "PROOFCHAIN 1024 type true",

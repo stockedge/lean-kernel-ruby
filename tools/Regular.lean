@@ -14,6 +14,37 @@ axiom ChainP : Prop
 axiom chainA : ChainP
 axiom chainB : ChainP
 
+-- 各段の型の引数に前の段の値を入れる。構造体そのものにはフィールドがない。
+#eval show CoreM Unit from do
+  let mut env ← getEnv
+  let mut ty := mkConst ``Nat
+  let mut a := mkRawNatLit 0
+  let mut other := mkRawNatLit 1
+  let mut b := mkConst ``Nat.zero
+  for i in [1:1025] do
+    let name := Name.num `Tag i
+    let ctor := Name.str name "mk"
+    let witness := Name.num `witness i
+    let family := mkForall `x .default ty (mkSort .one)
+    let intro := mkForall `x .default ty (mkApp (mkConst name) (mkBVar 0))
+    let decl := Declaration.inductDecl [] 1 [⟨name, family, [⟨ctor, intro⟩]⟩] false
+    ty := mkApp (mkConst name) b
+    let ax := Declaration.axiomDecl ⟨⟨witness, [], ty⟩, false⟩
+    for d in [decl, ax] do
+      let .ok child := env.addDeclCore 0 10000 d none | throwError "invalid tag {i}"
+      env := child
+    a := mkApp (mkConst ctor) a
+    if i ≤ 8 then other := mkApp (mkConst ctor) other
+    b := mkConst witness
+    if [8, 700, 1024].contains i then
+      let actual ← ofExceptKernelException (Kernel.check env {} a)
+      for (label, lhs, rhs) in [("type", ty, actual), ("forward", b, a), ("reverse", a, b)] do
+        let answer ← ofExceptKernelException (Kernel.isDefEq env {} lhs rhs)
+        IO.println s!"TAGCHAIN {i} {label} {answer}"
+      if i == 8 then
+        let answer ← ofExceptKernelException (Kernel.isDefEq env {} b other)
+        IO.println s!"TAGCHAIN {i} different {answer}"
+
 -- Q i の引数は直前の命題の証明。左は公理、右は lift i の適用で証明する。
 #eval show CoreM Unit from do
   let mut env ← getEnv

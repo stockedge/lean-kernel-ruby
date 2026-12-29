@@ -7110,6 +7110,37 @@ Ruby のスタックを分けても、Lean の上限を超えれば検査は止�
 表の値は `addDeclCore` に渡す上限です。内部ではその 16 倍を深さの上限として使います。
 この倍率と Ruby が `Fiber` を分ける間隔は別々に決まります。
 
+### フィールドが空でも型の比較は続く
+
+次の二つの構造体にはフィールドがありません。`n` と `t` は型のパラメータです。
+
+```lean
+structure Tag1 (n : Nat) where
+structure Tag2 (t : Tag1 0) where
+
+example (b₁ : Tag1 Nat.zero) (b₂ : Tag2 b₁) :
+    b₂ = @Tag2.mk (@Tag1.mk 0) := rfl
+```
+
+```mermaid
+flowchart TD
+  A["b₂ と Tag2.mk (Tag1.mk 0)"] --> B["型を比較する"]
+  B --> C["Tag2 b₁ と Tag2 (Tag1.mk 0)"]
+  C --> D["引数 b₁ と Tag1.mk 0"]
+  D --> E["型 Tag1 Nat.zero と Tag1 0"]
+  E --> F["Nat.zero と 0 が一致"]
+  F --> G["Tag1 の比較が成功し、Tag2 に戻る"]
+```
+
+各段で型の一致を確かめてからフィールドを調べます。図の最後の 0 を
+1 に替えると、`Tag1 Nat.zero` と `Tag1 1` が異なるため比較は失敗します。
+[比較試験](../tools/Regular.lean) では、各段の型を直前の値に依存させ、
+1,024 段まで型と値を照合します。異なる型の値を比較する負例は 8 段で試します。
+
+[record_eta?](../lib/reduction.rb) は型の比較に入る前から
+`with_comparison_branch` で戻り先を保持します。フィールドの比較時にだけ
+Ruby のスタックを切り替えると、この例では切り替える機会がありません。
+
 ### 構造体の η 展開で、内側から戻ってくる経路
 
 `EtaBox α` は値を一つだけ持つ構造体です。`b : EtaBox (EtaBox Nat)` から
