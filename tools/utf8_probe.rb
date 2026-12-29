@@ -2,6 +2,7 @@
 
 require "open3"
 require "json"
+require "tempfile"
 require_relative "../lib/prelude"
 require_relative "module_replay"
 require_relative "checked_bitvec"
@@ -13,15 +14,35 @@ module Utf8Probe
   def data(bytes) = proj("Array", 0, proj("ByteArray", 0, bytes))
 
   def open_character(k)
-    k.assuming(const("Char")) do |c|
-      term = app(const("String.utf8EncodeChar"), c)
-      result = k.kernel_whnf(term)
-      k.check(result, app(const("List", 0), const("UInt8")))
-      _, args = spine(result)
-      motive, no, yes, decision, proof = args
-      terms = [result, motive[2][1], no[2], yes[2], decision, proof]
-      names = terms.map { |expr| spine(expr).first.fetch(1) }
-      "UTF8OPEN #{args.size} #{names.join(' ')}"
+    env = k.dup
+    c = env.declare("unknownChar", const("Char"))
+    result = env.kernel_whnf(app(const("String.utf8EncodeChar"), c))
+    env.check(result, app(const("List", 0), const("UInt8")))
+    yield result if block_given?
+    _, args = spine(result)
+    motive, no, yes, decision, proof = args
+    terms = [result, motive[2][1], no[2], yes[2], decision, proof]
+    names = terms.map { |expr| spine(expr).first.fetch(1) }
+    "UTF8OPEN #{args.size} #{names.join(' ')}"
+  end
+
+  # 変数は番号で比較する。表示名だけを捨て、暗黙指定とメタデータは残す。
+  def without_binder_names(term)
+    return term unless term.is_a?(Array)
+    if %w[lam pi].include?(term.first)
+      return [term.first, without_binder_names(term[1]), without_binder_names(term[2]), term.fetch(4, "default")]
+    end
+    term.map { |part| without_binder_names(part) }
+  end
+
+  def lean_output
+    source = File.read(File.join(__dir__, "Utf8.lean"), encoding: "UTF-8")
+    export = File.read(File.join(__dir__, "Export.lean"), encoding: "UTF-8")
+    Tempfile.create(["utf8", ".lean"]) do |script|
+      dump = 'IO.println ("UTF8TREE " ++ (encodeTerm head).compress)'
+      script.write(source.sub("open Lean") { export }.sub("-- UTF8_TREE", dump))
+      script.flush
+      Open3.capture2e("lean", script.path)
     end
   end
 
@@ -114,7 +135,7 @@ module Utf8Probe
   end
 
   def compare
-    out, status = Open3.capture2e("lean", "tools/Utf8.lean")
+    out, status = lean_output
     abort out unless status.success?
     recursors = out.lines.grep(/^STRREC /).map(&:strip)
     actual = string_recursors
@@ -143,8 +164,12 @@ module Utf8Probe
     abort "missing string dependencies" unless roots.all? { |name| result.fetch(name).first == "checked" }
     abort "unexpected Lean proof" unless expected.size == 6 && expected.none? { |row| row.include?("false") }
     defined_rows = out.lines.grep(/^STRDEF /).map(&:strip)
-    [k, replay.checker].each do |checker|
-      actual = open_character(checker)
+    tree = JSON.parse(out.lines.grep(/^UTF8TREE /).fetch(0).delete_prefix("UTF8TREE "))
+    { textbook: k, replay: replay.checker }.each do |label, checker|
+      actual = open_character(checker) do |result|
+        abort "UTF8TREE mismatch in #{label}" unless without_binder_names(tree) == without_binder_names(result)
+        puts "UTF8TREE #{label} matched"
+      end
       abort "open character mismatch: #{actual}" unless out.lines.grep(/^UTF8OPEN /).map(&:strip) == [actual]
       puts actual
       abort "String.rec mismatch" unless defined_string_recursors(checker) == defined_rows

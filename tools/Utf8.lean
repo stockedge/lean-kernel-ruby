@@ -9,6 +9,7 @@ axiom unknownChar : Char
   let term := mkApp (mkConst ``String.utf8EncodeChar) (mkConst ``unknownChar)
   let head ← ofExceptKernelException (Kernel.whnf env {} term)
   let _ ← ofExceptKernelException (Kernel.check env {} head)
+  -- UTF8_TREE
   let args := head.getAppArgs
   let names := [head, args[0]!.bindingBody!.bindingDomain!, args[1]!.bindingBody!,
                 args[2]!.bindingBody!, args[3]!, args[4]!].map fun e => toString e.getAppFn.constName!

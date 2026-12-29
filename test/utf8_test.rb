@@ -43,6 +43,27 @@ class Utf8Test < Minitest::Test
     end
   end
 
+  def test_open_comparison_ignores_only_display_names
+    normalize = Utf8Probe.method(:without_binder_names)
+    identity = normalize.call(lam(@char, var(0)))
+    assert_equal identity, normalize.call(lam(@char, var(0), name: "c"))
+    refute_equal identity, normalize.call(lam(@char, var(0), info: :implicit))
+    refute_equal identity, normalize.call(lam(@char, var(1)))
+    refute_equal identity, normalize.call(lam(["mdata", [], @char], var(0)))
+  end
+
+  def test_numeric_dictionaries_used_by_utf8
+    n = const("Nat")
+    { "Div" => 3, "Mod" => 2 }.each do |operation, expected|
+      dictionary = app(const("instH#{operation}", 0), n, const("Nat.inst#{operation}"))
+      term = app(const("H#{operation}.h#{operation}", 0, 0, 0), n, n, n, dictionary, nat(17), nat(5))
+      assert @k.check(term, n)
+      assert_equal nat(expected), @k.whnf(term)
+    end
+    condition = app(const("LE.le", 0), n, const("instLENat"), nat(2), nat(3))
+    assert @k.kernel_is_def_eq?(condition, app(const("Nat.le"), nat(2), nat(3)))
+  end
+
   def test_unknown_character_retains_a_typed_branch
     assert_equal "UTF8OPEN 5 Bool.rec Bool.Reflects ite List.cons Decidable.decide Decidable.reflects_decide",
                  Utf8Probe.open_character(@k)

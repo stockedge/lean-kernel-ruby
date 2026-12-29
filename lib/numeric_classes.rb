@@ -16,14 +16,21 @@ module MiniLean
 
       dictionary("OfNat", "ofNat", [:u], [alpha, [i, n, "n"]], a)
       dictionary("Add", "add", [:u], [alpha], pi(a, pi(a, a)))
+      dictionary("Div", "div", [:u], [alpha], pi(a, pi(a, a)))
+      dictionary("Mod", "mod", [:u], [alpha], pi(a, pi(a, a)))
+      dictionary("LE", "le", [:u], [alpha], pi(a, pi(a, sort(0))))
       dictionary("NatPow", "pow", [:u], [alpha], pi(a, pi(n, a)))
       dictionary("Pow", "pow", %i[u v], [alpha, beta], pi(a, pi(b, a)))
       dictionary("HAdd", "hAdd", %i[u v w], [alpha, beta, gamma], pi(a, pi(b, c)))
+      dictionary("HDiv", "hDiv", %i[u v w], [alpha, beta, gamma], pi(a, pi(b, c)))
+      dictionary("HMod", "hMod", %i[u v w], [alpha, beta, gamma], pi(a, pi(b, c)))
       dictionary("HPow", "hPow", %i[u v w], [alpha, beta, gamma], pi(a, pi(b, c)))
       install_nat_instances(n)
 
       # 同じ演算を、引数や結果の型を別々に指定できる辞書へ移す。
       lift_operation("instHAdd", [alpha], "Add", "add", "HAdd", [a, a, a], %i[u u u])
+      lift_operation("instHDiv", [alpha], "Div", "div", "HDiv", [a, a, a], %i[u u u])
+      lift_operation("instHMod", [alpha], "Mod", "mod", "HMod", [a, a, a], %i[u u u])
       lift_operation("instPowNat", [alpha], "NatPow", "pow", "Pow", [a, n], [:u, 0])
       lift_operation("instHPow", [alpha, beta], "Pow", "pow", "HPow", [a, b, a], %i[u v u])
     end
@@ -53,6 +60,8 @@ module MiniLean
       polymorphic("instOfNatNat", [], type, body, hint: 1)
       polymorphic("instAddNat", [], app(const("Add", 0), n),
                   app(const("Add.mk", 0), n, const("Nat.add")), hint: 2)
+      declare("Nat.instDiv", app(const("Div", 0), n), app(const("Div.mk", 0), n, const("Nat.div")))
+      declare("Nat.instMod", app(const("Mod", 0), n), app(const("Mod.mk", 0), n, const("Nat.mod")))
       polymorphic("instNatPowNat", [], app(const("NatPow", 0), n),
                   app(const("NatPow.mk", 0), n, const("Nat.pow")), hint: 4)
     end

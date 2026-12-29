@@ -48,6 +48,7 @@ module MiniLean
 
     def install_nat_decision
       n = const("Nat")
+      declare("instLENat", app(const("LE", 0), n), app(const("LE.mk", 0), n, const("Nat.le")))
       x, y = local, local
       args = [[x, n, "n"], [y, n, "m"]]
       le = app(const("Nat.le"), x, y)
