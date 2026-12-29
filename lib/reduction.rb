@@ -39,6 +39,7 @@ module MiniLean
         when "app"
           return reduce_spine(term, ctx) if @lean_nat
           head, args = spine(term)
+          return reduce_spine(term, ctx) if head.first == "const" && @recursors.key?(head[1])
           break unless head.first == "lam"
           whnf_core(head, ctx)
           @budget&.enter
@@ -234,21 +235,11 @@ module MiniLean
         term, head, args = expose_head(term)
         return whnf(term, ctx) if args.empty?
         if head.first == "const"
-          # 再帰子が関数を返す場合も、残りの引数を付けて同じループで進む。
-          if head[1] == "Nat.rec" && args.size >= 4
-            fn = app(head, *args.take(3))
-            n = whnf(args[3], ctx)
-            result = nat_step(head, fn, args[1], args[2], n)
-            # 分岐を選べないとき、調査用に展開した主引数を元の式へ書き戻さない。
-            return term unless result
-            term = app(result, *args.drop(4))
-            next
-          end
-          # 一般の再帰子も、主引数より後の引数を計算規則の右辺に渡す。
+          # 主引数より後の引数を計算規則の右辺に渡す。
           # 中途半端な適用を先に簡約すると、返された関数の展開順が変わる。
           if (rec = @recursors[head[1]])
             return term if args.size < rec.arity
-            result = reduce_recursor(head, args.take(rec.arity), ctx, apply_rule: true)
+            result = reduce_recursor(head, args.take(rec.arity), ctx)
             return term unless result
             record_unfold(head[1])
             return whnf(app(result, *args.drop(rec.arity)), ctx)
@@ -283,10 +274,6 @@ module MiniLean
         whnf_core(substitute(body, arg), ctx) # β の結果も簡約器の内部で調べる
       in ["app", ["const", "Nat.add", []], x]
         reduce_add(x, arg, ctx)
-      in ["app", ["app", ["app", ["const", "Nat.rec", _] => head, _], zero], step]
-        n = whnf(arg, ctx)
-        result = nat_step(head, fn, zero, step, n)
-        result ? whnf(result, ctx) : app(fn, arg)
       else
         term = app(fn, arg)
         head, args = spine(term)
@@ -395,16 +382,7 @@ module MiniLean
       size.times.all? { |i| equal_terms?(proj(name, i, b), args[count + i], ctx) }
     end
 
-    # ι：自然数の再帰子に、初期値と一段分の関数を渡す。
-    def nat_step(head, fn, zero, step, n)
-      return unless recursor_levels_match?(head)
-      prev = predecessor(n)
-      return unless prev || nat_zero?(n)
-
-      record_unfold("Nat.rec")
-      prev ? app(step, prev, app(fn, prev)) : zero
-    end
-
+    # η：関数を新しい変数に適用し、λ の本体と比較する。
     def eta_equal?(domain, body, fn, ctx)
       case whnf(known_type(fn, ctx), ctx)
       in ["pi", other_domain, _, *]

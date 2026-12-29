@@ -39,6 +39,9 @@ axiom ProbeProp : Prop
     mkApp4 (mkConst ``Bool.rec [.succ .one]) (mkLambda `b .default bool (mkSort .one)) a b c
   let on := mkConst ``Bool.true
   let off := mkConst ``Bool.false
+  let natMotive := mkLambda `i .default n (mkSort .one)
+  let carry := mkLambda `i .default n (mkLambda `ih .default (mkSort .one) x)
+  let natType := fun i => mkApp4 (mkConst ``Nat.rec [.succ .one]) natMotive fn carry i
   let cases := [
     callFn "letFn" letFn, callFn "betaFn" betaFn,
     callFn "nestedLetFn" (mkLet `T (mkSort .one) letFn x),
@@ -63,6 +66,11 @@ axiom ProbeProp : Prop
     callFn "recTrue" (chooseType n fn on),
     callFn "recTwice" (chooseType n (chooseType fn n off) on),
     callFn "recTagged" (chooseType n (tag fn) on),
+    callFn "natRecZero" (natType z),
+    callFn "natRecCtor" (natType (mkConst ``Nat.zero)),
+    callFn "natRecOne" (natType (mkRawNatLit 1)),
+    callFn "natRecSucc" (natType succ),
+    callFn "natRecThree" (natType (mkRawNatLit 3)),
     ("recUnused", (useFn (chooseType n fn on)).1, mkLambda `f .default (chooseType n fn on) z)]
   let definitions := cases.map fun (label, type, value) =>
     (label, Declaration.defnDecl {
@@ -81,7 +89,7 @@ axiom ProbeProp : Prop
       ("singleUnsafe", group .unsafe [`probeA]),
       ("sharedUnsafe", group .unsafe [`probeA, `probeB]),
       ("sharedPartial", group .partial [`probeA, `probeB, `probeC])] do
-    for b in [1:101] do
+    for b in [1:151] do
       let result := (Task.spawn (prio := .dedicated) fun _ =>
         outcome (env.addDeclCore b.toUSize 100000 decl none)).get
       if result != "timeout" then

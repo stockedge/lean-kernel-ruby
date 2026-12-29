@@ -58,6 +58,21 @@ class ContextTest < Minitest::Test
     end
   end
 
+  def test_nat_recursor_exposes_one_constructor_and_keeps_the_recursive_call_lazy
+    n = const("Nat")
+    huge = 2**4096
+    [false, true].each do |lean_nat|
+      k = MiniLean::Checker.new(lean_nat: lean_nat)
+      k.inductive({ "Nat" => [sort(1), { "Nat.zero" => n, "Nat.succ" => pi(n, n) }] })
+      pred = app(const("Nat.rec", 1), lam(n, n), nat(0), lam(n, lam(n, var(1))))
+      k.with_limits(max_heartbeats: 50) do
+        assert_equal nat(huge - 1), k.whnf(app(pred, nat(huge)))
+      end
+      neutral = app(pred, var(0))
+      assert_equal neutral, k.whnf(neutral, [n])
+    end
+  end
+
   def test_deep_metadata_preserves_limits_and_meaning
     left = 5000.times.reduce(nat(7)) { |body, _| ["mdata", "left", body] }
     right = 5000.times.reduce(nat(7)) { |body, _| ["mdata", "right", body] }

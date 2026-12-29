@@ -139,7 +139,7 @@ module MiniLean
       @recursors.key?(name) && @schemes.fetch(name).first.size == levels.size
     end
 
-    def reduce_recursor(head, args, ctx, apply_rule: false)
+    def reduce_recursor(head, args, ctx)
       rec = @recursors.fetch(head[1])
       return unless args.size == rec.arity
       record = rec.family
@@ -151,6 +151,11 @@ module MiniLean
       end
       # 証明を展開せずに、構成子の形または構造体の η 規則を使う。
       subject = whnf(subject, ctx) unless Levels.zero?(known_sort(type, ctx))
+      # リテラルは先頭の構成子だけを取り出す。n - 1 は数値のまま残す。
+      if subject.first == "nat"
+        n = subject.last
+        subject = n.zero? ? const("Nat.zero") : app(const("Nat.succ"), nat(n - 1))
+      end
       subject = expand_string(subject.last) if subject.first == "str"
       ctor, all_fields = spine(subject)
       # データへの除去が許される構造体なら、変数 x を mk x.1 … x.n として扱える。
@@ -171,10 +176,7 @@ module MiniLean
       body = rule.fetch(:rhs)
       levels = @schemes.fetch(head[1]).first.zip(head[2]).to_h
       # 公式の計算規則は λ 式。実引数を付けて通常の β 簡約に渡す。
-      return app(Levels.replace(body, levels), *arguments) if apply_rule
-
-      arguments.size.times { body = body.fetch(2) }
-      substitute_many(Levels.replace(body, levels), arguments)
+      app(Levels.replace(body, levels), *arguments)
     end
 
     # K は再帰子に渡された添字ではなく、証明の型と構成子の型を比較する。

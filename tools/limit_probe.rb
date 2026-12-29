@@ -90,15 +90,20 @@ module LimitProbe
   def recursor_costs
     k = MiniLean::Checker.new(lean_nat: true)
     n, bool = const("Nat"), const("Bool")
-    k.polymorphic("Nat", [], sort(1))
+    k.inductive({ "Nat" => [sort(1), { "Nat.zero" => n, "Nat.succ" => pi(n, n) }] })
     k.inductive({ "Bool" => [sort(1), { "Bool.false" => bool, "Bool.true" => bool }] })
     fn = pi(n, n)
     choose = app(const("Bool.rec", 2), lam(bool, sort(1)))
     on, off = const("Bool.true"), const("Bool.false")
     left = app(choose, fn, n, off)
+    carry = lam(n, lam(sort(1), var(0)))
+    nat_type = app(const("Nat.rec", 2), lam(n, sort(1)), fn, carry)
     domains = { recFalse: left, recTrue: app(choose, n, fn, on),
                 recTwice: app(choose, n, left, on),
                 recTagged: app(choose, n, ["mdata", { flag: true }, fn], on),
+                natRecZero: app(nat_type, nat(0)), natRecCtor: app(nat_type, const("Nat.zero")),
+                natRecOne: app(nat_type, nat(1)), natRecSucc: app(nat_type, app(const("Nat.succ"), nat(0))),
+                natRecThree: app(nat_type, nat(3)),
                 recUnused: app(choose, n, fn, on) }
     domains.map do |label, domain|
       body = label == :recUnused ? nat(0) : app(var(0), nat(0))
