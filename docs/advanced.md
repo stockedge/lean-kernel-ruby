@@ -6237,3 +6237,48 @@ flowchart TD
 実装は [prepare_families](../lib/inductive.rb) から [telescope](../lib/binders.rb) を
 `limit: count` 付きで呼びます。たとえば `T : Type → Nat → Type` で共通引数が一つなら、
 ここで開くのは最初の `Type` だけです。後ろの `Nat` は添字として、型を検査するときに開きます。
+
+## 175. 登録に失敗したとき、例外からは何が見えるか
+
+二つの帰納型 `SnapA` と `SnapB` を同時に登録します。ここでは意図的に、
+二つ目のコンストラクタに、自動生成される再帰子と同じ `SnapB.rec` という名前を付けます。
+
+```ruby
+require_relative "lib/prelude"
+include MiniLean::Terms
+
+checker = MiniLean::Prelude.new
+families = {
+  "SnapA" => [sort(1), { "SnapA.mk" => const("SnapA") }],
+  "SnapB" => [sort(1), { "SnapB.rec" => const("SnapB") }]
+}
+begin
+  checker.add_decl_core(:inductive, families: families)
+rescue MiniLean::Error => error
+  failed, name = error.kernel_arguments
+  p [error.kind, name]                        # [:alreadyDeclared, "SnapB.rec"]
+  p failed.constant_info("SnapA.rec").kind    # :recursor
+  p failed.constant_info("SnapB.rec").kind    # :constructor
+  p checker.find_constant("SnapA")            # nil
+end
+```
+
+名前の末尾だけでは宣言の種類は分かりません。どちらが先に登録されたかを追ってみましょう。
+
+```mermaid
+flowchart TD
+  A["呼び出し元の環境"] -->|複製| B["SnapA と SnapB の型を登録"]
+  B --> C["構成子 SnapA.mk と SnapB.rec を登録"]
+  C --> D["再帰子 SnapA.rec を登録"]
+  D --> E["次の再帰子 SnapB.rec は名前が衝突"]
+  E -->|取り消す前に複製| F["例外の環境には登録できた5件が残る"]
+  E -->|仮登録を取り消す| G["呼び出し元には追加されない"]
+```
+
+[inductive](../lib/inductive.rb) の `rescue` 節で失敗時の環境を複製し、
+`ensure` 節で仮登録を取り消します。`describe_partial_group` は複製した側だけで動きます。
+登録できた名前を `added` に集め、型、コンストラクタ、再帰子の順に一度ずつ取り出します。
+このため二度目に現れた `SnapB.rec` が最初の登録情報を上書きすることはありません。
+
+例外の種類ごとに渡される情報は [kernel_arguments](../lib/diagnostics.rb) で確認できます。
+たとえば `alreadyDeclared` は環境と名前を持ち、`other` はメッセージだけを持ちます。

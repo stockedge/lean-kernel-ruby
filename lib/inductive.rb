@@ -30,8 +30,10 @@ module MiniLean
         constructors.each { |ctor, signature| validate_closed(ctor, signature, inductive: true) }
       end
       check_uniform_occurrences(families, parameters, levels)
+      parents = group = nil
       details = with_levels(levels) do
         parents, params = prepare_families(families, parameters, levels)
+        register_family_headers(families, levels)
         nested = nested_families(families, parents, params, container)
         group = parents + nested
         check_constructors(families, parents, group, params, levels)
@@ -59,6 +61,14 @@ module MiniLean
       details.each_key { |name| @declaration_kinds[name] = :recursor if @recursors.key?(name) }
       @family_details.merge!(details)
       committed = true
+    rescue Error => error
+      # 呼び出し側には失敗した宣言を残さない。例外には失敗時点の環境を渡す。
+      if parents
+        error.capture_environment(self)
+        error.environment&.send(:describe_partial_group, families, parents, group || parents,
+                                 parameters, saved.first, unsafe)
+      end
+      raise
     ensure
       @binder_types = previous_types
       @safety, @remaining_delta, @container_index = previous
@@ -66,6 +76,52 @@ module MiniLean
     end
 
     private
+
+    # 例外用の複製にだけ、登録済みの名前の種別と情報を補う。
+    # 名前が衝突したら、先に登録できた宣言の情報を保持する。
+    def describe_partial_group(families, parents, group, count, previous_schemes, unsafe)
+      @binder_types = @container_index = nil
+      added = @schemes.keys - previous_schemes.keys
+      names = parents.map(&:name)
+      # 未検査の分岐も型の登録時点で再帰性に寄与する。
+      recursive = reflexive = false
+      families.each do |_, (_, constructors)|
+        constructors.each do |_, type|
+          while type.first == "pi"
+            if occurs?(type[1], group)
+              recursive = true
+              reflexive = true if type[1].first == "pi"
+            end
+            type = type[2]
+          end
+        end
+      end
+      publish = lambda do |name, kind, details|
+        next unless added.delete(name)
+        @declaration_kinds[name] = kind
+        @family_details[name] = details
+        @restrictions[name] = :unsafe if unsafe
+      end
+
+      families.each_with_index do |(name, (_, constructors)), index|
+        publish.call(name, :inductive, params: count, indices: parents[index].indices.size,
+          all: names, constructors: constructors.map { |ctor, _| ctor },
+          nested: group.size - parents.size, recursive: recursive, reflexive: reflexive)
+      end
+      parents.each do |family|
+        family.cases.each_with_index do |branch, index|
+          publish.call(branch.name, :constructor, inductive: family.name, index: index,
+            params: count, fields: branch.fields.size)
+        end
+      end
+      group.each do |family|
+        name = recursor_name(family)
+        info = @recursors[name]
+        next unless info
+        publish.call(name, :recursor, params: count, indices: family.indices.size, all: names,
+          motives: group.size, minors: group.sum { |f| f.cases.size }, k: info.k, rules: info.rules.values)
+      end
+    end
 
     # 簡約や入れ子の展開で消える出現も、元の宣言の段階で検査する。
     def check_uniform_occurrences(families, count, levels)
@@ -201,14 +257,17 @@ module MiniLean
         end
         Family.new(name, indices, result.last, local, [])
       end
-      # 全員の型を検査し終えてから登録する。polymorphic を通すと infer が二重になる。
+      [group, params]
+    end
+
+    # 全員の型を検査し終えてから登録する。polymorphic を通すと infer が二重になる。
+    def register_family_headers(families, levels)
       closed_declaration!
       parameters = levels.dup.freeze
       families.each do |name, (type, _)|
         check_name(name) # 同じブロック内の重複も検出する
         @schemes[name] = [parameters, type, nil]
       end
-      [group, params]
     end
 
     def open_params(type, params, family_header: false, constructor: nil, check_domains: true)

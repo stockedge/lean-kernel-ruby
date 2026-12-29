@@ -253,6 +253,34 @@ private def mutualProbe (different : Bool) : CoreM Unit := do
     | .error (.other msg) => IO.println s!"PARAM priority {label} {msg}"
     | _ => throwError "expected a kernel error for {label}"
 
+-- 登録失敗時の例外に含まれる環境と、呼び出し前の環境を区別する。
+#eval show CoreM Unit from do
+  let original := (← getEnv).toKernelEnv
+  let names := [`SnapA, `SnapB, `SnapA.mk, `SnapB.mk, `SnapA.rec, `SnapB.rec]
+  let family := fun (name ctor : Name) (ty : Expr) =>
+    InductiveType.mk name (mkSort .one) [⟨ctor, ty⟩]
+  let a := family `SnapA `SnapA.mk (mkConst `SnapA)
+  let b := mkConst `SnapB
+  let cases := [
+    ("unknown", family `SnapB `SnapB.mk (mkConst `MissingSnap)),
+    ("ctor", family `SnapB `SnapA.mk b),
+    ("firstRec", family `SnapB `SnapA.rec b),
+    ("lastRec", family `SnapB `SnapB.rec b)]
+  for (label, second) in cases do
+    let decl := Declaration.inductDecl [] 0 [a, second] false
+    let .error err := original.addDeclCore 1000000 1000 decl none | throwError "accepted {label}"
+    let (env, culprit) ← match err with
+      | .alreadyDeclared e n | .unknownConstant e n => pure (e, n)
+      | _ => throwError "unexpected exception for {label}"
+    let kinds := names.map fun n => match env.find? n with
+      | some (.inductInfo _) => "inductive"
+      | some (.ctorInfo _) => "constructor"
+      | some (.recInfo _) => "recursor"
+      | none => "-"
+      | _ => "other"
+    IO.println s!"PARAM snapshot {label} {culprit} {String.intercalate " " kinds}"
+    unless names.all (fun n => (original.find? n).isNone) do throwError "changed input"
+
 -- 二つの List に対して同じ補助再帰子を使えるか。
 #eval show CoreM Unit from do
   let env := (← getEnv).toKernelEnv

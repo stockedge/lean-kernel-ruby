@@ -439,3 +439,10 @@ TAGAPP 行では同じ21通りについて、各適用の引数を `Expr.mdata` 
 空の宣言、引数不足、注釈で隠れた Π、正しい引数、未知の定数、過大な引数個数、
 予約名の7例で最初のエラーの種類と本文を照合する。
 Ruby 単独では `ruby test/parameter_test.rb -n /common_parameters_are_extracted/` を実行する。
+
+### 相互帰納型の仮登録と例外（発展編第175節）
+
+`ruby tools/parameter_probe.rb` の `PARAM snapshot` では、未知の定数、構成子の重複、
+一つ目と二つ目の再帰子の名前衝突を試す。各行の末尾6列は順に
+`SnapA`、`SnapB`、`SnapA.mk`、`SnapB.mk`、`SnapA.rec`、`SnapB.rec` の種類。
+`-` は例外の環境に未登録であることを示す。元の環境に6件が残らないことも両言語で確認する。

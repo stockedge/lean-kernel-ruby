@@ -6,6 +6,34 @@ require_relative "../tools/parameter_probe"
 class ParameterTest < Minitest::Test
   include MiniLean::Terms
 
+  def test_exception_records_only_installed_members
+    assert_equal [
+      "PARAM snapshot unknown MissingSnap inductive inductive - - - -",
+      "PARAM snapshot ctor SnapA.mk inductive inductive constructor - - -",
+      "PARAM snapshot firstRec SnapA.rec inductive inductive constructor - constructor -",
+      "PARAM snapshot lastRec SnapB.rec inductive inductive constructor - recursor constructor"
+    ], ParameterProbe.snapshot_cases
+  end
+
+  def test_failed_group_rolls_back_but_diagnostic_retains_first_constructor
+    checker = MiniLean::Prelude.new
+    a, b = const("SnapA"), const("SnapB")
+    families = { "SnapA" => [sort(1), { "shared" => pi(a, a) }],
+                 "SnapB" => [sort(1), { "shared" => b }] }
+    error = assert_raises(MiniLean::Error) { checker.inductive(families, unsafe: true) }
+    env, name = error.kernel_arguments
+    assert_equal "shared", name
+    info = env.constant_info(name)
+    assert_equal :unsafe, info.safety
+    assert_equal "SnapA", info.details[:inductive]
+    assert_equal 1, info.details[:fields]
+    assert env.constant_info("SnapB").details[:recursive]
+    assert_nil checker.find_constant("SnapA")
+    assert_nil checker.find_constant("shared")
+    checker.declare("shared", const("Nat"))
+    assert_equal :constructor, env.constant_info("shared").kind
+  end
+
   def test_nested_recursor_sharing_depends_on_structure_before_beta_reduction
     assert_equal [
       "PARAM containers same 1 2 3 false i/false i/false",

@@ -249,6 +249,26 @@ module ParameterProbe
     end
   end
 
+  def snapshot_cases
+    parent = MiniLean::Prelude.new
+    names = %w[SnapA SnapB SnapA.mk SnapB.mk SnapA.rec SnapB.rec]
+    b = const("SnapB")
+    cases = { unknown: ["SnapB.mk", const("MissingSnap")], ctor: ["SnapA.mk", b],
+              firstRec: ["SnapA.rec", b], lastRec: ["SnapB.rec", b] }
+    cases.map do |label, (ctor, type)|
+      families = { "SnapA" => [sort(1), { "SnapA.mk" => const("SnapA") }],
+                   "SnapB" => [sort(1), { ctor => type }] }
+      parent.add_decl_core(:inductive, families: families)
+      raise "accepted #{label}"
+    rescue MiniLean::Error => error
+      raise unless error.kind == (label == :unknown ? :unknownConstant : :alreadyDeclared)
+      env, culprit = error.kernel_arguments
+      raise "changed input" if names.any? { |name| parent.find_constant(name) }
+      kinds = names.map { |name| env.find_constant(name)&.kind || "-" }
+      "PARAM snapshot #{label} #{culprit} #{kinds.join(" ")}"
+    end
+  end
+
   def container_cases
     parent = MiniLean::Prelude.new
     tree = const("BranchTree")
@@ -289,6 +309,7 @@ module ParameterProbe
     expected.concat(header_cases)
     expected.concat(invalid_cases)
     expected.concat(priority_cases)
+    expected.concat(snapshot_cases)
     expected.concat(container_cases)
     expected.concat(field_cases)
     [%i[u], %i[u u_1], %i[result], %i[succ max imax], %i[u u]].each do |params|
