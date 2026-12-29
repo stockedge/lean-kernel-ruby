@@ -478,3 +478,11 @@ Ruby だけで確認するには `ruby test/parameter_test.rb -n /nested_index_a
 各行の末尾の `true false true` は、元の引数が暗黙、帰納法の仮定が明示、
 元の引数の型が注釈を外した `NameTree` に一致することを表す。
 Ruby 単独では `ruby test/parameter_test.rb -n /hypotheses_keep_name_components/` を実行する。
+
+### 深く入れ子になった通常の定義（発展編第73節）
+
+`ruby tools/regular_probe.rb` は [Regular.lean](../tools/Regular.lean) の
+`Kernel.isDefEq` と Ruby の `kernel_is_def_eq?` を照合する。
+引数を返す関数と無視する関数をそれぞれ16、256、512、1,024回重ねる。
+最も内側を `0` と `Nat.zero` にした組、`0` と `1` にした組の合計16例を調べる。
+深さ制限と中断の確認には `ruby test/delta_test.rb -n /nested_regular/` を使う。

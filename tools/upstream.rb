@@ -181,5 +181,8 @@ InfoProbe.compare
 require_relative "def_eq_probe"
 DefEqProbe.compare
 
+require_relative "regular_probe"
+RegularProbe.compare
+
 require_relative "trusted_import_probe"
 TrustedImportProbe.compare

@@ -16,6 +16,26 @@ class DeltaTest < Minitest::Test
     @call = app(@power, @big)
   end
 
+  def test_nested_regular_calls_share_limits_across_fibers
+    @k.definition("keep", @fn, lam(@n, var(0)), hint: 1)
+    @k.definition("discard", @fn, lam(@n, nat(0)), hint: 1)
+    wrap = lambda do |name, base|
+      fn = const(name)
+      1024.times.reduce(base) { |term, _| app(fn, term) }
+    end
+    left = wrap.call("keep", nat(0))
+    right = wrap.call("keep", const("Nat.zero"))
+    assert_raises(MiniLean::DepthExceeded) do
+      @k.with_limits(max_rec_depth: 8) { @k.kernel_is_def_eq?(left, right) }
+    end
+    checks = 0
+    assert_raises(MiniLean::Interrupted) do
+      @k.with_limits(cancelled: -> { (checks += 1) > 1000 }) { @k.kernel_is_def_eq?(left, right) }
+    end
+    assert @k.kernel_is_def_eq?(left, right)
+    assert @k.kernel_is_def_eq?(wrap.call("discard", nat(0)), wrap.call("discard", nat(1)))
+  end
+
   def test_exposed_function_types_compare_both_domain_and_result
     name = @k.declare("NumberAlias", sort(1), @n)
     bool = const("Bool")
