@@ -121,9 +121,12 @@ module MiniLean
         # 両側の射影から同じ定義が現れれば、展開前に引数を比較できる。
         if !projection && !a && !b && (f.first == "proj" || g.first == "proj")
           return true if matching_projections?(left, right, ctx)
-          x = projected_call(left, f, ctx)
-          y = projected_call(right, g, ctx)
-          return NextPair.new(x || left, y || right) if x || y
+          # この段階では射影の反対側も含めて両辺を調べ直す。
+          x = core_child(left, ctx)
+          y = core_child(right, ctx)
+          unless @comparisons.same_syntax?(left, x) && @comparisons.same_syntax?(right, y)
+            return NextPair.new(x, y)
+          end
         end
         return [left, right] unless a || b
 

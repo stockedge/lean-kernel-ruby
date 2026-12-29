@@ -59,6 +59,10 @@ module LimitProbe
       body: [fn, lam(n, twice.call(app(const("Nat.succ"), x)))],
       distinctLocals: [n, app(const("combine"), use_local.call(successor),
                              use_local.call(twice.call(successor)))],
+      outerReuse: [fn, lam(n, app(const("combine"), successor,
+                                use_local.call(app(const("Nat.succ"), var(1)))))],
+      renamed: [n, app(const("combine"), use_local.call(successor),
+                       app(lam(n, successor, name: "y"), z))],
       shadow: [n, bind(n, succ, bind(n, succ, x))],
       dependent: [pi(sort(1), pi(x, var(1))), lam(sort(1), lam(x, x))],
       borrowed: [n, app(const("Nat.add"), succ, succ)],
@@ -169,13 +173,16 @@ module LimitProbe
     k.polymorphic("IndexedByPair", [], pi(pair, sort(1)))
     k.polymorphic("pairWitness", [], app(index, value))
     k.definition("pairAlias", pair, value)
+    n = const("Nat")
+    k.definition("concretePair", pair, app(const("ProbeTypes.mk"), n, n))
     first = proj("ProbeTypes", 0, value)
     k.definition("ProbeTypes.first", pi(pair, sort(1)), lam(pair, proj("ProbeTypes", 0, var(0))))
     k.polymorphic("firstWitness", [], app(const("ProbeTypes.first"), value))
     rebuilt = app(const("ProbeTypes.mk"), first, proj("ProbeTypes", 1, value))
     cases = { pairEta: [app(index, rebuilt), const("pairWitness")],
               pairAlias: [app(index, const("pairAlias")), const("pairWitness")],
-              fieldAlias: [proj("ProbeTypes", 0, const("pairAlias")), const("firstWitness")] }
+              fieldAlias: [proj("ProbeTypes", 0, const("pairAlias")), const("firstWitness")],
+              fieldNat: [proj("ProbeTypes", 0, const("concretePair")), nat(0)] }
     cases.map do |label, (type, witness)|
       decl = { name: "beatProbe", type: type, hint: :opaque, value: witness }
       measure_cost(k, label, :definition, decl)

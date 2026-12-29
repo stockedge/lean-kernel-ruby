@@ -34,6 +34,7 @@ axiom IndexedByPair : ProbeTypes → Type
 axiom pairWitness : IndexedByPair probePair
 axiom firstWitness : probePair.first
 noncomputable def pairAlias := probePair
+def concretePair : ProbeTypes := ⟨Nat, Nat⟩
 
 #eval show CoreM Unit from do
   let env ← getEnv
@@ -91,6 +92,9 @@ noncomputable def pairAlias := probePair
     ("letShared", n, letx succ (twice succ)),
     ("body", fn, mkLambda `x .default n (twice (mkApp (mkConst ``Nat.succ) x))),
     ("distinctLocals", n, combinePair (useLocal next) (useLocal (twice next))),
+    ("outerReuse", fn, mkLambda `x .default n
+      (combinePair next (useLocal (mkApp (mkConst ``Nat.succ) (mkBVar 1))))),
+    ("renamed", n, combinePair (useLocal next) (mkApp (mkLambda `y .default n next) z)),
     ("shadow", n, letx succ (letx succ x)), ("dependent", depType, depId),
     ("borrowed", n, mkApp2 (mkConst ``Nat.add) succ succ),
     ("innerFirst", n, combinePair tagged (tag tagged)),
@@ -114,6 +118,7 @@ noncomputable def pairAlias := probePair
     ("pairEta", indexed rebuild, mkConst ``pairWitness),
     ("pairAlias", indexed (mkConst ``pairAlias), mkConst ``pairWitness),
     ("fieldAlias", field 0 (mkConst ``pairAlias), mkConst ``firstWitness),
+    ("fieldNat", field 0 (mkConst ``concretePair), z),
     callFn "deltaOne" (mkApp (mkConst ``ProbeFn) z),
     callFn "deltaTwo" (mkApp (mkConst ``ProbeOuter) z),
     callFn "deltaAlias" (mkApp (mkConst ``ProbeAlias) z),

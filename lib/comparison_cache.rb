@@ -1,11 +1,16 @@
 # frozen_string_literal: true
 
 require_relative "term_index"
+require_relative "terms"
 
 module MiniLean
   class ComparisonCache
+    include Terms
+
     def initialize
       @index = TermIndex.new
+      @type_index = TermIndex.new(ignore_binder_names: true)
+      @parents = {}
       @types = {}
       @known = {}
       @heads = {}
@@ -16,20 +21,25 @@ module MiniLean
       @failed_arguments = {}
     end
 
-    # 同じ項でも var(0) の意味は束縛ごとに変わる。成功した推論だけを保存する。
+    def extend_context(context, entry)
+      child = [entry, *context]
+      @parents[@index.scope(child)] = @index.scope(context)
+      child
+    end
+
     def inferred_type(term, context)
-      @types[term_key(term, context)] ||= yield
+      lookup_type(@types, term, context) { yield }
     end
 
     def cached_type(term, context, infer_only: false)
       cache = infer_only ? @known : @types
-      cache[term_key(term, context)]
+      lookup_type(cache, term, context)
     end
 
     # 再帰をループに置き換えたときも、途中で確定した型を同じ表に残す。
     def remember_type(term, context, type, infer_only: false)
       cache = infer_only ? @known : @types
-      cache[term_key(term, context)] ||= type
+      lookup_type(cache, term, context) { type }
     end
 
     def closed_at?(term, depth) = @index.closed_at?(term, depth)
@@ -38,7 +48,9 @@ module MiniLean
     def has_local?(term) = @index.has_local?(term)
 
     def known_type(term, context)
-      @known[term_key(term, context)] ||= yield
+      # 深い証明の推論では、閉じた式ごとに補助メソッドのフレームを残さない。
+      return @known[@type_index.id(term)] ||= yield unless @index.loose_variable?(term, 0)
+      lookup_type(@known, term, context) { yield }
     end
 
     # 定数には局所変数がない。定数名と宇宙引数の組で展開結果が決まる。
@@ -57,7 +69,7 @@ module MiniLean
     end
 
     # 深い再帰では親の呼び出し位置を残し、別の Ruby スタックで子を解く。
-    HEAD_BATCH = 6
+    HEAD_BATCH = 4
 
     def reduced_head(term, context)
       key = term_key(term, context)
@@ -113,6 +125,41 @@ module MiniLean
     end
 
     private
+
+    # 外側の x は、内側の y を開くと #0 から #1 になる。y を参照しない
+    # 式は親の文脈で保存し、読み出すときには型の変数番号も戻す。
+    def lookup_type(cache, term, context)
+      unless @index.loose_variable?(term, 0)
+        key = @type_index.id(term)
+        return cache[key] unless block_given?
+        return cache[key] ||= yield
+      end
+      scope = @index.context_id(context, @index.id(term))
+      skip = 0
+      if scope && @parents.key?(scope)
+        nearest = nearest_local(term, context.size)
+        while skip < nearest && @parents.key?(scope)
+          scope = @parents[scope]
+          skip += 1
+        end
+      end
+      key = [@type_index.id(shift(term, -skip)), scope]
+      return shift(cache[key], skip) if cache.key?(key)
+      return unless block_given?
+
+      type = yield
+      cache[key] = shift(type, -skip)
+      type
+    end
+
+    def nearest_local(term, limit)
+      map_vars(term) do |i, depth|
+        return 0 if i == depth
+        limit = [limit, i - depth].min if i > depth
+        var(i)
+      end
+      limit
+    end
 
     def term_key(term, context)
       id = @index.id(term)

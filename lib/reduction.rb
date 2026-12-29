@@ -168,7 +168,7 @@ module MiniLean
       while [left, right] in [[^tag, d, x, *], [^tag, e, y, *]]
         # 同じ構文なら比較器に再入しない。局所変数には右辺の型を使う。
         return false unless @comparisons.same_syntax?(d, e) || equal_terms?(d, e, ctx)
-        ctx = [e, *ctx]
+        ctx = @comparisons.extend_context(ctx, e)
         left, right = x, y
       end
       equal_terms?(left, right, ctx)
@@ -254,7 +254,7 @@ module MiniLean
       if missing.positive?
         missing.times do
           return false unless type.first == "pi"
-          ctx = [type[1], *ctx]
+          ctx = @comparisons.extend_context(ctx, type[1])
           type = type[2]
         end
         fresh = missing.times.map { |i| var(missing - i - 1) }

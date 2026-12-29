@@ -102,7 +102,7 @@ module MiniLean
         # 公式の infer_let は式の nondep を局所宣言に引き継がない。
         entry = LocalDefinition.new(type, value, name)
         definitions << entry
-        context = [entry, *context]
+        context = @comparisons ? @comparisons.extend_context(context, entry) : [entry, *context]
       end
       result = cheap_beta(infer_only ? known_type(term, context) : infer(term, context))
       close_definitions(definitions, result)

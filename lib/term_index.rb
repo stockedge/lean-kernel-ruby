@@ -1,10 +1,13 @@
 # frozen_string_literal: true
 
+require_relative "terms"
+
 module MiniLean
   # 同じ形の部分式に同じ番号を振る。配列を丸ごとハッシュ化すると、
   # 共有している証明を参照の数だけたどってしまう。
   class TermIndex
-    def initialize
+    def initialize(ignore_binder_names: false)
+      @ignore_binder_names = ignore_binder_names
       # 一時的な式は検査中にも回収できる。番号は下の構造表で一意に決まる。
       @by_object = ObjectSpace::WeakMap.new
       @closed_depth = ObjectSpace::WeakMap.new
@@ -32,6 +35,10 @@ module MiniLean
         end
         next unless stack.last.equal?(current)
 
+        if @ignore_binder_names && %w[lam pi].include?(children.first) && children.size == 5 &&
+           children[3].is_a?(String) && Terms::BINDER_INFO.include?(children[4])
+          children = children.take(3)
+        end
         key = [current.class]
         children.each { |child| key << shape_component(child) }
         @by_object[current] = @by_shape[key] ||= @by_shape.length
@@ -57,7 +64,10 @@ module MiniLean
     # 外の束縛を一つも参照しない式は、どの文脈でも同じ意味を持つ。
     def context_id(context, *ids)
       return unless ids.any? { |i| @ranges[i].positive? }
+      scope(context)
+    end
 
+    def scope(context)
       # 別々の λ で導入した x は、名前も型も同じでも別の局所変数。
       # 文脈の配列を構造で比較せず、束縛を開くたびに固有の番号を割り当てる。
       @contexts[context] ||= (@next_context += 1)

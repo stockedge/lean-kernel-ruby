@@ -33,6 +33,21 @@ class ComparisonCacheTest < Minitest::Test
     assert_equal nat(1), cache.reduced_head(term, []) { nat(1) }
   end
 
+  def test_outer_variable_and_its_dependent_type_move_together
+    cache = MiniLean::ComparisonCache.new
+    types = cache.extend_context([], sort(1))
+    outer = cache.extend_context(types, var(0))
+    inner = cache.extend_context(outer, const("Nat"))
+    # A : Type, x : A, y : Nat の順。y の内側では x が #1、A が #2。
+    assert_equal var(2), cache.inferred_type(var(1), inner) { var(2) }
+    assert_equal var(1), cache.inferred_type(var(0), outer) { flunk }
+    assert_nil cache.cached_type(var(0), inner)
+    assert_equal var(1), cache.known_type(var(0), outer) { var(1) }
+    assert_equal var(2), cache.known_type(var(1), inner) { flunk }
+    sibling = cache.extend_context(types, var(0))
+    assert_nil cache.cached_type(var(0), sibling)
+  end
+
   def test_success_lookup_never_records_a_guess
     cache = MiniLean::ComparisonCache.new
     a, b = var(0), nat(0)

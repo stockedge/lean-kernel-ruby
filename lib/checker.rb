@@ -197,7 +197,7 @@ module MiniLean
           pending << term
         end
         entry = term.size == 3 ? domain : LocalAssumption.new(domain, term[3], term[4]).freeze
-        context = [entry, *context]
+        context = @comparisons ? @comparisons.extend_context(context, entry) : [entry, *context]
         term = body
       end
 
