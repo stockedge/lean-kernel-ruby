@@ -168,7 +168,7 @@ p : Pack
                └── p が pack Nat 8 なら Nat に簡約
 ```
 
-[projection_type](../lib/recursor.rb) は先行フィールドの位置へ射影式を代入する。p が未知でも型を求められる。逆に `pack (proj 0 p) (proj 1 p)` を p と比べると、[record_eta?](../lib/reduction.rb) が各フィールドを順に比較する。
+[infer_chain](../lib/checker.rb) は先行フィールドの位置へ射影式を代入する。p が未知でも型を求められる。逆に `pack (proj 0 p) (proj 1 p)` を p と比べると、[record_eta?](../lib/reduction.rb) が各フィールドを順に比較する。
 
 ## 7　商型で代表元の選び方を忘れる
 
@@ -465,7 +465,7 @@ flowchart TD
 | max_heartbeats | 計算の累計ステップ | HeartbeatExceeded |
 | cancelled | 呼び出し側からの中断要求 | Interrupted |
 
-例えば f (g (h x)) の型を求めるとき、外側の関数から必要な引数型を調べ、内側から順に照合する。[infer_application](../lib/checker.rb) はこの待ち行列を配列で表す。最後に積んだ型から取り出すため、Ruby のメソッドを一段ずつ再帰呼び出しする必要がない。
+例えば f (g (h x)) の型を求めるとき、外側の関数から必要な引数型を調べ、内側から順に照合する。[infer_chain](../lib/checker.rb) はこの待ち行列を配列で表す。最後に積んだ型から取り出すため、Ruby のメソッドを一段ずつ再帰呼び出しする必要がない。
 
 ```mermaid
 flowchart LR
@@ -1648,7 +1648,7 @@ flowchart TD
   E --> F["appTypeMismatch に内側の適用と両方の型を保存"]
 ```
 
-[infer_application](../lib/checker.rb) は検査を待つ各段に関数の型と適用式を
+[infer_chain](../lib/checker.rb) は検査を待つ各段に関数の型と適用式を
 保存する。失敗したら `MiniLean::Error#details` の次のキーを読む。
 
 | 公式の例外 | Ruby で取り出せる情報 |
@@ -1779,7 +1779,7 @@ flowchart TD
 ```
 
 簡約が進んでも、式が正しいことの証明にはならない。
-[projection_type と constructor_field](../lib/recursor.rb) を読み比べると、
+[projected_field_type と constructor_field](../lib/recursor.rb) を読み比べると、
 前者は型の定義を、後者は目の前のコンストラクタの引数を調べることが分かる。
 構造体名が違う場合や番号が範囲外の場合は元の射影が残る。
 [比較試験](../tools/Diagnostics.lean) の FIELD 行には型検査の結果と、
@@ -2243,7 +2243,7 @@ flowchart TD
 もう一つの注意点は、箱の型を調べるときの検査範囲である。
 通常の `infer` は構築子の引数も調べる。型検査済みの項を比較する
 `known_type` では、構築子の型から結果の型を計算できる。
-この区別を [projection_type](../lib/recursor.rb) にも渡すと、
+この区別を [infer_chain](../lib/checker.rb) にも渡すと、
 外側の箱の型を求めるたびに内側の箱をすべて検査する必要がなくなる。
 [回帰テスト](../test/delta_test.rb) は1,024段の式で一致と不一致を試し、
 通常の型推論では箱に入れた値の型の誤りを検出することも確認する。
@@ -2674,7 +2674,7 @@ flowchart TD
   H --> I["関数の引数型と照合"]
 ```
 
-[infer_application](../lib/checker.rb) は右側に続く適用をループで処理する。
+[infer_chain](../lib/checker.rb) は右側に続く適用をループで処理する。
 再帰呼び出しを省いた箇所でも、図の B と C に相当する `@budget.enter` を実行する。
 キャッシュがあれば、その場で深さを戻す。計算回数は戻さない。
 この手順で、宣言全体の検査は次の 12 回になる。
@@ -3450,7 +3450,7 @@ flowchart LR
   E -->|外側の型を確認| F["ProjectionLoop"]
 ```
 
-[projection_type](../lib/recursor.rb) は射影を配列に積んでから、最後に
+[infer_chain](../lib/checker.rb) は射影を配列に積んでから、最後に
 積んだ内側の射影から取り出す。対象の型を確認するたびに、同じ型の
 構成子の何番目の引数かを調べる。途中で失敗したときは、その射影と対象を
 エラーに記録する。簡約には [ComparisonCache](../lib/comparison_cache.rb)
@@ -3538,7 +3538,7 @@ flowchart TD
   G --> H["Nat を返す"]
 ```
 
-[`infer_metadata`](../lib/checker.rb) は降りる途中で検査済みの式に
+[`infer_chain`](../lib/checker.rb) は降りる途中で検査済みの式に
 出会うと、その型を使って折り返す。引数を逆順にしても同じ仕組みが働く。
 型の推論が失敗した場合は、保留中の式に型を書き込まない。
 
@@ -4606,7 +4606,7 @@ flowchart TD
   F --> G["安全な検査で unsafe 定数を直接参照したので拒否"]
 ```
 
-[projection_type](../lib/recursor.rb) は最初に射影の対象を検査する。
+[infer_chain](../lib/checker.rb) は最初に射影の対象を検査する。
 次に `projected_field_type` が型名と番号を確認し、`lookup` に
 `infer_only: true` を渡してコンストラクタの型を読む。ここでもう一度
 定数の使用許可を調べると、入力にコンストラクタが現れない左の経路まで
@@ -5795,7 +5795,7 @@ Ruby の同じループで処理します。[Budget](../lib/resources.rb) の `t
 
 後者を 1,024 回重ねた項では、射影を処理する関数から適用を処理する関数へ、
 そこから再び射影を処理する関数へと呼び出しが続きます。
-[infer_application](../lib/checker.rb) は適用と射影を同じ配列に積みます。
+[infer_chain](../lib/checker.rb) は適用と射影を同じ配列に積みます。
 
 ```mermaid
 flowchart TD
@@ -5833,7 +5833,7 @@ flowchart TD
   H --> J["x"]
 ```
 
-[infer_application](../lib/checker.rb) の `pending` は、子の型が分かった後に再開する処理を
+[infer_chain](../lib/checker.rb) の `pending` は、子の型が分かった後に再開する処理を
 積む配列です。最後に積んだものを `pop` で取り出します。`actual` には直前に求めた型が入ります。
 
 | 再開する処理 | 受け取る型 | 次に行うこと |
@@ -5851,3 +5851,39 @@ flowchart TD
 関数をそれぞれ宣言し、深さ上限 1、2、128 で適用を検査します。
 上限 1 では 15 個まで、上限 2 では 31 個まで通り、上限 128 では 1,024 個でも通ります。
 Ruby のスタック使用量を抑えながら、カーネルが数える深さは第163章と同じ方法で維持します。
+
+## 165. 注釈の中にある式を検査する
+
+注釈 `mdata` は式に追加情報を付けます。たとえば `Nat.succ (注釈 0)` の引数の型は
+0 と同じ `Nat` です。型が変わらなくても、カーネルは注釈から中身へ降りるときに
+再帰の深さを一段使います。
+
+```mermaid
+flowchart TD
+  A["Nat.succ に注釈付きの式を渡す"] --> B["関数の型 Nat → Nat を確認"]
+  B --> C["引数の照合を保留"]
+  C --> D["注釈の型の記録を保留"]
+  D --> E["中身の型 Nat を取得"]
+  E --> F["注釈にも Nat を記録"]
+  F --> G["引数の型を Nat と照合"]
+  G --> H["適用全体の型 Nat を返す"]
+```
+
+以前の実装では、適用だけが連続する場合と注釈だけが連続する場合に、それぞれ専用のループを
+使っていました。両者が交互に現れると、ループを切り替えるたびに Ruby の呼び出しが増えます。
+そこで [infer_chain](../lib/checker.rb) の配列に注釈の処理も積むようにしました。
+
+| 保留する処理 | 子の型が分かった後の動作 |
+| --- | --- |
+| `:metadata` | 中身の型をそのまま注釈付きの式にも記録する |
+| `:instantiate` | 検査済みの関数の型に、引数を順に代入する |
+
+後者は検査済みの式から型だけを取り出すときに使います。
+[known_application_result](../lib/reduction.rb) は Π の列が見えている間は引数を集め、
+続きの型を簡約する必要が生じた時点でまとめて代入します。
+新しい宣言の型検査では、第164章の `:function` と `:argument` で各引数を検査します。
+
+[比較試験](../tools/Limits.lean) では、0 に「注釈を付けてから `Nat.succ` を適用する」
+操作を繰り返します。深さ上限 1 では 7 回まで通り、8 回で深さ超過になります。
+上限 256 なら 1,024 回でも通ります。[回帰テスト](../test/resource_test.rb) では、
+射影と注釈を交互に重ねた式も両方の推論経路で確認します。

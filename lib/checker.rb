@@ -129,37 +129,17 @@ module MiniLean
 
     private
 
-    # 注釈の列を反復で降り、型が確定してから途中の各式にも記録する。
-    def infer_metadata(body, context, infer_only: false)
-      depth = @budget&.depth
-      pending = []
-      while body in ["mdata", _, _]
-        @budget&.enter
-        cached = @comparisons&.cached_type(body, context, infer_only: infer_only)
-        break if cached
-        pending << body
-        body = body[2]
-      end
-      result = cached || (infer_only ? known_type(body, context) : infer(body, context))
-      pending.reverse_each do |node|
-        @comparisons&.remember_type(node, context, result, infer_only: infer_only)
-      end
-      result
-    ensure
-      @budget.restore(depth) if depth
-    end
-
     def infer_core(term, context)
       case term
       in ["local", _] if @binder_types&.key?(term) then @binder_types.fetch(term)
       in ["fvar", _] then local_entry(term).first
       in ["mvar", _] then raise Error, "kernel type checker does not support meta variables"
-      in ["mdata", _, body] then infer_metadata(body, context)
+      in ["mdata", _, _] | ["app", _, _] then infer_chain(term, context)
       in ["sort", u]
         validate_level(u)
         sort(Levels.succ(u))
       in ["proj", _, _, _]
-        projection_type(term, context)
+        with_comparisons { infer_chain(term, context) }
       # リテラルの型名はカーネルが知っている。型名そのものの検査は別の操作。
       in ["str", String] then const("String")
       in ["nat", Integer => n] if n >= 0
@@ -173,8 +153,6 @@ module MiniLean
         shift(type, i + 1)
       in ["pi" | "lam", _, _, *]
         infer_binders(term, context)
-      in ["app", _, _]
-        infer_application(term, context)
       in ["let", _, _, _, *]
         infer_let(term, context)
       else
@@ -225,35 +203,36 @@ module MiniLean
       @eager_reduce = previous
     end
 
-    # ((f x) y) も f (g x) も、Ruby の呼び出しを増やさず左から検査する。
-    # 待っている処理は「関数の型を確認」「引数を照合」「射影の型を取得」の三つ。
-    def infer_application(application, context)
+    # 適用・射影・注釈のどれが交互に現れても、子の検査後に行う処理を同じ配列に積む。
+    def infer_chain(child, context, infer_only: false)
       initial = @budget&.depth
-      pending = [[:function, application]]
-      child = application[1]
+      pending = []
       actual = nil
       loop do
-        unless actual
-          if child in ["app", _, _] | ["proj", _, _, _]
-            # infer を通らない子でも、キャッシュを引く前に深さと計算量を確認する。
-            @budget&.enter
-            actual = @comparisons&.cached_type(child, context)
-            unless actual
-              if child.first == "app"
-                pending << [:function, child]
-                child = child[1]
-              else
-                pending << [:projection, child]
-                child = child[3]
-              end
-              next
-            end
+        until actual
+          case child
+          in ["app", _, _] if infer_only
+            # 検査済みなら関数の型だけを求め、引数をまとめて代入できる。
+            head, args = spine(child)
+            pending << [:instantiate, child, args]
+            child = head
+          in ["app", fn, _]
+            pending << [:function, child]
+            child = fn
+          in ["proj", _, _, value]
+            pending << [:projection, child]
+            child = value
+          in ["mdata", _, body]
+            pending << [:metadata, child]
+            child = body
           else
-            actual = infer(child, context)
+            actual = infer_only ? known_type(child, context) : infer(child, context)
+            break
           end
+          actual = cached_child_type(child, context, infer_only)
         end
 
-        action, term, function_type = pending.pop
+        action, term, data = pending.pop
         @budget&.restore(initial + pending.size)
         case action
         when :function
@@ -263,22 +242,33 @@ module MiniLean
           end
           pending << [:argument, term, type]
           child = term[2]
-          actual = nil
+          actual = cached_child_type(child, context, infer_only)
           next
         when :argument
-          actual = application_result(term, function_type, actual, context)
+          actual = application_result(term, data, actual, context)
+        when :instantiate
+          actual = known_application_result(term, data, actual, context)
         when :projection
           _, name, index, value = term
           actual = with_comparisons do
             projected_field_type(name, index, value, whnf(actual, context), context)
           end
+        when :metadata
+          # 注釈の型は中身の型と同じ。下のキャッシュ登録だけを行う。
         end
         return actual if pending.empty?
 
-        @comparisons&.remember_type(term, context, actual)
+        @comparisons&.remember_type(term, context, actual, infer_only: infer_only)
       end
     ensure
       @budget&.restore(initial)
+    end
+
+    def cached_child_type(child, context, infer_only)
+      # ループで処理する子だけ、infer の代わりにここで深さと計算量を確認する。
+      return unless child in ["app", _, _] | ["proj", _, _, _] | ["mdata", _, _]
+      @budget&.enter
+      @comparisons&.cached_type(child, context, infer_only: infer_only)
     end
 
     def application_result(application, function_type, actual, context)

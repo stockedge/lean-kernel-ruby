@@ -363,6 +363,16 @@ axiom probeBox : ProbeBox
       hints := .opaque, safety := .safe }
     for depth in [1, 2, 128] do
       IO.println s!"LEFT {count} {depth} {outcome (checked.addDeclCore 0 depth decl none)}"
+  let tag := fun e => Expr.mdata ⟨[ (`flag, .ofBool true) ]⟩ e
+  for count in [7, 8, 15, 16, 1024] do
+    let mut term := mkRawNatLit 0
+    for _ in [:count] do
+      term := mkApp (mkConst ``Nat.succ) (tag term)
+    let decl := Declaration.defnDecl {
+      name := `taggedNat, levelParams := [], type := n, value := term,
+      hints := .opaque, safety := .safe }
+    for depth in [1, 2, 256] do
+      IO.println s!"TAGGED {count} {depth} {outcome (env.addDeclCore 0 depth decl none)}"
   for count in [15, 16, 31, 32, 8000] do
     let decl := Declaration.defnDecl {
       name := `deep, levelParams := [], type := mkConst ``Nat, value := mkDeepNat count,

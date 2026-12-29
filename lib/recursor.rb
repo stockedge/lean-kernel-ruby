@@ -241,36 +241,6 @@ module MiniLean
       candidate if equal_terms?(actual, known_type(candidate, ctx), ctx)
     end
 
-    # x.1.2 の型は、x、x.1、x.1.2 の順に求める。
-    def projection_type(term, ctx, infer_only: false)
-      initial_depth = @budget&.depth
-      with_comparisons do |cache|
-        pending = []
-        while term in ["proj", _, _, _]
-          unless pending.empty?
-            @budget&.enter
-            cached = cache.cached_type(term, ctx, infer_only: infer_only)
-            break if cached
-          end
-          pending << term
-          term = term[3]
-        end
-        type = cached || (infer_only ? known_type(term, ctx) : infer(term, ctx))
-        until pending.empty?
-          projection = pending.pop
-          _, name, index, value = projection
-          @budget&.restore(initial_depth + pending.size) if @budget
-          type = projected_field_type(name, index, value, whnf(type, ctx), ctx)
-          next if pending.empty?
-
-          cache.remember_type(projection, ctx, type, infer_only: infer_only)
-        end
-        type
-      end
-    ensure
-      @budget&.restore(initial_depth) if initial_depth
-    end
-
     def projected_field_type(name, index, value, subject_type, ctx)
       head, args = spine(subject_type)
       count, ctor, size, indices = @projections[name]

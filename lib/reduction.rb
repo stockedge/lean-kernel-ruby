@@ -216,35 +216,33 @@ module MiniLean
       case term
       in ["const", String, Array]
         lookup(term, infer_only: true)
-      in ["proj", _, _, _]
-        projection_type(term, ctx, infer_only: true)
-      in ["app", _, _]
-        head, args = spine(term)
-        type = known_type(head, ctx)
-        pending = []
-        args.each do |arg|
-          # Π が見える間は本体だけをたどる。次の Π が隠れたら一度代入する。
-          unless type.first == "pi"
-            type = whnf(substitute_many(type, pending), ctx)
-            pending.clear
-          end
-          unless type.first == "pi"
-            reject(:funExpected, "expected a function", term: head, application: term)
-          end
-          pending << arg
-          type = type[2]
-        end
-        substitute_many(type, pending)
+      in ["proj", _, _, _] | ["app", _, _] | ["mdata", _, _]
+        infer_chain(term, ctx, infer_only: true)
       in ["pi" | "lam", _, _, *]
         infer_binders(term, ctx, infer_only: true)
       in ["let", _, _, _, *]
         infer_let(term, ctx, infer_only: true)
-      in ["mdata", _, body]
-        infer_metadata(body, ctx, infer_only: true)
       else
         # 原子式の規則は共通。known_type の入口で既に一回数えている。
         infer_core(term, ctx)
       end
+    end
+
+    def known_application_result(term, args, type, ctx)
+      pending = []
+      args.each do |arg|
+        # Π が見える間は本体だけをたどる。次の Π が隠れたら一度代入する。
+        unless type.first == "pi"
+          type = whnf(substitute_many(type, pending), ctx)
+          pending.clear
+        end
+        unless type.first == "pi"
+          reject(:funExpected, "expected a function", term: spine(term).first, application: term)
+        end
+        pending << arg
+        type = type[2]
+      end
+      substitute_many(type, pending)
     end
 
     def unit_like?(a, b, ctx)

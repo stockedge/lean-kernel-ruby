@@ -492,6 +492,22 @@ module LimitProbe
     end
   end
 
+  def tagged_depths
+    k = MiniLean::Prelude.new
+    [7, 8, 15, 16, 1024].flat_map do |count|
+      term = count.times.reduce(nat(0)) do |arg, _|
+        app(const("Nat.succ"), ["mdata", { flag: true }, arg])
+      end
+      [1, 2, 256].map do |depth|
+        status = outcome do
+          k.add_decl_core(:definition, name: "taggedNat", type: const("Nat"),
+                          value: term, hint: :opaque, max_rec_depth: depth)
+        end
+        "TAGGED #{count} #{depth} #{status}"
+      end
+    end
+  end
+
   def left_depths
     k = MiniLean::Prelude.new
     n = const("Nat")
@@ -532,6 +548,10 @@ module LimitProbe
     parts = ["import Lean.CoreM", "open Lean", generator, File.read("tools/Limits.lean", encoding: "UTF-8")]
     File.write("tmp/RunLimits.lean", parts.join("\n"), encoding: "UTF-8")
     lines = run("tmp/RunLimits.lean").lines
+    tagged = lines.grep(/^TAGGED /).map(&:strip)
+    actual = tagged_depths
+    abort "tagged depth Lean #{tagged - actual} Ruby #{actual - tagged}" unless tagged == actual
+    puts tagged
     left = lines.grep(/^LEFT /).map(&:strip)
     actual = left_depths
     abort "left depth Lean #{left - actual} Ruby #{actual - left}" unless left == actual

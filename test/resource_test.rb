@@ -33,6 +33,23 @@ class ResourceTest < Minitest::Test
     end
   end
 
+  def test_alternating_metadata_and_application_depths
+    expected = [7, 8, 15, 16, 1024].product([1, 2, 256]).map do |count, depth|
+      "TAGGED #{count} #{depth} #{2 * count < 16 * depth ? 'ok' : 'depth'}"
+    end
+    assert_equal expected, LimitProbe.tagged_depths
+  end
+
+  def test_mixed_projection_and_metadata_in_both_inference_modes
+    box = const("ChainBox")
+    @k.inductive({ "ChainBox" => [sort(1), { "ChainBox.mk" => pi(box, box) }] })
+    term = @k.declare("rootBox", box)
+    1024.times { term = proj("ChainBox", 0, ["mdata", {}, term]) }
+    assert_equal box, @k.kernel_check(term)
+    actual = @k.send(:with_comparisons) { @k.send(:known_type, term, []) }
+    assert_equal box, actual
+  end
+
   def test_left_associated_applications_use_kernel_depth
     expected = [15, 16, 31, 32, 1024].product([1, 2, 128]).map do |count, depth|
       "LEFT #{count} #{depth} #{count < 16 * depth ? 'ok' : 'depth'}"
