@@ -11,7 +11,8 @@ module MiniLean
 
     # 弱頭正規形。λ の内側には入らず、関数の形が見えたら止まる。
     def whnf(term, ctx = [])
-      return whnf_core(term, ctx) unless term.first == "app" || (term.first == "const" && @comparisons)
+      return whnf_core(term, ctx) unless term.first == "app" || term.first == "proj" ||
+                                         (term.first == "const" && @comparisons)
 
       with_comparisons do |cache|
         cache.reduced_head(term, ctx, @budget) { whnf_core(term, ctx) }
@@ -277,8 +278,8 @@ module MiniLean
       case term
       in ["const", String, Array]
         lookup(term, infer_only: true)
-      in ["proj", name, index, value]
-        projection_type(name, index, value, ctx, infer_only: true)
+      in ["proj", _, _, _]
+        projection_type(term, ctx, infer_only: true)
       in ["app", _, _]
         head, args = spine(term)
         type = known_type(head, ctx)

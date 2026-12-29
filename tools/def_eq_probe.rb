@@ -114,10 +114,21 @@ module DefEqProbe
     rows
   end
 
+  def deep_projection
+    k = MiniLean::Checker.new
+    name = "ProjectionLoop"
+    type = const(name)
+    k.inductive({ name => [sort(1), { "ProjectionLoop.mk" => pi(type, type) }] })
+    value = k.declare("loopValue", type)
+    term = 2048.times.reduce(value) { |child, _| proj(name, 0, child) }
+    "PROJ deep #{k.infer(term) == type} #{k.kernel_whnf(term).equal?(term)}"
+  end
+
   def compare
     out, status = Open3.capture2e("lean", File.join(__dir__, "DefEq.lean"))
     abort out unless status.success?
     official = out.lines.grep(/^DEFEQ /).map(&:strip)
+    abort "deep projection mismatch" unless out.lines.grep(/^PROJ /).map(&:strip) == [deep_projection]
     majors = out.lines.grep(/^MAJOR /).map(&:strip)
     abort "major premise mismatch: #{majors}" unless majors == major_cases
     puts majors

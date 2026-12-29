@@ -3388,6 +3388,42 @@ flowchart TD
 対応表を作る前の確認が必要になる。自然数の専用処理や K 規則のように、
 対応表を作らず直接答えを返せる経路でも同じ確認を行う。
 
+## 110. 射影の列を内側から検査する
+
+例として、唯一の構成子が同じ型の値を一つ取る型を考える。
+ここではカーネルの射影を直接使う。値は公理として用意する。
+
+```lean
+inductive ProjectionLoop : Type where
+  | mk : ProjectionLoop → ProjectionLoop
+axiom loopValue : ProjectionLoop
+```
+
+Ruby の `proj("ProjectionLoop", 0, value)` は第1フィールドの射影だ。
+この射影を何度繰り返しても型は `ProjectionLoop` になる。
+一方、`loopValue` には展開できる本体がないので、弱頭簡約では
+最初のフィールドの値すら取り出せない。
+
+```mermaid
+flowchart LR
+  A["外側の射影"] -->|保留| B["内側の射影"]
+  B -->|保留| C["loopValue"]
+  C -->|型を推論| D["ProjectionLoop"]
+  D -->|内側の型を確認| E["ProjectionLoop"]
+  E -->|外側の型を確認| F["ProjectionLoop"]
+```
+
+[projection_type](../lib/recursor.rb) は射影を配列に積んでから、最後に
+積んだ内側の射影から取り出す。対象の型を確認するたびに、同じ型の
+構成子の何番目の引数かを調べる。途中で失敗したときは、その射影と対象を
+エラーに記録する。簡約には [ComparisonCache](../lib/comparison_cache.rb)
+を使い、深くなったところで内側の計算を先に済ませる。
+
+対象が命題の証明なら、取り出せるのは証明だけだ。たとえば第1フィールドが
+自然数 n、第2フィールドが `n = n` の証明なら、第2フィールドの型を
+書くために禁止された n の射影が必要になる。そのため第2フィールドの射影も
+拒否される。第2フィールドが独立な `0 = 0` の証明なら、この問題は起きない。
+
 ## 109. 商型の簡約で、余った引数はどこへ行くか
 
 `Quot.lift` は、代表元を取り出して関数 f を適用する。f が関係を保つことを

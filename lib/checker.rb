@@ -136,8 +136,8 @@ module MiniLean
       in ["sort", u]
         validate_level(u)
         sort(Levels.succ(u))
-      in ["proj", name, index, value]
-        projection_type(name, index, value, context)
+      in ["proj", _, _, _]
+        projection_type(term, context)
       # リテラルの型名はカーネルが知っている。型名そのものの検査は別の操作。
       in ["str", String] then const("String")
       in ["nat", Integer => n] if n >= 0

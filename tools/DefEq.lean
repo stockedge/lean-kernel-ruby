@@ -23,6 +23,18 @@ inductive ProofBox : Prop where
   | mk : True → ProofBox
 axiom boxed : ProofBox
 
+inductive ProjectionLoop : Type where
+  | mk : ProjectionLoop → ProjectionLoop
+axiom loopValue : ProjectionLoop
+
+#eval show CoreM Unit from do
+  let env ← getEnv
+  let mut term := mkConst ``loopValue
+  for _ in [:2048] do term := mkProj ``ProjectionLoop 0 term
+  let check := (Kernel.check env {} term).toOption == some (mkConst ``ProjectionLoop)
+  let stuck := (Kernel.whnf env {} term).toOption == some term
+  IO.println s!"PROJ deep {check} {stuck}"
+
 #eval show CoreM Unit from do
   let env ← getEnv
   let n := mkConst ``Nat

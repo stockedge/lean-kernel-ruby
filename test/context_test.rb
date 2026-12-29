@@ -58,6 +58,19 @@ class ContextTest < Minitest::Test
     end
   end
 
+  def test_deep_projection_chain
+    loop_type = const("Loop")
+    @k.inductive({ "Loop" => [sort(1), { "Loop.mk" => pi(loop_type, loop_type) }] })
+    x = @k.declare("x", loop_type)
+    chain = 5000.times.reduce(x) { |term, _| proj("Loop", 0, term) }
+    assert_equal loop_type, @k.infer(chain)
+    assert_same chain, @k.kernel_whnf(chain)
+    invalid = proj("Loop", 1, chain)
+    error = assert_raises(MiniLean::Error) { @k.infer(invalid) }
+    assert_equal :invalidProj, error.kind
+    assert_same chain, error.details[:term]
+  end
+
   def test_proof_structure_eta
     truth = @k.declare("Truth", sort(0))
     box = const("ProofBox")

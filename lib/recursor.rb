@@ -184,9 +184,30 @@ module MiniLean
       equal_terms?(actual, known_type(candidate, ctx), ctx)
     end
 
-    def projection_type(name, index, value, ctx, infer_only: false)
-      subject_type = infer_only ? known_type(value, ctx) : infer(value, ctx)
-      head, args = spine(whnf(subject_type, ctx))
+    # x.1.2 の型は、x、x.1、x.1.2 の順に求める。
+    def projection_type(term, ctx, infer_only: false)
+      initial_depth = @budget&.depth
+      with_comparisons do
+        pending = []
+        while term in ["proj", _, _, _]
+          @budget&.enter unless pending.empty?
+          pending << term
+          term = term[3]
+        end
+        type = infer_only ? known_type(term, ctx) : infer(term, ctx)
+        until pending.empty?
+          _, name, index, value = pending.pop
+          @budget&.restore(initial_depth + pending.size) if @budget
+          type = projected_field_type(name, index, value, whnf(type, ctx), ctx)
+        end
+        type
+      end
+    ensure
+      @budget&.restore(initial_depth) if initial_depth
+    end
+
+    def projected_field_type(name, index, value, subject_type, ctx)
+      head, args = spine(subject_type)
       count, ctor, size, indices = @projections[name]
       unless ctor && head.first == "const" && head[1] == name && args.size == count + indices &&
              index.is_a?(Integer) && index.between?(0, size - 1)
@@ -195,11 +216,11 @@ module MiniLean
       end
       type = lookup(const(ctor, *head[2]))
       args.take(count).each { |arg| type = substitute(whnf(type, ctx)[2], arg) }
-      proof = Levels.equal?(universe(subject_type, ctx), 0)
+      proof = Levels.zero?(known_sort(subject_type, ctx))
       (0..index).each do |i|
         _, field, rest = whnf(type, ctx)
         # 後続の型が先行フィールドを使うとき、その射影も正当でなければならない。
-        if proof && (i == index || uses_binder?(rest)) && !Levels.equal?(universe(field, ctx), 0)
+        if proof && (i == index || uses_binder?(rest)) && !Levels.zero?(known_sort(field, ctx))
           reject(:invalidProj, "data projection from Prop", name: name, index: index, term: value,
                  projection: proj(name, index, value))
         end
