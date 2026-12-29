@@ -44,10 +44,25 @@ class Utf8Test < Minitest::Test
   end
 
   def test_unknown_character_retains_a_typed_branch
+    assert_equal "UTF8OPEN 5 Bool.rec Bool.Reflects ite List.cons Decidable.decide Decidable.reflects_decide",
+                 Utf8Probe.open_character(@k)
     @k.assuming(@char) do |c|
       bytes = @k.whnf(app(const("String.utf8EncodeChar"), c))
       assert_equal const("Bool.rec", 1), spine(bytes).first
       assert @k.check(bytes, app(const("List", 0), const("UInt8")))
+    end
+  end
+
+  def test_decision_produces_a_proof_for_the_selected_branch
+    [[0, 0], [0, 2], [3, 0], [3, 2], [3, 3], [3, 4]].each do |x, y|
+      p = app(const("Nat.le"), nat(x), nat(y))
+      dec = app(const("Nat.decLe"), nat(x), nat(y))
+      proof = app(const("Decidable.reflects_decide"), p, dec)
+      neg = app(const("Not"), p)
+      assert @k.check(proof, x <= y ? p : neg)
+      choice = app(const("dite", 1), const("Nat"), p, dec, lam(p, nat(1)), lam(neg, nat(0)))
+      assert @k.check(choice, const("Nat"))
+      assert_equal nat(x <= y ? 1 : 0), @k.whnf(choice)
     end
   end
 

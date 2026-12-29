@@ -2,6 +2,17 @@ import Lean.CoreM
 open Lean
 
 axiom unknownText : String
+axiom unknownChar : Char
+
+#eval show CoreM Unit from do
+  let env ← getEnv
+  let term := mkApp (mkConst ``String.utf8EncodeChar) (mkConst ``unknownChar)
+  let head ← ofExceptKernelException (Kernel.whnf env {} term)
+  let _ ← ofExceptKernelException (Kernel.check env {} head)
+  let args := head.getAppArgs
+  let names := [head, args[0]!.bindingBody!.bindingDomain!, args[1]!.bindingBody!,
+                args[2]!.bindingBody!, args[3]!, args[4]!].map fun e => toString e.getAppFn.constName!
+  IO.println s!"UTF8OPEN {head.getAppNumArgs} {String.intercalate " " names}"
 def knownText : String := "abc"
 
 #eval show CoreM Unit from do

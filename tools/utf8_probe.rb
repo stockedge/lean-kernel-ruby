@@ -12,6 +12,19 @@ module Utf8Probe
 
   def data(bytes) = proj("Array", 0, proj("ByteArray", 0, bytes))
 
+  def open_character(k)
+    k.assuming(const("Char")) do |c|
+      term = app(const("String.utf8EncodeChar"), c)
+      result = k.kernel_whnf(term)
+      k.check(result, app(const("List", 0), const("UInt8")))
+      _, args = spine(result)
+      motive, no, yes, decision, proof = args
+      terms = [result, motive[2][1], no[2], yes[2], decision, proof]
+      names = terms.map { |expr| spine(expr).first.fetch(1) }
+      "UTF8OPEN #{args.size} #{names.join(' ')}"
+    end
+  end
+
   def observe(k, code, xs)
     char = app(const("Char.ofNat"), nat(code))
     chars = app(const("List.cons", 0), const("Char"), char, xs)
@@ -131,6 +144,9 @@ module Utf8Probe
     abort "unexpected Lean proof" unless expected.size == 6 && expected.none? { |row| row.include?("false") }
     defined_rows = out.lines.grep(/^STRDEF /).map(&:strip)
     [k, replay.checker].each do |checker|
+      actual = open_character(checker)
+      abort "open character mismatch: #{actual}" unless out.lines.grep(/^UTF8OPEN /).map(&:strip) == [actual]
+      puts actual
       abort "String.rec mismatch" unless defined_string_recursors(checker) == defined_rows
       abort "string proof mismatch" unless literal_proofs(checker) == expected
     end

@@ -62,12 +62,13 @@ module MiniLean
     # Char.toNat で値が分かるまで分岐を保留できるようにする。
     def encode_char
       lambda_of(const("Char")) do |c|
-        n = app(const("Char.toNat"), c)
+        n = app(const("UInt32.toNat"), app(const("Char.val"), c))
+        bytes = app(const("List", 0), const("UInt8"))
         result = byte_sequence(n, 4, 0xf0)
         [[0xffff, 3, 0xe0], [0x7ff, 2, 0xc0], [0x7f, 1, 0]].each do |limit, size, prefix|
-          test = app(const("Nat.ble"), n, nat(limit))
-          motive = lam(const("Bool"), app(const("List", 0), const("UInt8")))
-          result = app(const("Bool.rec", 1), motive, result, byte_sequence(n, size, prefix), test)
+          condition = app(const("Nat.le"), n, nat(limit))
+          decision = app(const("Nat.decLe"), n, nat(limit))
+          result = app(const("ite", 1), bytes, condition, decision, byte_sequence(n, size, prefix), result)
         end
         result
       end
@@ -80,8 +81,14 @@ module MiniLean
         bits = i.zero? ? n : app(const("Nat.div"), n, nat(64**i))
         # 継続バイトは下位 6 ビットを使い、先頭に 10 を置く。
         first = i == size - 1
-        bits = app(const("Nat.mod"), bits, nat(64)) unless first
-        code = app(const("Nat.add"), bits, nat(first ? prefix : 0x80))
+        if size == 1
+          code = n
+        else
+          # 先頭バイトの空きは 2, 3, 4 バイト列の順に 5, 4, 3 ビット。
+          modulus = first ? 2**(7 - size) : 64
+          payload = app(const("Nat.mod"), bits, nat(modulus))
+          code = app(const("Nat.add"), payload, nat(first ? prefix : 0x80))
+        end
         tail = app(const("List.cons", 0), byte, app(const("UInt8.ofNat"), code), tail)
       end
       tail
