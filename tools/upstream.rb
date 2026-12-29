@@ -212,3 +212,6 @@ TrustedImportProbe.compare
 
 require_relative "olean_probe"
 OleanProbe.compare
+
+require_relative "split_module_probe"
+SplitModuleProbe.compare

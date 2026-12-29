@@ -95,6 +95,67 @@ Top の保存時に Side だけを指定すると、Derived をたどれない�
 `read("Example/Part.olean", module_name: "Example.Part", search_paths: ["."])`
 のように、階層を持つ場合は完全なモジュール名と検索の起点を渡す。
 
+## 本体を隠して型だけを公開する
+
+`copyX : ExternalA` の本体が非公開の `secretX` である例を試す。
+公開する名前と公開方法を `exports:` に渡すと、三つのファイルができる。
+
+```ruby
+require_relative "tools/olean"
+include MiniLean::Terms
+
+env = MiniLean::Checker.new
+type = env.declare("ExternalA", sort(1))
+secret = env.declare("secretX", type)
+env.declare("copyX", type, secret)
+MiniLean::Olean.write(env, "Parts.olean", module_name: "Parts",
+                     exports: { "ExternalA" => :full, "copyX" => :axiom })
+
+pub = MiniLean::Olean.read("Parts.olean", view: :exported)
+all = MiniLean::Olean.read("Parts.olean", view: :private)
+p pub.find_constant("secretX")                 # nil
+p pub.constant_info("copyX").kind              # :axiom
+p all.constant_info("copyX").kind              # :definition
+p all.find_exported_constant("copyX").kind     # :axiom
+p all.kernel_whnf(const("copyX"))              # ["const", "secretX", []]
+```
+
+| 読み込み指定 | 順番に開くファイル | この例で見える宣言 |
+|---|---|---|
+| `:exported` | `Parts.olean` | ExternalA と copyX の型 |
+| `:server` | さらに `Parts.olean.server` | 公開側と同じ2宣言 |
+| `:private`（既定） | さらに `Parts.olean.private` | secretX を含む3宣言と copyX の本体 |
+
+```mermaid
+flowchart TD
+  A["Ruby で作った宣言"] --> B["全宣言を公式カーネルで検査"]
+  A --> C["exports で選択し、型だけ公開する定義を公理に変換"]
+  C --> D["公開側の宣言だけで型検査"]
+  D -->|非公開名が必要| E["保存を中止"]
+  D -->|成功| F["saveModuleDataParts"]
+  B -->|成功| F
+  F --> G[".olean"]
+  G --> H[".olean.server"]
+  H --> I[".olean.private"]
+```
+
+`:full` は本体も公開する。例の copyX を `:full` に変えると、
+公開側で secretX が見つからず保存に失敗する。`:axiom` は安全な定義、
+定理、不透明定数に使える。指定から外した宣言は非公開になる。
+帰納型と相互宣言はブロックの先頭名を指定する。
+`exports: {}` は全件非公開、`exports:` の省略は通常の単一ファイルを意味する。
+
+三つのファイルは先に保存した部分を参照するので、必ず同じ組を使う。
+公開範囲はデータの暗号化やアクセス制御を意味しない。内部用ファイルまで
+渡せば、Lean の `import all Parts` で非公開名も参照できる。
+Ruby でいう非公開は公開表から名前を除外する処理で、Lean のエラボレータが
+生成する `_private` 接頭辞は自動で付けない。
+
+[分割モジュールの試験](../tools/split_module_probe.rb) は
+`ruby tools/split_module_probe.rb` で実行できる。
+公式の `lean -o` と Ruby が作ったファイルをそれぞれ三段階で開き、
+さらに Lean の `import` と `import all` で名前の見え方を確かめる。
+
 ## 宣言が通る二つの検査
 
 ```mermaid
@@ -135,9 +196,12 @@ Ruby から保存した22宣言の読み戻し、Lean 側での二つの定理�
 
 - 読み込みは信頼できる、同じバージョンとプラットフォームのファイルに限る。
   ネイティブ形式をランタイムで開いた後に Ruby の再検査が始まる。
-- 外部 import も含めて信頼できる検索先だけを使う。通常の import を対象にし、
-  `public`、`meta`、`import all` の指定や分割された公開・非公開ファイルの
-  再現は扱わない。公開範囲の比較には [既存の再検査手順](tests.md) を使う。
+- 外部 import も含めて信頼できる検索先だけを使う。`imports:` は名前の配列で、
+  依存先ごとに `public`、`meta`、`import all` を指定する機能はない。
+  `import_modules` は `read` と同様に `view:` を指定できる。
+- 分割保存ではサーバー用の宣言は公開用と同じ。エディタ用の追加情報は生成しない。
+  ファイルの置換は一つずつ行うため、保存中の同時読み込みは避ける。
+  分割済みのファイルを単一ファイルに変更する場合は別の出力先を使う。
 - 拡張の状態、実行用 IR、
   診断カウンタは保存しない。補助的な Ruby の状態も引き継がない。
 - Ruby で組み立てた無名の束縛には表示名 `_` を使う。

@@ -14,8 +14,9 @@ module MiniLean
       raise ArgumentError, "invalid module name" unless /\A[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*\z/.match?(name)
     end
 
-    def write(checker, path, module_name:, imports: [], search_paths: [])
+    def write(checker, path, module_name:, imports: [], search_paths: [], exports: nil)
       validate_name(module_name)
+      raise ArgumentError, "expected an exports hash" unless exports.nil? || exports.is_a?(Hash)
       imports.each { |name| validate_name(name) }
       raise ArgumentError, "self import" if imports.include?(module_name)
       target = File.expand_path(path)
@@ -23,31 +24,62 @@ module MiniLean
         source = File.join(dir, "declarations.jsonl")
         expected = imports.empty? ? [] : checker.module_names
         File.binwrite("#{source}.imports", JSON.generate(expected))
-        File.open(source, "wb") do |out|
-          Declarations.new(checker, local_only: !imports.empty?).each do |row|
-            out.puts JSON.generate(row, max_nesting: false)
-          end
-        end
+        declarations = Declarations.new(checker, local_only: !imports.empty?)
+        declarations.write_rows(source)
+        declarations.write_rows("#{source}.public", exports) if exports
         image = File.join(dir, "checked.olean")
         bridge(dir, "save", source, image, module_name, *imports, paths: [File.dirname(target), *search_paths])
-        File.rename(image, target)
+        install_parts(image, target, split: !exports.nil?)
       end
       target
     end
 
+    # 共有データの参照先は同じ保存処理で作った組に限られる。
+    # 途中で移動に失敗したら、先に退避した旧ファイルをすべて戻す。
+    def install_parts(image, target, split:)
+      unless split
+        if %w[.server .private].any? { |suffix| File.exist?(target + suffix) }
+          raise Error, "cannot replace a split module with a single file"
+        end
+        return File.rename(image, target)
+      end
+      replace_split_parts(image, target)
+    end
+
+    def replace_split_parts(image, target)
+      suffixes = [".private", ".server", ""]
+      backups = {}
+      installed = []
+      suffixes.each do |suffix|
+        path = target + suffix
+        next unless File.file?(path)
+        backup = image + suffix + ".previous"
+        File.rename(path, backup)
+        backups[path] = backup
+      end
+      suffixes.each do |suffix|
+        File.rename(image + suffix, target + suffix)
+        installed << suffix
+      end
+    rescue SystemCallError
+      installed.each { |suffix| File.rename(target + suffix, image + suffix) }
+      backups.each { |path, backup| File.rename(backup, path) }
+      raise
+    end
+
     # readModuleData はネイティブ形式を開く。信頼できるファイルだけを渡すこと。
-    def read(path, module_name: File.basename(path, ".olean"), search_paths: [])
+    def read(path, module_name: File.basename(path, ".olean"), search_paths: [], view: :private)
       validate_name(module_name)
       replay_modules do |dir, target|
         source = File.expand_path(path)
-        bridge(dir, "read", source, target, module_name, paths: [File.dirname(source), *search_paths])
+        bridge(dir, "read", source, target, module_name, view.to_s, paths: [File.dirname(source), *search_paths])
       end
     end
 
-    def import_modules(roots, search_paths: [])
+    def import_modules(roots, search_paths: [], view: :private)
       roots.each { |name| validate_name(name) }
       replay_modules do |dir, target|
-        bridge(dir, "import", target, *roots, paths: search_paths)
+        bridge(dir, "import", target, view.to_s, *roots, paths: search_paths)
       end
     end
 
@@ -84,8 +116,8 @@ module MiniLean
       end
       File.write(script, (["import Lean.CoreM"] + parts).join("\n"), encoding: "UTF-8")
       search = paths.map { |path| File.expand_path(path) }
-      search.concat(ENV.fetch("LEAN_PATH", "").split(File::PATH_SEPARATOR))
-      env = { "LEAN_PATH" => search.uniq.join(File::PATH_SEPARATOR) }
+      # ローダー用の検索先は補助プログラム自身の import には使わない。
+      env = { "RUBY_LEAN_PATH" => search.uniq.join(File::PATH_SEPARATOR) }
       output, status = Open3.capture2e(env, "lean", "--run", script, *args)
       raise Error, output unless status.success?
     end
@@ -113,6 +145,31 @@ module MiniLean
 
       def each
         tsort_each { |name| yield @rows.fetch(name) }
+      end
+
+      # 指定は宣言ブロック単位。帰納型を選ぶと構成子と再帰子も再生成される。
+      def write_rows(path, exports = nil)
+        if exports
+          unknown = exports.keys - @rows.keys
+          raise ArgumentError, "unknown declaration blocks: #{unknown}" unless unknown.empty?
+        end
+        File.open(path, "wb") do |out|
+          tsort_each do |name|
+            row = @rows.fetch(name)
+            mode = exports ? exports.fetch(name, :hidden) : :full
+            case mode
+            when :hidden then next
+            when :full then nil
+            when :axiom
+              unless %i[definition theorem opaque].include?(row[:kind]) && row[:safety] == :safe
+                raise ArgumentError, "cannot expose only the signature of #{name}"
+              end
+              row = row.slice(:name, :levels, :type, :safety).merge(kind: :axiom)
+            else raise ArgumentError, "invalid visibility for #{name}"
+            end
+            out.puts JSON.generate(row, max_nesting: false)
+          end
+        end
       end
 
       def tsort_each_node(&block) = @rows.each_key(&block)

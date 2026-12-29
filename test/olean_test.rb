@@ -39,6 +39,35 @@ class OleanTest < Minitest::Test
     end
   end
 
+  def test_signature_row_does_not_leak_body_or_mutate_internal_declaration
+    declarations = MiniLean::Olean::Declarations.new(OleanProbe.example)
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "public.jsonl")
+      declarations.write_rows(path, "Sample.result" => :axiom, "Sample.A" => :full)
+      rows = File.readlines(path).map { |line| JSON.parse(line) }
+      assert_equal [%w[Sample A], %w[Sample result]], rows.map { |row| row["name"] }
+      assert_equal "axiom", rows.last["kind"]
+      refute rows.last.key?("value")
+      declarations.write_rows(path, "Sample.result" => :full)
+      assert JSON.parse(File.read(path)).key?("value")
+      assert_raises(ArgumentError) { declarations.write_rows(path, "Sample.Box" => :axiom) }
+      assert_raises(ArgumentError) { declarations.write_rows(path, "Absent" => :full) }
+    end
+  end
+
+  def test_failed_install_restores_all_previous_parts
+    Dir.mktmpdir do |dir|
+      image = File.join(dir, "new.olean")
+      target = File.join(dir, "old.olean")
+      files = [target, "#{target}.server", "#{target}.private"]
+      files.each { |file| File.write(file, "old #{file}") }
+      File.write("#{image}.private", "new")
+      assert_raises(Errno::ENOENT) { MiniLean::Olean.install_parts(image, target, split: true) }
+      files.each { |file| assert_equal "old #{file}", File.read(file) }
+      assert_equal "new", File.read("#{image}.private")
+    end
+  end
+
   def test_shared_terms_use_one_row_even_at_depth_2048
     table = MiniLean::Olean::Declarations.new(MiniLean::Checker.new)
     shared = 2048.times.reduce(sort(1)) { |node, _| app(node, node) }

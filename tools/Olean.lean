@@ -101,13 +101,23 @@ private def declarationOf (row : Json) : Decode Declaration := do
     return .inductDecl h.levelParams (← row.getObjValAs? Nat "params") types restricted
   | _ => throw "invalid declaration"
 
-private def loadImports (imports : Array Import) : IO Environment := do
+private def loadImports (imports : Array Import) (level := OLeanLevel.private) : IO Environment := do
   if imports.isEmpty then return ← mkEmptyEnvironment
-  initSearchPath (← findSysroot)
-  importModules imports {}
+  let paths := (← IO.getEnv "RUBY_LEAN_PATH").getD ""
+  initSearchPath (← findSysroot) (System.SearchPath.parse paths)
+  importModules imports {} (level := level)
 
-private def loadRoots (roots : List String) : IO Environment :=
-  loadImports (roots.toArray.map fun n => {module := n.toName : Import})
+private def loadRoots (roots : List String) (level := OLeanLevel.private) : IO Environment :=
+  loadImports (roots.toArray.map fun n => {module := n.toName : Import}) level
+
+private def checkRows (base : Environment) (source : String) : IO Environment := do
+  let mut env := base
+  for line in ← IO.FS.lines source do
+    let decl ← IO.ofExcept (Json.parse line >>= declarationOf)
+    match env.addDeclCore 0 0 decl none with
+    | .ok next => env := next
+    | .error _ => throw <| IO.userError s!"kernel rejected {decl.getTopLevelNames}"
+  return env
 
 -- 保存時にも公式カーネルを通す。構成子と再帰子は帰納型から再生成する。
 def save (source target moduleName : String) (roots : List String) : IO Unit := do
@@ -119,39 +129,80 @@ def save (source target moduleName : String) (roots : List String) : IO Unit := 
   for name in expected do
     unless base.header.moduleNames.contains name.toName do
       throw <| IO.userError s!"missing module in import closure: {name}"
-  let mut env := base.setMainModule moduleName.toName
-  for line in ← IO.FS.lines source do
-    let decl ← IO.ofExcept (Json.parse line >>= declarationOf)
-    match env.addDeclCore 0 0 decl none with
-    | .ok next => env := next
-    | .error _ => throw <| IO.userError s!"kernel rejected {decl.getTopLevelNames}"
-  writeModule env target false
+  let env ← checkRows (base.setMainModule moduleName.toName) source
+  let surface := source ++ ".public"
+  unless ← System.FilePath.pathExists surface do
+    return ← writeModule env target false
+  -- 公開する本体が非公開の宣言に依存していれば、ここで検査に失敗する。
+  let visible ← loadRoots roots .exported
+  let exposed ← checkRows (visible.setMainModule moduleName.toName) surface
+  let pub := { (← mkModuleData exposed) with isModule := true }
+  let priv := { (← mkModuleData env) with isModule := true }
+  saveModuleDataParts moduleName.toName #[
+    (target, pub), (OLeanLevel.server.adjustFileName target, pub),
+    (OLeanLevel.private.adjustFileName target, priv)]
 
--- 公式のローダーで推移的な依存先を一度ずつ読み、空のモジュールも表に残す。
-private unsafe def dump (target : String) (names : Array String) (parts : Array ModuleData) : IO Unit := do
+private def visibility (pub : ModuleData) : NameMap String := Id.run do
+  let mut access : NameMap String := {}
+  for c in pub.constants do
+    let mode := match c with
+      | .axiomInfo a => if a.isUnsafe then "unsafe_axiom" else "axiom"
+      | _ => "full"
+    access := access.insert c.name mode
+  return access
+
+-- 内部用の宣言を再検査する場合も、各モジュールの公開表を個別に参照する。
+private unsafe def dump (target : String) (names : Array Name) (parts : Array ModuleData)
+    (surface : Option ModuleData := none) : IO Unit := do
   unless names.size == parts.size do throw <| IO.userError "module table size mismatch"
   IO.FS.withFile target .write fun out => do
-    out.putStrLn (toJson names).compress
-    for part in parts, idx in [:names.size] do
+    out.putStrLn (toJson (names.map exportName)).compress
+    for part in parts, name in names, idx in [:names.size] do
+      let mut access : NameMap String := {}
+      if part.isModule then
+        if let some pub := if idx + 1 == parts.size then surface else none then
+          access := visibility pub
+        else
+          let (pub, _) ← readModuleData (← findOLean name)
+          access := visibility pub
       for c in part.constants do
-        out.putStrLn (Json.arr #[toJson idx, exportEntry c]).compress
+        let mut row := exportEntry c
+        if part.isModule then
+          let mode := (access.find? c.name).getD "hidden"
+          row := row.setObjVal! "visibility" (toJson mode)
+        out.putStrLn (Json.arr #[toJson idx, row]).compress
 
-unsafe def load (target : String) (roots : List String) : IO Unit := do
-  let env ← loadRoots roots
-  dump target (env.header.moduleNames.map exportName) env.header.moduleData
+private def viewOf : String → IO OLeanLevel
+  | "private" => pure .private
+  | "server" => pure .server
+  | "exported" => pure .exported
+  | _ => throw <| IO.userError "invalid module view"
 
-unsafe def read (source target moduleName : String) : IO Unit := do
-  let (data, _) ← readModuleData source
-  let deps ← loadImports data.imports
-  let names := deps.header.moduleNames.map exportName
-  if names.contains moduleName then throw <| IO.userError "cyclic module import"
-  dump target (names.push moduleName) (deps.header.moduleData.push data)
+unsafe def load (target view : String) (roots : List String) : IO Unit := do
+  let env ← loadRoots roots (← viewOf view)
+  dump target env.header.moduleNames env.header.moduleData
+
+unsafe def read (source target moduleName view : String) : IO Unit := do
+  let level ← viewOf view
+  let server := OLeanLevel.server.adjustFileName source
+  let mut files := #[System.FilePath.mk source]
+  if level != .exported && (← server.pathExists) then
+    files := files.push server
+    if level == .private then files := files.push (OLeanLevel.private.adjustFileName source)
+  let parts ← readModuleDataParts files
+  let some (data, _) := parts.back? | throw <| IO.userError "missing module data"
+  if data.isModule && level != .exported && parts.size == 1 then
+    throw <| IO.userError "missing server module data"
+  let deps ← loadImports data.imports level
+  let names := deps.header.moduleNames
+  if names.contains moduleName.toName then throw <| IO.userError "cyclic module import"
+  dump target (names.push moduleName.toName) (deps.header.moduleData.push data) (parts[0]?.map Prod.fst)
 
 end RubyModule
 
 unsafe def main (args : List String) : IO Unit := do
   match args with
   | "save" :: source :: target :: mod :: roots => RubyModule.save source target mod roots
-  | ["read", source, target, mod] => RubyModule.read source target mod
-  | "import" :: target :: roots => RubyModule.load target roots
+  | ["read", source, target, mod, view] => RubyModule.read source target mod view
+  | "import" :: target :: view :: roots => RubyModule.load target view roots
   | _ => throw <| IO.userError "invalid module arguments"
