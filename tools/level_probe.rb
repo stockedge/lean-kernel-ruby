@@ -23,12 +23,31 @@ module LevelProbe
     false
   end
 
+  def compare_names(output)
+    %w[param mvar].each do |kind|
+      rows = output.lines.grep(/^NAMEORDER #{kind} /).map do |line|
+        _, _, bits, name = line.chomp.split(" ", 4)
+        [kind == "param" ? name.to_sym : [:mvar, name], bits]
+      end
+      abort "incomplete #{kind} name matrix" unless rows.size == 19 && rows.map(&:first).uniq.size == 19
+      rows.each do |left, expected|
+        actual = rows.map do |right, _|
+          pair = [:max, left, right]
+          MiniLean::Levels.normal(pair) == pair ? "1" : "0"
+        end.join
+        abort "#{left.inspect}: Lean #{expected}, Ruby #{actual}" unless actual == expected
+      end
+      puts "NAMEORDER #{kind} #{rows.size**2} ordered pairs"
+    end
+  end
+
   def compare
     FileUtils.mkdir_p("tmp")
     parts = %w[Export Levels].map { |file| File.read("tools/#{file}.lean", encoding: "UTF-8") }
     File.write("tmp/RunLevels.lean", (["import Lean.CoreM"] + parts).join("\n"))
     out, status = Open3.capture2e("lean", "tmp/RunLevels.lean")
     abort out.lines.first(6).join unless status.success?
+    compare_names(out)
     deep = 2048.times.reduce(:u) { |level, _| [:succ, level] }
     replaced = MiniLean::Levels.replace(sort(deep), u: 1)
     scheme = 2048.times.reduce(sort(:u)) { |body, _| pi(sort(:u), body) }

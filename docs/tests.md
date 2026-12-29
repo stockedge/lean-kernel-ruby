@@ -518,3 +518,11 @@ Ruby 単独では `ruby test/parameter_test.rb -n /hypotheses_keep_name_componen
 を16、1,024、2,048、4,096段で公式版と照合する。`PROJ` の4行がすべて `true` になる。
 `ruby test/delta_test.rb -n /nested_projections/` は同じ検査器で深さ制限、
 途中での中断、制限を外した再試行を順番に確かめる。
+
+### 宇宙レベルの名前の順序
+
+`ruby tools/level_probe.rb` は [名前の比較](advanced.md#181-宇宙レベルの名前はどちらが先か)
+を宇宙パラメータとメタ変数で各361組調べる。[Lean 側](../tools/Levels.lean) で
+`max a b` が正規化後もそのままなら1、並べ替えや重複除去で変われば0と記録する。
+Ruby で同じ組を正規化し、19個の結果をまとめて一行ずつ照合する。
+短い回帰テストは `ruby test/diagnostic_test.rb -n /universe_name_order/` で実行できる。

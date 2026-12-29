@@ -9,6 +9,22 @@ private def acceptsField (env : Kernel.Environment) (a b : Level) : Bool := Id.r
   let decl := Declaration.inductDecl params 1 [⟨`Box, family, [⟨`Box.mk, intro⟩]⟩] false
   return (env.addDeclCore 1000000 1000 decl none).isOk
 
+-- 表示名の辞書順と Name の順序が異なる例を含め、正規化後の並びを調べる。
+#eval do
+  let names : List Name := [
+    .anonymous, `a, `z, `a.a, `z.a, `a.z, .num `a 2, .num `a 10,
+    .num `z 1, .num .anonymous 3, .str `a "2", .str .anonymous "a.b",
+    .str .anonymous "", .str .anonymous "λ", .str (.num `z 1) "tail",
+    .num `a.b 12, .num (.num `z 10) 3, .str `a "a b", .str `z "a.b"]
+  for kind in ["param", "mvar"] do
+    let level := fun n => if kind == "param" then Level.param n else Level.mvar ⟨n⟩
+    for a in names do
+      let mut row := ""
+      for b in names do
+        let pair := Level.max (level a) (level b)
+        row := row.push (if pair.normalize == pair then '1' else '0')
+      IO.println s!"NAMEORDER {kind} {row} {a}"
+
 #eval show CoreM Unit from do
   let mut level := Level.param `u
   for _ in [:2048] do level := .succ level

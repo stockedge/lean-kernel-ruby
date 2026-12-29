@@ -146,6 +146,40 @@ module MiniLean
       end
     end
 
+    # Lean の Name は末尾から種類を比べ、種類が同じなら親を先に比べる。
+    # 再帰を避けるため、種類は右から、値は左から読む二つの配列に分ける。
+    def name_order_key(name)
+      return [[], []] if name == "[anonymous]"
+
+      # a.2 は数値、a.«2» は文字列。«a.b» は全体で一つの文字列。
+      parts = name.scan(/«[^»]*»|[^.]+/).map do |part|
+        if part.match?(/\A[0-9]+\z/)
+          part.to_i
+        elsif part.start_with?("«") && part.end_with?("»")
+          part[1...-1]
+        else
+          part
+        end
+      end
+      kinds = parts.reverse_each.map { |part| part.is_a?(Integer) ? 0 : 1 }
+      [kinds, parts]
+    end
+
+    SIMPLE_NAME = /\A[a-zA-Z_][a-zA-Z_0-9]*\z/
+
+    def compare_names(left, right)
+      return 0 if left == right
+
+      a, b = left.to_s, right.to_s
+      # よく使う単純な変数名には分解が要らない。
+      # Ruby の入力では同じ綴りの String と Symbol も異なるメタ変数になり得る。
+      return left.class.name <=> right.class.name if a == b
+      return a <=> b if SIMPLE_NAME.match?(a) && SIMPLE_NAME.match?(b)
+
+      order = name_order_key(a) <=> name_order_key(b)
+      order.zero? ? a <=> b : order
+    end
+
     # 公式の is_norm_lt と同じく、外側の加算分は左右の子が一致した後に比べる。
     def compare_levels(left, right)
       stack = [[left, right]]
@@ -167,7 +201,7 @@ module MiniLean
           stack << [x[2], y[2]] << [x[1], y[1]]
         else
           x, y = x[1], y[1] if rank == 5
-          name_order = x.to_s <=> y.to_s
+          name_order = compare_names(x, y)
           return name_order unless name_order.zero?
           return i <=> j unless i == j
         end

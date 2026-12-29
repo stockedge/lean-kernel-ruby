@@ -131,6 +131,17 @@ class DiagnosticTest < Minitest::Test
     assert_equal sort(:u), domain
   end
 
+  def test_universe_name_order
+    names = %i[[anonymous] 3 z.10.3 a.2 a.10 z.1 a.b.12 «» a «a.b» z «λ» z.1.tail a.«2» a.a a.z z.a]
+    names.each_cons(2) do |a, b|
+      assert_equal [:max, a, b], MiniLean::Levels.normal([:max, b, a])
+      x, y = [:mvar, a.to_s], [:mvar, b.to_s]
+      assert_equal [:max, x, y], MiniLean::Levels.normal([:max, y, x])
+    end
+    x, y = [:mvar, "u"], [:mvar, :u]
+    assert MiniLean::Levels.equal?([:max, x, y], [:max, y, x])
+  end
+
   def test_deep_imax
     level = 20_000.times.reduce(:v) { |right, _| [:imax, :u, right] }
     refute MiniLean::Levels.positive?(level)
