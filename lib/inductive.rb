@@ -22,7 +22,7 @@ module MiniLean
     end
 
     Container = Struct.new(:arity, :constructors, :siblings)
-    Branch = Struct.new(:name, :fields, :indices, :calls, :constructor, :declared_domains)
+    Branch = Struct.new(:name, :fields, :indices, :calls, :declared_domains)
     Call = Struct.new(:position, :arguments, :target, :indices)
 
     # families は { 名前 => [型, { コンストラクタ名 => 型 }] }。
@@ -49,14 +49,14 @@ module MiniLean
         params = common_parameters(families, parameters)
         containers = discover_containers(families, params, container)
         validate_parameters(levels)
-        parents = prepare_families(families, params)
-        register_family_headers(families, levels)
-        nested = nested_families(containers, parents.first, params)
-        group = parents + nested
-        check_constructors(families, parents, group, params, levels)
-        nested.each { |family| specialize_container(group, family, params, levels) }
+        expanded, auxiliaries = expand_nested(families, containers, params, levels)
+        group = prepare_families(expanded, params)
+        parents = group.take(families.size)
+        register_family_headers(expanded, levels)
+        check_constructors(expanded, group, params, levels)
         recursive, reflexive = recursion_flags(group)
         install_recursors(group, params, levels, recursive)
+        restore_nested(group, auxiliaries, params) unless auxiliaries.empty?
         if parameters.positive?
           siblings = parents.map(&:name)
           parents.each do |family|
@@ -223,10 +223,10 @@ module MiniLean
 
     # ここでは型名だけが環境にある。先に書いたコンストラクタも、
     # 同じブロックの全分岐が検査に通るまでは参照できない。
-    def check_constructors(families, parents, group, params, levels)
+    def check_constructors(families, group, params, levels)
       pending = []
       families.each_with_index do |(_, (_, constructors)), index|
-        family = parents.fetch(index)
+        family = group.fetch(index)
         seen = {}
         constructors.each do |name, type|
           raise Error, "duplicate constructor name '#{name}'" if seen.key?(name)
@@ -234,7 +234,6 @@ module MiniLean
           check_name(name)
           # 同じコンストラクタ内では、引数と戻り値に現れる T α の検査結果を共有する。
           with_comparisons { infer(type) }
-          type = restore_containers(type, group, params)
           family.cases << analyze_branch(group, family, params, name, type, levels)
           pending << [name, type]
         end
@@ -349,16 +348,6 @@ module MiniLean
 
     def family_use(term, group, params, levels)
       head, args = spine(term)
-      # Row Tree n の Row Tree までが容器。残る n を再帰呼び出しに渡す。
-      group.each do |family|
-        next unless family.specialization
-        size = family.indices.size
-        next if args.size < size
-        next unless same_container?(app(head, *args.take(args.size - size)), family.specialization)
-        indices = args.last(size)
-        return nil if indices.any? { |index| occurs?(index, group) }
-        return [family, indices]
-      end
       return nil unless head.first == "const" && Levels.match_parameters?(head[2], levels)
       target = group.find { |f| head[1] == f.name }
       return nil unless target && args.size == params.size + target.indices.size
@@ -403,7 +392,7 @@ module MiniLean
       end
       target, indices = family_use(result, group, params, levels)
       raise Error, "invalid return type for '#{name}'" unless target == owner
-      Branch.new(name, fields, indices, nil, nil, declared_domains)
+      Branch.new(name, fields, indices, nil, declared_domains)
     end
 
     # 文脈に戻してから型の宇宙を調べる。外側の Π の宇宙は数えない。

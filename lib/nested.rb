@@ -35,14 +35,43 @@ module MiniLean
       containers
     end
 
-    # 親の型を登録してから、容器の型を推論して補助型の添字を求める。
-    def nested_families(containers, first, params)
-      containers.each_with_index.map do |term, i|
-        signature = infer(close(params, term, "lam"))
-        indices, level = family_indices(open_params(signature, params), first.level)
-        name = Inductive.append_name(first.name, "rec_#{i + 1}")
-        Family.new(name, indices, level, local, [], term)
+    Auxiliary = Data.define(:instance, :constructors, :recursor)
+
+    # List Tree を一時的な型に置き換え、Tree と同じ相互帰納型として検査する。
+    def expand_nested(families, containers, params, levels)
+      return [families, {}] if containers.empty?
+
+      expanded = families.to_a.dup
+      auxiliaries = {}
+      serial = 0
+      containers.each_with_index do |term, i|
+        head, args = spine(term)
+        begin
+          serial += 1
+          name = "_nested.#{head[1]}_#{serial}"
+        end while contains_constant?(name)
+        type = close(params, specialize_signature(head[1], head, args))
+        constructors = {}
+        signatures = @containers.fetch(head[1]).constructors.map do |ctor|
+          suffix = ctor.delete_prefix(Inductive.append_name(head[1], ""))
+          temporary = Inductive.append_name(name, suffix)
+          constructors[temporary] = ctor
+          [temporary, close(params, specialize_signature(ctor, head, args))]
+        end
+        expanded << [name, [type, signatures]]
+        rec = Inductive.append_name(families.first.first, "rec_#{i + 1}")
+        auxiliaries[name] = Auxiliary.new(term, constructors, rec)
       end
+      replacements = auxiliaries.to_h do |name, aux|
+        [abstract_params(aux.instance, params), app(const(name, *levels), *params.map(&:first))]
+      end
+      rewritten = expanded.map do |name, (type, constructors)|
+        cases = constructors.map do |ctor, signature|
+          [ctor, replace_containers(signature, replacements, params)]
+        end
+        [name, [type, cases]]
+      end
+      [rewritten, auxiliaries]
     end
 
     # 外側から探索する。List (List T) には別々の motive が二つ要る。
@@ -93,22 +122,19 @@ module MiniLean
 
     def same_container?(left, right) = container_id(left) == container_id(right)
 
-    # 同じ補助型を元の式に戻すと、すべての出現が最初の束縛名を持つ。
-    # 共通パラメータを外側の変数番号に戻し、各フィールドの深さに合わせる。
-    def restore_containers(type, group, params)
-      instances = group.filter_map(&:specialization)
-      return type if instances.empty?
-
-      templates = instances.map do |instance|
-        params.reverse_each.with_index do |(x, *), i|
-          instance = abstract_local(instance, x, i)
-        end
-        instance
+    def abstract_params(instance, params)
+      params.reverse_each.with_index do |(x, *), i|
+        instance = abstract_local(instance, x, i)
       end
+      instance
+    end
+
+    # 同じ共通パラメータでも、フィールドの位置によって束縛変数の番号は変わる。
+    def replace_containers(type, replacements, params)
       by_depth = Hash.new do |table, depth|
-        table[depth] = templates.to_h do |template|
-          shifted = shift(template, depth - params.size)
-          [container_id(shifted), shifted]
+        table[depth] = replacements.to_h do |template, replacement|
+          offset = depth - params.size
+          [container_id(shift(template, offset)), shift(abstract_params(replacement, params), offset)]
         end
       end
       replace = lambda do |term, depth|
@@ -142,16 +168,58 @@ module MiniLean
       signature
     end
 
-    def specialize_container(group, nested, params, levels)
-      head, actuals = spine(nested.specialization)
-      template = @containers.fetch(head[1])
-      template.constructors.each do |ctor|
-        signature = specialize_signature(ctor, head, actuals)
-        restored = restore_containers(close(params, signature), group, params)
-        branch = analyze_branch(group, nested, params, ctor, restored, levels)
-        branch.constructor = app(const(ctor, *head[2]), *actuals)
-        nested.cases << branch
+    # 補助型・補助構成子には共通パラメータを代入し、再帰子には公開名を付ける。
+    def restore_nested(group, auxiliaries, params)
+      templates = {}
+      names = {}
+      auxiliaries.each do |name, aux|
+        head, args = spine(aux.instance)
+        templates[name] = abstract_params(aux.instance, params)
+        aux.constructors.each do |temporary, original|
+          templates[temporary] = abstract_params(app(const(original, *head[2]), *args), params)
+        end
+        names[Inductive.append_name(name, "rec")] = aux.recursor
       end
+      replace = lambda do |term, _|
+        next unless term.first == (params.empty? ? "const" : "app")
+        head, args = spine(term)
+        next unless head.first == "const" && args.size == params.size && templates.key?(head[1])
+        substitute_many(templates.fetch(head[1]), args)
+      end
+      restore = lambda do |term|
+        rewrite_atoms(term, 0, {}, replace: replace) do |atom, _|
+          atom.first == "const" && names.key?(atom[1]) ? const(names.fetch(atom[1]), *atom[2]) : atom
+        end
+      end
+      group.each do |family|
+        aux = auxiliaries[family.name]
+        old = recursor_name(family)
+        name = names.fetch(old, old)
+        check_name(name) if aux
+        levels, type = @schemes.delete(old)
+        @schemes[name] = [levels, restore.call(type), nil]
+        rec = @recursors.delete(old)
+        rules = rec.rules.to_h do |ctor, rule|
+          original = aux ? aux.constructors.fetch(ctor) : ctor
+          [original, rule.merge(constructor: original, rhs: restore.call(rule.fetch(:rhs)))]
+        end
+        major = aux ? spine(aux.instance).first[1] : family.name
+        @recursors[name] = rec.with(family: major, rules: rules)
+        if aux
+          @records.delete(family.name)
+          @projections.delete(family.name)
+          family.specialization = aux.instance
+          family.name = name
+        else
+          family.cases.each do |branch|
+            us, signature = @schemes.fetch(branch.name)
+            @schemes[branch.name] = [us, restore.call(signature), nil]
+          end
+        end
+      end
+      templates.each_key { |name| @schemes.delete(name) }
+      with_comparisons { auxiliaries.each_value { |aux| infer(aux.instance) } }
+      with_levels(@schemes.fetch(recursor_name(group.first)).first) { check_restored_declarations(group) }
     end
   end
 end

@@ -158,6 +158,9 @@ SafetyProbe.compare
 require_relative "limit_probe"
 LimitProbe.compare(sources.fetch("kernelMaxRecDepth"))
 
+require_relative "nested_cost_probe"
+NestedCostProbe.compare
+
 require_relative "diagnostic_probe"
 DiagnosticProbe.compare
 

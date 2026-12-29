@@ -11,6 +11,23 @@ class NestedTest < Minitest::Test
     @n = const("Nat")
   end
 
+  def test_nested_budget_boundary_and_temporary_names
+    tree = const("CostTree")
+    children = app(const("List", 0), tree)
+    families = { "CostTree" => [sort(1), { "CostTree.mk" => pi(children, tree) }] }
+    before = @k.constant_names
+    assert_raises(MiniLean::HeartbeatExceeded) do
+      @k.with_limits(max_heartbeats: 490) { @k.inductive(families) }
+    end
+    assert_equal before, @k.constant_names
+    @k.with_limits(max_heartbeats: 491) { @k.inductive(families) }
+    assert_equal %w[CostTree CostTree.mk CostTree.rec CostTree.rec_1], (@k.constant_names - before).sort
+    assert_equal pi(children, tree), @k.constant_info("CostTree.mk").type
+    rules = @k.constant_info("CostTree.rec_1").details.fetch(:rules)
+    assert_equal %w[List.nil List.cons], rules.map { |rule| rule.fetch(:constructor) }
+    rules.each { |rule| refute_includes rule.fetch(:rhs).flatten, "_nested.List_1" }
+  end
+
   def test_two_lists_of_functions_share_the_same_induction_hypothesis_type
     tree = const("BranchTree")
     fn = pi(@n, tree, name: "i")

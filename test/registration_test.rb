@@ -49,7 +49,8 @@ class RegistrationTest < Minitest::Test
     # β 簡約後は元の規則と同じ。簡約前には Nat の位置に Prop がある。
     def k.rule_body(prefix, position, branch, levels)
       rhs = super
-      return rhs unless branch.name == "List.nil"
+      # 規則を作る時点では List.nil に対応する補助構成子の名前になっている。
+      return rhs unless branch.name.end_with?(".nil")
       app(lam(const("Nat"), rhs), sort(0))
     end
     tree = const("Tree")

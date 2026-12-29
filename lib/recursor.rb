@@ -60,8 +60,7 @@ module MiniLean
         family.cases.each do |branch|
           branches[family.name] ||= {}
           branches[family.name][branch.name] = [prefix.size, branch]
-          parent = family.specialization ? spine(family.specialization).first[1] : family.name
-          label = branch.name.delete_prefix(Inductive.append_name(parent, ""))
+          label = branch.name.delete_prefix(Inductive.append_name(family.name, ""))
           branch = recursor_branch(branch, group, params, levels)
           prefix << [local, branch_type(branch, family, levels, arguments, motives), label]
         end
@@ -80,11 +79,10 @@ module MiniLean
           rhs = rule_body(prefix, position, alternative, rec_levels)
           [ctor, { constructor: ctor, fields: alternative.fields.size, rhs: rhs }]
         end
-        major_name = family.specialization ? spine(family.specialization).first[1] : family.name
-        @recursors[name] = Recursor.new(params.size, prefix.size, inputs.size, major_name,
+        @recursors[name] = Recursor.new(params.size, prefix.size, inputs.size, family.name,
                                         !restricted, k_rule, rules)
         # 単一コンストラクタなら射影できる。η 展開にはさらに条件がある。
-        next if family.specialization || !family.cases.one?
+        next unless family.cases.one?
 
         shape = [params.size, branch.name, branch.fields.size]
         @projections[family.name] = [*shape, family.indices.size]
@@ -95,13 +93,12 @@ module MiniLean
         group.each do |family|
           rec = app(const(recursor_name(family), *rec_levels), *prefix.map(&:first))
           family.cases.each do |branch|
-            ctor = branch.constructor || app(const(branch.name, *levels), *arguments)
+            ctor = app(const(branch.name, *levels), *arguments)
             major = app(ctor, *branch.fields.map(&:first))
             lhs = app(rec, *branch.indices, major)
             check_rule_type(branch.name, prefix + branch.fields, lhs)
           end
         end
-        check_restored_declarations(group) if group.any?(&:specialization)
       end
     end
 
@@ -151,13 +148,12 @@ module MiniLean
     end
 
     def family_term(family, levels, params)
-      return app(family.specialization, *family.indices.map(&:first)) if family.specialization
       app(const(family.name, *levels), *params, *family.indices.map(&:first))
     end
 
     def branch_type(branch, family, levels, params, motives)
       xs = branch.fields.map(&:first)
-      constructor = branch.constructor || app(const(branch.name, *levels), *params)
+      constructor = app(const(branch.name, *levels), *params)
       value = app(constructor, *xs)
       hypotheses = branch.calls.map do |call|
         child = app(xs.fetch(call.position), *call.arguments.map(&:first))

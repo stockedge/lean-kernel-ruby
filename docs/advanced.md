@@ -5497,7 +5497,7 @@ flowchart TD
 空リストと先頭要素を持つリストの二つの分岐が増えます。
 
 同じ番号を使う場合、構成子と再帰子の型には最初に見つけた名前 i が残ります。
-`restore_containers` は、外側の型パラメータがある場合に、フィールドの位置に応じて
+`replace_containers` は、外側の型パラメータがある場合に、フィールドの位置に応じて
 変数番号をずらしてから置き換えます。[Ruby テスト](../test/nested_test.rb) では
 型パラメータが二つある例と、上の計算で 7 が得られる例を検査します。
 
@@ -6369,7 +6369,7 @@ flowchart TD
 最後の行でも戻り値 `Nat` は宣言中の型と異なります。ここでは Π を一つ開けたので、
 戻り値を検査する前に宇宙名の重複が見つかります。
 [discover_containers](../lib/nested.rb) の段階で必要なのは親の名前と式の形だけです。
-親の型を登録した後、`nested_families` が初めて容器に親を適用した式の型を推論します。
+補助型を含む相互帰納型の検査後、`restore_nested` が容器に親を適用した式の型を検査します。
 
 ## 175. 登録に失敗したとき、例外からは何が見えるか
 
@@ -7567,3 +7567,50 @@ Ruby の文字列で名前を渡すとき、`« »` は一つの成分を囲み�
 射影 `proj(name, index, value)` の `name` は式の子ノードには現れないので、
 射影そのものを訪れたときに確認します。
 `ruby tools/parameter_probe.rb` の `PARAM reserved` 行で公式版と比較できます。
+
+### 入れ子の帰納型を検査する順序とハートビート
+
+次の型の再帰先はリストの要素にあります。
+
+```lean
+inductive CostTree where
+  | mk : List CostTree → CostTree
+```
+
+[expand_nested](../lib/nested.rb) は、検査中だけ `List CostTree` を新しい型に
+置き換えます。図ではこの補助型を `Children` と呼びます。リストの型引数を
+`CostTree` に固定すると、二つの構成子の型が次のように決まります。
+
+```mermaid
+flowchart TD
+  A["mk : List CostTree → CostTree"] --> B["mk : Children → CostTree"]
+  C["List.nil"] --> D["nil : Children"]
+  E["List.cons"] --> F["cons : CostTree → Children → Children"]
+  B --> G["CostTree と Children を相互帰納型として検査"]
+  D --> G
+  F --> G
+  G --> H["補助型と構成子を元の式に戻す"]
+  H --> I["CostTree.rec と CostTree.rec_1 の型と計算規則を再検査"]
+```
+
+`Children` は公開されません。リストを処理する再帰子は `CostTree.rec_1` として残り、
+その計算規則は `List.nil` と `List.cons` に対応します。
+共通パラメータを持つ型では、補助型に渡された実引数を使って元の式を復元します。
+
+この検査順序は資源制限にも影響します。例えば、最初から `List CostTree` を使って
+再帰子を検査すると、型引数の検査が繰り返され、以前の Ruby 版は 522 回を要しました。
+補助型を使うと、相互帰納型の検査に 178 回、元の `List CostTree` に 4 回、
+復元後の宣言の検査に 309 回を使い、合計は 491 回になります。
+
+| mk の引数 | Lean 4.37.1 と Ruby で受理される最小の上限 |
+|---|---:|
+| `CostTree` | 50 |
+| `List CostTree` | 491 |
+| `List (List CostTree)` | 1,123 |
+| `Nat → List CostTree` | 541 |
+| `List (CostTree α)`（共通パラメータ α がある場合） | 679 |
+
+`ruby tools/nested_cost_probe.rb` を実行すると、[Lean 側](../tools/NestedCost.lean) は
+毎回新しいスレッドで宣言を検査し、二分探索で最小の上限を求めます。
+Ruby 側では実測した回数と、それより 1 小さい値でそれぞれ検査します。
+この 5 例が一致しても、すべての宣言の消費量が一致するとは限りません。
