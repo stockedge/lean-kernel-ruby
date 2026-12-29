@@ -75,6 +75,21 @@ class CheckerTest < Minitest::Test
     refute @k.equal_terms?(f, lam(@n, app(f, nat(0))))
   end
 
+  def test_eta_expansion_shares_limits_across_fibers
+    count = 64
+    fn = @k.declare("etaFn", count.times.reduce(@n) { |type, _| pi(@n, type) })
+    args = count.times.map { |i| var(count - i - 1) }
+    expanded = count.times.reduce(app(fn, *args)) { |body, _| lam(@n, body) }
+    assert_raises(MiniLean::DepthExceeded) do
+      @k.with_limits(max_rec_depth: 3) { @k.kernel_is_def_eq?(fn, expanded) }
+    end
+    @k.with_limits(max_rec_depth: 32) do |budget|
+      assert @k.kernel_is_def_eq?(fn, expanded)
+      assert_equal 0, budget.depth
+      assert_operator budget.steps, :>, count
+    end
+  end
+
   def test_eta_keeps_the_outer_function_under_dependent_binders
     # f : {A : Type} → A → A。内側の x を導入した後は f が #2 になる。
     type = pi(sort(1), pi(var(0), var(1)), name: "A", info: :implicit)

@@ -7,6 +7,40 @@ structure ProbeWrap where
 def boxA (n : Nat) : ProbeWrap := ⟨n⟩
 def boxB (n : Nat) : ProbeWrap := ⟨n⟩
 
+-- 関数を n 回 η 展開した式を比較する。途中で左右の向きも交換する。
+#eval show CoreM Unit from do
+  let base ← getEnv
+  let n := mkConst ``Nat
+  let arrow := fun a b => mkForall `x .default a b
+  let ax := fun name type => Declaration.axiomDecl ⟨⟨name, [], type⟩, false⟩
+  for count in [4, 8, 16, 512] do
+    let indices := List.range count
+    let type := indices.foldl (fun t _ => arrow n t) n
+    let fn := mkConst `etaFn
+    let .ok env := base.addDeclCore 0 10000 (ax `etaFn type) none | throwError "invalid function"
+    let args := indices.reverse.map mkBVar
+    let expand := fun (xs : List Expr) => indices.foldl (fun t _ => mkLambda `x .default n t) (mkAppN fn xs.toArray)
+    let expanded := expand args
+    for (label, a, b) in [("left", expanded, fn), ("right", fn, expanded),
+                           ("wrong", expand args.reverse, fn)] do
+      let answer ← ofExceptKernelException (Kernel.isDefEq env {} a b)
+      IO.println s!"ETADEEP {count} {label} {answer}"
+    let .ok env := env.addDeclCore 0 10000 (ax `etaOn (arrow type (mkSort .one))) none
+      | throwError "invalid index"
+    let onFn := mkApp (mkConst `etaOn)
+    let .ok env := env.addDeclCore 0 10000 (ax `etaWitness (onFn fn)) none
+      | throwError "invalid witness"
+    let decl := Declaration.defnDecl {
+      name := `etaResult, levelParams := [], type := onFn expanded,
+      value := mkConst `etaWitness, hints := .opaque, safety := .safe }
+    let limits : List USize := if count == 512 then [1, 64, 65, 256] else [1, 2, 3, 256]
+    for depth in limits do
+      let result := match env.addDeclCore 0 depth decl none with
+        | .ok _ => "ok"
+        | .error .deepRecursion => "depth"
+        | .error _ => "other"
+      IO.println s!"ETADEPTH {count} {depth} {result}"
+
 private def tower (f : Name) (count : Nat) (base : Expr) : Expr :=
   (List.range count).foldl (fun t _ => mkProj ``ProbeWrap 0 (mkApp (mkConst f) t)) base
 

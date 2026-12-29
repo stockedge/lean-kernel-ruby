@@ -349,7 +349,9 @@ module MiniLean
       in ["pi", domain, _, *binder]
         # 新しい束縛の外を指す変数だけをずらし、Π の名前と暗黙指定を引き継ぐ。
         expanded = ["lam", domain, app(shift(fn, 1), var(0)), *binder]
-        equal_terms?(abstraction, expanded, ctx)
+        # 多引数の関数では、λ を一つ開くたびに次の η 展開が必要になる。
+        # 失敗時に別の規則を試すための戻り先を、比較用の Fiber に分けて保持する。
+        @comparisons.with_comparison_branch { equal_terms?(abstraction, expanded, ctx) }
       else false
       end
     end

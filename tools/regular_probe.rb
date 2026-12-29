@@ -43,11 +43,43 @@ module RegularProbe
     end
   end
 
+  def eta_cases(counts = [4, 8, 16, 512])
+    base = MiniLean::Prelude.new
+    n = const("Nat")
+    counts.flat_map do |count|
+      k = base.dup
+      type = count.times.reduce(n) { |body, _| pi(n, body) }
+      fn = k.declare("etaFn", type)
+      args = count.times.map { |i| var(count - i - 1) }
+      expand = ->(xs) { count.times.reduce(app(fn, *xs)) { |body, _| lam(n, body) } }
+      expanded = expand.call(args)
+      pairs = { left: [expanded, fn], right: [fn, expanded], wrong: [expand.call(args.reverse), fn] }
+      rows = pairs.map do |label, (a, b)|
+        "ETADEEP #{count} #{label} #{k.kernel_is_def_eq?(a, b)}"
+      end
+
+      index = k.declare("etaOn", pi(type, sort(1)))
+      witness = k.declare("etaWitness", app(index, fn))
+      limits = count == 512 ? [1, 64, 65, 256] : [1, 2, 3, 256]
+      limits.each do |depth|
+        result = begin
+          k.add_decl_core(:definition, name: "etaResult", type: app(index, expanded),
+                          value: witness, hint: :opaque, max_rec_depth: depth)
+          "ok"
+        rescue MiniLean::DepthExceeded
+          "depth"
+        end
+        rows << "ETADEPTH #{count} #{depth} #{result}"
+      end
+      rows
+    end
+  end
+
   def compare
     out, status = Open3.capture2e("lean", File.join(__dir__, "Regular.lean"))
     abort out unless status.success?
-    official = out.lines.grep(/^(PROJ|CALL) /).map(&:strip)
-    actual = projection_cases + cases
+    official = out.lines.grep(/^(ETADEEP|ETADEPTH|PROJ|CALL) /).map(&:strip)
+    actual = eta_cases + projection_cases + cases
     abort "Lean #{official - actual} Ruby #{actual - official}" unless official == actual
     puts actual
   end
