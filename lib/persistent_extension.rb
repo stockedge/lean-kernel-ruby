@@ -9,22 +9,29 @@ module MiniLean
     LEVELS = %i[exported server private].freeze
     attr_reader :name
 
-    def initialize(name)
+    def initialize(name, mode: :main_only, track_gen: false)
       raise ArgumentError, "expected an extension name" unless name.is_a?(String) && !name.empty?
       @name = name.dup.freeze
-      super({ imported: {}, local: [] })
+      super({ imported: {}, state: initial_state }, mode: mode, track_gen: track_gen)
     end
 
-    def add_entry(env, value, visibility: :exported)
+    # Lean の getState / modifyState は、モジュール別の記録を外に出さない。
+    def get_state(env, mode: @mode, async_decl: nil)
+      env.extension_entry(self, mode: mode, async_decl: async_decl).state.fetch(:state)
+    end
+
+    def modify_state(env, **options)
+      super(env, **options) { |data| data.merge(state: yield(data.fetch(:state))) }
+    end
+
+    def add_entry(env, value, visibility: :exported, **options)
       raise ArgumentError, "invalid extension visibility" unless LEVELS.include?(visibility)
       validate_json(value)
-      modify_state(env) do |state|
-        state.merge(local: state.fetch(:local) + [[visibility, value]])
-      end
+      modify_state(env, **options) { |state| state + [[visibility, value]] }
     end
 
     def get_module_entries(env, source)
-      get_state(env).fetch(:imported).fetch(source, []).map(&:last)
+      imported_records(env).fetch(source, []).map(&:last)
     end
 
     def entries(env)
@@ -32,10 +39,17 @@ module MiniLean
     end
 
     def records(env, include_imports:)
-      state = get_state(env)
-      return state.fetch(:local) unless include_imports
+      local = get_state(env)
+      return local unless include_imports
 
-      state.fetch(:imported).values.flatten(1) + state.fetch(:local)
+      imported_records(env).values.flatten(1) + local
+    end
+
+    def export_entries(env, include_imports:)
+      rows = records(env, include_imports: include_imports)
+      LEVELS.each_with_index.to_h do |scope, i|
+        [scope, rows.select { |level, _| LEVELS.index(level) <= i }]
+      end
     end
 
     def restore(env, modules)
@@ -48,10 +62,17 @@ module MiniLean
           [visibility, value]
         end
       end
-      set_state(env, { imported: imported, local: [] })
+      data = snapshot(imported)
+      state = add_imported(data.values.map { |rows| rows.map(&:last).freeze }.freeze)
+      entry = Entry.new(snapshot({ imported: data, state: state }), initial_entry.generation)
+      env.extend_environment { |branch| branch.send(:write_extension, self, entry, entry) }
     end
 
     private
+
+    def initial_state = []
+    def add_imported(_modules) = initial_state
+    def imported_records(env) = env.extension_entry(self, mode: @mode).state.fetch(:imported)
 
     def validate_json(value)
       case value
@@ -63,5 +84,48 @@ module MiniLean
       end
       raise ArgumentError, "expected a JSON value with string keys"
     end
+  end
+
+  # Lean の PersistentEnvExtension α β σ に対応。
+  # 保存する値 α、手元で加える値 β、計算に使う状態 σ はそれぞれ異なってよい。
+  class CustomPersistentExtension < PersistentEnvExtension
+    def initialize(name, initial:, add_imported:, add_entry:, export_entries:, **options)
+      @initial_state = snapshot(initial)
+      @importer = add_imported
+      @reducer = add_entry
+      @exporter = export_entries
+      super(name, **options)
+    end
+
+    def add_entry(env, value, **options)
+      modify_state(env, **options) { |state| @reducer.call(state, value) }
+    end
+
+    # 各範囲の出力は独立。公開用の要約を内部用の詳細に置き換えることもできる。
+    def export_entries(env, include_imports:)
+      outputs = @exporter.call(env, get_state(env))
+      LEVELS.to_h do |scope|
+        values = outputs.fetch(scope)
+        raise ArgumentError, "expected an array of exported entries" unless values.is_a?(Array)
+        rows = values.map do |value|
+          validate_json(value)
+          [scope, value]
+        end
+        if include_imports
+          parents = imported_records(env).values.flatten(1)
+          rows = parents.select { |level, _| level == scope } + rows
+        end
+        [scope, rows]
+      end
+    end
+
+    def records(env, include_imports:)
+      export_entries(env, include_imports: include_imports).fetch(:private)
+    end
+
+    private
+
+    def initial_state = @initial_state
+    def add_imported(modules) = @importer.call(modules)
   end
 end

@@ -55,9 +55,10 @@ module MiniLean
       levels = PersistentEnvExtension::LEVELS
       rows = levels.to_h { |level| [level, []] }
       checker.persistent_extensions.each do |extension|
-        extension.records(checker, include_imports: include_imports).each do |level, value|
-          encoded = JSON.generate([extension.name, level, value])
-          levels.drop(levels.index(level)).each { |scope| rows.fetch(scope) << encoded }
+        extension.export_entries(checker, include_imports: include_imports).each do |scope, records|
+          records.each do |level, value|
+            rows.fetch(scope) << JSON.generate([extension.name, level, value])
+          end
         end
       end
       rows

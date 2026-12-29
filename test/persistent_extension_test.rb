@@ -31,4 +31,31 @@ class PersistentExtensionTest < Minitest::Test
     end
     assert_raises(ArgumentError) { @notes.add_entry(@base, nil, visibility: :unknown) }
   end
+
+  def test_state_updates_preserve_imported_entries
+    env = @notes.restore(@base, { "Parent" => [["Notes", "private", 7]] })
+    changed = @notes.set_state(env, [[:exported, 9]])
+    assert_equal [7], @notes.get_module_entries(changed, "Parent")
+    assert_equal [7, 9], @notes.entries(changed)
+    assert_empty @notes.get_state(env)
+  end
+
+  def test_custom_callbacks_receive_module_boundaries_and_frozen_state
+    ext = MiniLean::CustomPersistentExtension.new("Sizes",
+      initial: [], track_gen: true,
+      add_imported: ->(modules) { modules.map(&:size) },
+      add_entry: ->(state, word) { state + [word.length] },
+      export_entries: ->(_env, state) { { exported: [], server: [state.sum], private: state } })
+    base = MiniLean::Checker.new(extensions: [ext])
+    env = ext.restore(base, { "A" => [], "B" => [["Sizes", "private", 42]] })
+    branch = ext.add_entry(env, :ruby)
+    assert_equal [0, 1], ext.get_state(env)
+    assert_equal [0, 1, 4], ext.get_state(branch)
+    assert_raises(FrozenError) { ext.get_state(branch).clear }
+    assert_equal 1, ext.get_gen(branch)
+    rows = MiniLean::Olean.extension_rows(branch, include_imports: true)
+    assert_empty rows[:exported]
+    assert_equal [["Sizes", "server", 5]], rows[:server].map { |row| JSON.parse(row) }
+    assert_equal [42, 0, 1, 4], rows[:private].map { |row| JSON.parse(row).last }
+  end
 end

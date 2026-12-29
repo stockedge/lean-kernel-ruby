@@ -75,6 +75,49 @@ flowchart TD
 `entries` は読み込んだ分と手元で追加した分を合わせて返します。
 依存先を指定せず一つにまとめて保存した場合は、親の分も新しいモジュールの記録になります。
 
+## 入力と保存形式を変える
+
+Lean の `PersistentEnvExtension α β σ` には三つの型が登場します。
+たとえば、入力 β は単語、状態 σ は文字数の集計表、保存する値 α は整数です。
+Ruby では [CustomPersistentExtension](../lib/persistent_extension.rb) に三つの処理を渡します。
+
+```ruby
+require_relative "tools/olean"
+
+counter = MiniLean::CustomPersistentExtension.new("Counter",
+  initial: { total: 0, local: 0 },
+  add_imported: ->(modules) { { total: modules.flatten.sum, local: 0 } },
+  add_entry: ->(s, word) { { total: s[:total] + word.size, local: s[:local] + word.size } },
+  export_entries: lambda do |_env, s|
+    n = s[:local]
+    { exported: [], server: [n], private: [n, 0] }
+  end)
+
+env = MiniLean::Checker.new(extensions: [counter])
+parent = counter.add_entry(env, "lean")
+p counter.get_state(parent) # {total: 4, local: 4}
+p counter.get_state(env)    # {total: 0, local: 0}
+```
+
+例では内部用だけに検査用の 0 を追加し、サーバー用との違いを目で追えるようにしています。
+
+```mermaid
+flowchart LR
+  A["親で lean を追加"] --> B["total 4 / local 4"]
+  B -->|export_entries| C["内部用の記録 4, 0"]
+  C -->|add_imported| D["子の初期状態 total 4 / local 0"]
+  D -->|add_entry ruby| E["total 8 / local 4"]
+  E -->|export_entries| F["子の記録 4, 0"]
+```
+
+子で合計の 8 を保存すると、孫が親と子を読むときに 4 + 8 = 12 と数えてしまいます。
+そこで `local` だけを保存します。`add_imported` はモジュールごとに分かれた配列を受け取り、
+記録のないモジュールにも空配列が一つ対応します。`set_state` で集計表を置き換えても、
+`get_module_entries` で読める親の記録はそのままです。
+
+この拡張では各範囲の出力を独立に指定します。読み込んだ範囲以外の集計は復元できません。
+親の別の範囲も後で必要になる場合は、保存時に `imports` で親への参照を残してください。
+
 ## 実装を追う順番
 
 1. [Ruby の状態管理](../lib/persistent_extension.rb) で、追加と復元が更新する欄を見比べます。
