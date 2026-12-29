@@ -43,7 +43,12 @@ module MiniLean
       lookup_type(cache, term, context) { type }
     end
 
-    def closed_at?(term, depth) = @index.closed_at?(term, depth)
+    # 束縛名を無視しても、外側の変数を参照する範囲は変わらない。
+    # 簡約用の索引で既に閉じていると分かる let の本体は、代入時に走査しない。
+    def closed_at?(term, depth)
+      @index.closed_at?(term, depth) || @alpha_index.closed_at?(term, depth)
+    end
+
     def remember_closed(term, depth) = @index.remember_closed(term, depth)
     def loose_variable?(term, depth) = @index.loose_variable?(term, depth)
     def has_local?(term) = @index.has_local?(term)
@@ -63,6 +68,8 @@ module MiniLean
     def core_head(term, context, cheap_proj)
       key, skip = term_key(term, context)
       return shift(@core_heads[key], skip) if @core_heads.key?(key)
+      # 連続する let をたどる間は、ブロックなしで既存の結果だけを探す。
+      return unless block_given?
       # 射影の対象を展開せずに止まった結果は、通常の簡約に流用できない。
       result = yield
       @core_heads[key] = shift(result, -skip) unless cheap_proj

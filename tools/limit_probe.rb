@@ -44,6 +44,8 @@ module LimitProbe
     tagged = tag.call(tag.call(succ))
     call_fn = ->(domain) { [pi(domain, n), lam(domain, app(x, z))] }
     let_fn = bind(sort(1), fn, x)
+    wrapped = bind(n, z, let_fn)
+    dependent = bind(sort(1), fn, bind(sort(1), x, x))
     beta_fn = app(lam(sort(1), x), fn)
     call_both = lambda do |a, b|
       body = app(const("combine"), app(var(1), z), app(x, z))
@@ -66,6 +68,9 @@ module LimitProbe
       reuseLetFn: [pi(let_fn, n), lam(let_fn, calls)],
       reuseBetaFn: [pi(beta_fn, n), lam(beta_fn, calls)],
       sharedDomain: call_both.call(let_fn, let_fn),
+      letInnerFirst: call_both.call(let_fn, wrapped),
+      letOuterFirst: call_both.call(wrapped, let_fn),
+      innerSubst: call_both.call(dependent, let_fn),
       letDomainName: call_both.call(let_fn, bind(sort(1), fn, x, name: "U")),
       letDomainFlag: call_both.call(let_fn, bind(sort(1), fn, x, nondep: true)),
       betaDomainName: call_both.call(beta_fn, app(lam(sort(1), x, name: "U"), fn)),
@@ -247,6 +252,15 @@ module LimitProbe
       decl = { name: "beatProbe", type: pi(domain, n), hint: :opaque, value: lam(domain, body) }
       measure_cost(k, label, :definition, decl)
     end
+    # 射影で取り出した型の内側の let を、次の引数でも使う。
+    k.polymorphic("combine", [], pi(n, pi(n, n)))
+    inner = bind(sort(1), fn, var(0))
+    wrapped = bind(n, nat(0), inner)
+    first = proj("ProbeTypes", 0, app(const("ProbeTypes.mk"), wrapped, fn))
+    body = app(const("combine"), app(var(1), nat(0)), app(var(0), nat(0)))
+    decl = { name: "beatProbe", type: pi(first, pi(inner, n)), hint: :opaque,
+             value: lam(first, lam(inner, body)) }
+    calls << measure_cost(k, :projLet, :definition, decl)
     calls + record_costs(k, pair)
   end
 

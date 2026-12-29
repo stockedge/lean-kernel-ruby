@@ -207,17 +207,6 @@ module MiniLean
       kind.last
     end
 
-    # 各値に、それより前の定義を代入してから追加する。最後に本体を一度だけ開く。
-    def expand_lets(term)
-      values = []
-      while term.first == "let"
-        @budget&.enter
-        values << substitute_many(term[2], values)
-        term = term[3]
-      end
-      substitute_many(term, values)
-    end
-
     def known_type_core(term, ctx)
       case term
       in ["const", String, Array]

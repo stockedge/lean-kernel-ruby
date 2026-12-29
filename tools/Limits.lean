@@ -73,6 +73,8 @@ def concretePair : ProbeTypes := ⟨Nat, Nat⟩
     (mkForall `f .default domain n, mkLambda `f .default domain (mkApp x z))
   let callFn := fun label domain => (label, (useFn domain).1, (useFn domain).2)
   let letFn := mkLet `T (mkSort .one) fn x
+  let wrapped := mkLet `unused n z letFn
+  let dependent := mkLet `F (mkSort .one) fn (mkLet `T (mkSort .one) x x)
   let betaFn := mkApp (mkLambda `T .default (mkSort .one) x) fn
   let callBoth := fun label (a b : Expr) =>
     let body := combinePair (mkApp (mkBVar 1) z) (mkApp x z)
@@ -110,6 +112,9 @@ def concretePair : ProbeTypes := ⟨Nat, Nat⟩
     ("reuseLetFn", (useFn letFn).1, mkLambda `f .default letFn calls),
     ("reuseBetaFn", (useFn betaFn).1, mkLambda `f .default betaFn calls),
     callBoth "sharedDomain" letFn letFn,
+    callBoth "letInnerFirst" letFn wrapped,
+    callBoth "letOuterFirst" wrapped letFn,
+    callBoth "innerSubst" dependent letFn,
     callBoth "letDomainName" letFn (mkLet `U (mkSort .one) fn x),
     callBoth "letDomainFlag" letFn (mkLet `T (mkSort .one) fn x true),
     callBoth "betaDomainName" betaFn (mkApp (mkLambda `U .default (mkSort .one) x) fn),
@@ -149,6 +154,7 @@ def concretePair : ProbeTypes := ⟨Nat, Nat⟩
     callFn "natRecSucc" (natType succ),
     callFn "natRecThree" (natType (mkRawNatLit 3)),
     callFn "projFirst" (field 0 types),
+    callBoth "projLet" (field 0 (mkApp2 (mkConst ``ProbeTypes.mk) wrapped fn)) letFn,
     callFn "projTagged" (field 1 types),
     callFn "projNested" (field 0 item),
     ("pairEta", indexed rebuild, mkConst ``pairWitness),

@@ -47,14 +47,7 @@ module MiniLean
         value = @locals[term]&.at(1)
         value ? core_child(value, ctx, cheap_proj) : term
       in ["let", _, _, _, *]
-        @comparisons.core_head(term, ctx, cheap_proj) do
-          depth = @budget&.depth
-          begin
-            core_step(expand_lets(term), ctx, cheap_proj)
-          ensure
-            @budget.restore(depth) if depth
-          end
-        end
+        core_lets(term, ctx, cheap_proj)
       in ["proj", name, index, value]
         @comparisons.core_head(term, ctx, cheap_proj) do
           field = if cheap_proj && projection_index?(index)
@@ -68,6 +61,27 @@ module MiniLean
         core_application(term, ctx, cheap_proj)
       else term
       end
+    end
+
+    # 公式版は let を一つ開くごとに whnf_core を呼ぶ。Ruby では呼び出しの
+    # 戻り先を配列に積み、深い let でも Ruby のスタックを使い切らないようにする。
+    def core_lets(term, ctx, cheap_proj)
+      depth = @budget&.depth
+      pending = []
+      while term.first == "let"
+        cached = @comparisons.core_head(term, ctx, cheap_proj)
+        break if cached
+
+        pending << term unless cheap_proj
+        @budget&.enter
+        term = substitute(term[3], term[2])
+      end
+      result = cached || core_step(term, ctx, cheap_proj)
+      # 代入済みの内側の式も、外側の式も、同じ弱頭簡約結果を持つ。
+      pending.reverse_each { |entry| @comparisons.core_head(entry, ctx, false) { result } }
+      result
+    ensure
+      @budget.restore(depth) if depth
     end
 
     def core_application(term, ctx, cheap_proj)

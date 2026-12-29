@@ -81,6 +81,7 @@ class ResourceTest < Minitest::Test
   def test_cached_arguments_and_binders_match_lean_heartbeat_boundaries
     expected = { letFn: 18, betaFn: 20, nestedLetFn: 23, tagAfterBeta: 22,
                  reuseLetFn: 27, reuseBetaFn: 29, sharedDomain: 29, letDomainName: 29,
+                 letInnerFirst: 38, letOuterFirst: 38, innerSubst: 38,
                  letDomainFlag: 35, betaDomainName: 31, openLetOuter: 38, openLetInner: 38,
                  openBetaOuter: 39, openBetaInner: 39, twoArgBeta: 24,
                  bareFn: 12, taggedFn: 13, doubleTaggedFn: 14,
@@ -94,7 +95,7 @@ class ResourceTest < Minitest::Test
                  recFalse: 49, recTrue: 49, recTwice: 75, recTagged: 51,
                  natRecZero: 59, natRecCtor: 60, natRecOne: 67, natRecSucc: 73,
                  natRecThree: 83, recUnused: 38,
-                 projFirst: 26, projTagged: 27, projNested: 35, projShared: 29,
+                 projFirst: 26, projLet: 50, projTagged: 27, projNested: 35, projShared: 29,
                  pairEta: 44, pairAlias: 24, fieldAlias: 21, fieldNat: 18,
                  deltaOne: 18, deltaTwo: 22, deltaAlias: 24, deltaConstant: 19,
                  compareArrow: 12, compareAlias: 24, compareConstant: 19,
