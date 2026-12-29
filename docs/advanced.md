@@ -3715,3 +3715,55 @@ flowchart TD
 たとえば `var(0)` に同じ `var(0)` を代入しても結果は変わらないが、
 外側の変数への参照は残る。[二つの回帰テスト](../test/sharing_test.rb)
 で、束縛の深さと代入の種類をそれぞれ変えて確かめられる。
+
+## 120. 定義を展開するときに共有できる部分
+
+恒等関数 `identity.{u}` の本体を `fun (α : Sort u) (x : α) => x`
+とする。最初の引数が `Nat` でも `Bool` でも、宇宙引数が同じ 1 なら
+`Sort u` を `Sort 1` に置き換えたところまで共有できる。
+
+```mermaid
+flowchart TD
+  A["identity.{1} Nat 3"] --> C["identity.{1} の本体"]
+  B["identity.{1} Bool true"] --> C
+  C --> D["Nat と 3 を代入して 3"]
+  C --> E["Bool と true を代入して true"]
+  F["identity.{2}"] --> G["Sort 2 を使う別の本体"]
+```
+
+[`lookup`](../lib/environment.rb) はアクセス権を確認し、展開回数を
+記録してから表を参照する。表の有効範囲は一つの型検査器の中に限る。
+再利用できるのは宇宙引数を代入した本体までで、通常の引数は
+呼び出しごとに異なる。
+
+### 再帰子が関数を返す場合
+
+二つの値 `off` と `on` を持つ型 `Bit` を考える。
+[`reduce_spine`](../lib/reduction.rb) は次の順序で引数を扱う。
+
+```text
+Bit.rec motive first last off off on
+                          └┬┘ └─┬──┘
+                     分岐を選ぶ  残りの引数
+                 → first off on
+                 → off
+```
+
+主引数が変数なら分岐を選べない。引数を捨てず、適用全体を残す。
+[テスト](../test/sharing_test.rb) では主引数を `on` にした場合と
+変数にした場合も確認する。
+
+### 大きな証明で予算を比較する
+
+次の二つのコマンドは Lean 4.37.1 の文字列復号に関する同じ補助定理を使う。
+公式版では登録済みの定理を別名で再検査する。Ruby 版では依存宣言も読み、
+各宣言に個別の予算を与える。
+
+```sh
+lean tools/LossyBudget.lean
+ruby tools/module_replay.rb Init.Data.String.Lemmas.Lossy --steps=950209 --only=_private.Init.Data.String.Lemmas.Lossy.0.String.fromUTF8Lossy_surrogate_append._proof_1_10
+```
+
+公式版では 950,208 回で時間切れになり、950,209 回で成功した。
+Ruby 版で失敗した場合は `selected.json` の `failed` を調べる。
+`blocked` は依存先の失敗によって検査に進めなかったことを示す。

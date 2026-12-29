@@ -7,6 +7,37 @@ require "tempfile"
 class SharingTest < Minitest::Test
   include MiniLean::Terms
 
+  def test_arguments_after_the_major_premise_reach_the_selected_branch
+    k = MiniLean::Checker.new(lean_nat: true)
+    bit = const("Bit")
+    off, on = const("off"), const("on")
+    k.inductive({ "Bit" => [sort(1), { "off" => bit, "on" => bit }] })
+    motive = lam(bit, pi(bit, pi(bit, bit)))
+    first = lam(bit, lam(bit, var(1)))
+    last = lam(bit, lam(bit, var(0)))
+    choose = app(const("Bit.rec", 1), motive, first, last)
+    assert_equal bit, k.infer(app(choose, off, off, on))
+    assert_equal off, k.whnf(app(choose, off, off, on))
+    assert_equal on, k.whnf(app(choose, on, off, on))
+    stuck = app(choose, var(0), off, on)
+    assert_equal stuck, k.whnf(stuck, [bit])
+  end
+
+  def test_unfolded_bodies_are_shared_only_for_the_same_universe_arguments
+    k = MiniLean::Checker.new
+    k.polymorphic("identity", [:u], pi(sort(:u), pi(var(0), var(1))),
+                  lam(sort(:u), lam(var(0), var(0))))
+    lookup = ->(level) { k.send(:lookup, const("identity", level), body: true) }
+    first = k.send(:with_comparisons) do
+      body = lookup.call(1)
+      assert_same body, lookup.call(1)
+      assert_equal lam(sort(2), lam(var(0), var(0))), lookup.call(2)
+      assert_equal sort(1), body[1]
+      body
+    end
+    k.send(:with_comparisons) { refute_same first, lookup.call(1) }
+  end
+
   def test_shift_reuses_only_sufficiently_deep_bindings
     k = MiniLean::Checker.new
     open_term = app(const("f"), var(0))

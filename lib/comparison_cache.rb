@@ -9,6 +9,7 @@ module MiniLean
       @types = {}
       @known = {}
       @heads = {}
+      @unfolded = {}
       @head_depth = 0
       @defer_head = Object.new
       @success = {}
@@ -32,6 +33,11 @@ module MiniLean
 
     def known_type(term, context)
       @known[term_key(term, context)] ||= yield
+    end
+
+    # 定数には局所変数がない。定数名と宇宙引数の組で展開結果が決まる。
+    def unfolded_body(constant)
+      @unfolded[@index.id(constant)] ||= yield
     end
 
     # 深い再帰では未計算の子を先に解く。親を再実行するとき、子は表から読める。

@@ -243,6 +243,15 @@ module MiniLean
             term = app(result, *args.drop(4))
             next
           end
+          # 一般の再帰子も、主引数より後の引数を計算規則の右辺に渡す。
+          # 中途半端な適用を先に簡約すると、返された関数の展開順が変わる。
+          if (rec = @recursors[head[1]])
+            return term if args.size < rec.arity
+            result = reduce_recursor(head, args.take(rec.arity), ctx)
+            return term unless result
+            record_unfold(head[1])
+            return whnf(app(result, *args.drop(rec.arity)), ctx)
+          end
           value = literal_call(head, args, ctx)
           return value if value
           if priority(head)

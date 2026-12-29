@@ -395,7 +395,14 @@ module MiniLean
       levels.each { |level| validate_level(level) } unless body || infer_only
       record_unfold(name) if body && value
       result = body ? value : type
-      scheme ? Levels.replace(result, params.zip(levels).to_h) : result
+      return result unless scheme && result && !params.empty?
+
+      # キャッシュを使う場合も、上の安全性検査と展開回数の記録は毎回行う。
+      if body && @comparisons
+        @comparisons.unfolded_body(key) { Levels.replace(result, params.zip(levels).to_h) }
+      else
+        Levels.replace(result, params.zip(levels).to_h)
+      end
     end
 
     def wrong_level_count(name, expected, actual)
