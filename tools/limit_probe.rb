@@ -116,6 +116,9 @@ module LimitProbe
     k.definition("ProbeOuter", type, lam(n, app(const("ProbeFn"), var(0))))
     k.definition("ProbeAlias", type, const("ProbeOuter"))
     k.definition("ProbeArrow", sort(1), pi(n, n))
+    k.definition("ProbeNat", sort(1), n)
+    named = pi(const("ProbeNat"), const("ProbeNat"))
+    k.definition("ProbeNamedArrow", sort(1), named)
     k.definition("ProbeConstant", type, lam(n, const("ProbeArrow")))
     names = { deltaOne: "ProbeFn", deltaTwo: "ProbeOuter", deltaAlias: "ProbeAlias",
               deltaConstant: "ProbeConstant" }
@@ -127,7 +130,9 @@ module LimitProbe
     end
     # 推論した Nat → Nat と宣言された別名を比較する。展開するのは別名側だけ。
     comparisons = { compareArrow: const("ProbeArrow"), compareAlias: app(const("ProbeAlias"), nat(0)),
-                    compareConstant: app(const("ProbeConstant"), nat(0)) }
+                    compareConstant: app(const("ProbeConstant"), nat(0)),
+                    namedArrow: const("ProbeNamedArrow"),
+                    betaNamedArrow: app(lam(sort(1), var(0)), named) }
     calls + comparisons.map do |label, expected|
       decl = { name: "beatProbe", type: expected, hint: :opaque, value: lam(n, var(0)) }
       measure_cost(k, label, :definition, decl)

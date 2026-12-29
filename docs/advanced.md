@@ -4242,3 +4242,55 @@ ruby tools/checked_bitvec.rb
 Lean をインストールせずに動く `MiniLean::Prelude.new` は、引き続き
 この補題を公理として持つ。二つの環境は [同じ命題と変換処理](../lib/bitvec_terms.rb)
 を使うが、証明を検査した結果を別の環境に移してはいない。
+
+## 132. 簡約した直後に等価性を判定し直す
+
+次の二つの型は、どちらも `Nat → Nat` と定義的に等しい。
+
+```lean
+def ProbeNat : Type := Nat
+def ProbeNamedArrow : Type := ProbeNat → ProbeNat
+
+example : ProbeNamedArrow := fun (x : Nat) => x
+example : (fun T : Type => T) (ProbeNat → ProbeNat) := fun (x : Nat) => x
+```
+
+上の例では定義を開くと、下の例では引数を代入すると、右辺から推論した
+`Nat → Nat` と比較できる形になる。この時点で両方とも Π 型だ。
+関数の入力型と戻り値の型を順に調べればよい。
+
+```mermaid
+flowchart TD
+  A["比較する二つの式"] --> B{"構文が同じか、この文脈で比較に成功したか"}
+  B -->|はい| C["true"]
+  B -->|いいえ| D{"quick_compare の結果"}
+  D -->|true| C
+  D -->|false| E["false"]
+  D -->|nil| F["ほかの規則を試す"]
+  F -->|定義を開いた| B
+  F -->|これ以上開けない| G["関数適用や η 展開などの比較へ"]
+```
+
+[quick_compare](../lib/reduction.rb) で重要なのは `false` と `nil` を
+区別する点だ。`Nat → Nat` と `Nat → Bool` のように戻り値が違えば、
+その時点で `false` が確定する。まだ片側が別名なら `nil` で判定を保留する。
+Ruby の `return quick if quick` では `false` も通過してしまうため、
+`return quick unless quick.nil?` と書いている。
+
+[unfold_pair](../lib/delta.rb) は定義を開くたびにこの判定に戻る。
+[known_equal?](../lib/comparison_cache.rb) は既存の成功記録を読むだけで、
+未判定の式を表に追加しない。[回帰テスト](../test/delta_test.rb) では
+入力だけ、または戻り値だけを変えた場合も、左右を入れ替えて検査する。
+
+| 宣言全体の計算予算 | 修正前の Ruby | 修正後の Ruby | Lean 4.37.1 |
+| --- | ---: | ---: | ---: |
+| namedArrow（定義を展開） | 20 | 19 | 19 |
+| betaNamedArrow（引数を代入） | 28 | 27 | 27 |
+
+### 第127章の再測定
+
+第127章の測定後に射影などの比較処理を変更したため、同じ証明を再測定した。
+上限 0 × 0 で公式版 514、Ruby 版 515、32 × 64 では公式版 950,209、
+Ruby 版 950,210 だった。定義ごとの展開回数は一致している。
+第132章の修正前の 0 × 0 は Ruby 版 516 だったので差は 2 から 1 に縮まった。
+このため `ruby tools/lossy_probe.rb` は予算の不一致で終了コード 1 を返す。

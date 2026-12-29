@@ -94,6 +94,7 @@ class ResourceTest < Minitest::Test
                  pairEta: 44, pairAlias: 24, fieldAlias: 21,
                  deltaOne: 18, deltaTwo: 22, deltaAlias: 24, deltaConstant: 19,
                  compareArrow: 12, compareAlias: 24, compareConstant: 19,
+                 namedArrow: 19, betaNamedArrow: 27,
                  etaRight: 34, etaLeft: 31 }
     rows = expected.map { |name, beats| "COST #{name} #{beats} ok" }
     assert_equal rows, LimitProbe.expression_costs

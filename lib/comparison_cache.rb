@@ -90,6 +90,10 @@ module MiniLean
       left.equal?(right) || @index.id(left) == @index.id(right)
     end
 
+    def known_equal?(left, right, context)
+      same_syntax?(left, right) || @success.key?(pair(left, right, context))
+    end
+
     def equivalent?(left, right, context)
       return true if same_syntax?(left, right)
       key = pair(left, right, context)

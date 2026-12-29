@@ -16,6 +16,19 @@ class DeltaTest < Minitest::Test
     @call = app(@power, @big)
   end
 
+  def test_exposed_function_types_compare_both_domain_and_result
+    name = @k.declare("NumberAlias", sort(1), @n)
+    bool = const("Bool")
+    identity = lam(sort(1), var(0))
+    [pi(name, name), pi(bool, name), pi(name, bool)].each_with_index do |type, i|
+      alias_type = @k.declare("Arrow#{i}", sort(1), type)
+      [alias_type, app(identity, type)].each do |term|
+        assert_equal i.zero?, @k.equal_terms?(@fn, term)
+        assert_equal i.zero?, @k.equal_terms?(term, @fn)
+      end
+    end
+  end
+
   def test_height_and_abbreviation
     assert_raises(MiniLean::Error) { @k.whnf(@call) }
     [:abbrev, 5].each do |hint|

@@ -18,6 +18,8 @@ def ProbeFn (_ : Nat) : Type := Nat → Nat
 def ProbeOuter (i : Nat) : Type := ProbeFn i
 def ProbeAlias := ProbeOuter
 def ProbeArrow : Type := Nat → Nat
+def ProbeNat : Type := Nat
+def ProbeNamedArrow : Type := ProbeNat → ProbeNat
 def ProbeConstant (_ : Nat) : Type := ProbeArrow
 
 structure ProbeTypes where
@@ -117,6 +119,9 @@ noncomputable def pairAlias := probePair
     callFn "deltaAlias" (mkApp (mkConst ``ProbeAlias) z),
     callFn "deltaConstant" (mkApp (mkConst ``ProbeConstant) z),
     ("compareArrow", mkConst ``ProbeArrow, id),
+    ("namedArrow", mkConst ``ProbeNamedArrow, id),
+    ("betaNamedArrow", mkApp (mkLambda `T .default (mkSort .one) x)
+      (mkForall `x .default (mkConst ``ProbeNat) (mkConst ``ProbeNat)), id),
     ("etaRight", mkApp (mkConst ``ProbeOn) expanded, mkConst ``plainMap),
     ("etaLeft", mkApp (mkConst ``ProbeOn) plain, mkConst ``expandedMap),
     ("compareAlias", mkApp (mkConst ``ProbeAlias) z, id),

@@ -33,6 +33,18 @@ class ComparisonCacheTest < Minitest::Test
     assert_equal nat(1), cache.reduced_head(term, []) { nat(1) }
   end
 
+  def test_success_lookup_never_records_a_guess
+    cache = MiniLean::ComparisonCache.new
+    a, b = var(0), nat(0)
+    context = [const("Nat")]
+    refute cache.known_equal?(a, b, context)
+    refute cache.equivalent?(a, b, context) { false }
+    refute cache.known_equal?(a, b, context)
+    assert cache.equivalent?(a, b, context) { true }
+    assert cache.known_equal?(b, a, context)
+    refute cache.known_equal?(b, a, context.dup)
+  end
+
   def test_reverse_lookup_and_distinct_pairs
     cache = MiniLean::ComparisonCache.new
     assert cache.equivalent?(nat(0), const("Nat.zero"), []) { true }

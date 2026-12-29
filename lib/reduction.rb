@@ -91,12 +91,12 @@ module MiniLean
 
         @budget&.tick
         left, right = result.left, result.right
-        return true if @comparisons.same_syntax?(left, right)
+        return true if @comparisons.known_equal?(left, right, ctx)
       end
     end
 
-    def compare_once(left, right, ctx)
-      # 公式の quick_is_def_eq と同じく、同じ束縛形式と Sort は先に比較する。
+    # true と false は判定済み。nil のときだけ別の規則を試す。
+    def quick_compare(left, right, ctx)
       case [left, right]
       in [["nat" | "str", _], ["nat" | "str", _]]
         # 同じリテラルなら構造比較で既に成功している。
@@ -109,13 +109,19 @@ module MiniLean
         return compare_binders(left, right, ctx)
       in [["mdata", _, x], ["mdata", _, y]]
         return under_metadata(x, y) { |a, b| equal_terms?(a, b, ctx) }
-      else
-        if right == const("Bool.true") && (@eager_reduce || !@comparisons.has_local?(left))
-          return true if whnf(left, ctx) == right
-        end
-        proof_result = compare_proofs(left, right, ctx)
-        return proof_result unless proof_result.nil?
+      else nil
       end
+    end
+
+    def compare_once(left, right, ctx)
+      quick = quick_compare(left, right, ctx)
+      return quick unless quick.nil?
+
+      if right == const("Bool.true") && (@eager_reduce || !@comparisons.has_local?(left))
+        return true if whnf(left, ctx) == right
+      end
+      proof_result = compare_proofs(left, right, ctx)
+      return proof_result unless proof_result.nil?
 
       reduced = lazy_delta(left, right, ctx)
       return reduced unless reduced.is_a?(Array)

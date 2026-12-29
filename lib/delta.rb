@@ -99,9 +99,12 @@ module MiniLean
     def unfold_pair(left, right, ctx, projection:)
       seen = nil
       loop do
+        # β 簡約や定義の展開で、両辺が同じ種類の束縛式になることがある。
+        return true if @comparisons.known_equal?(left, right, ctx)
+        quick = quick_compare(left, right, ctx)
+        return quick unless quick.nil?
         f, xs = spine(left)
         g, ys = spine(right)
-        return true if @comparisons.same_syntax?(left, right)
         unless projection
           return true if nat_zero?(left) && nat_zero?(right)
           return false if left.first == "nat" && right.first == "nat"
