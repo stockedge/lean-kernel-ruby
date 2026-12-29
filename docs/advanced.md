@@ -7232,5 +7232,51 @@ sequenceDiagram
 
 手動で各段階を進める場合は [比較例](../tools/extension_probe.rb) の
 `declaration_rows` を参照してください。途中で処理を中止するときは `fail_pending` に例外を渡します。
-自動実行する `start` は例外の通知も行います。Ruby の `find_async` は個々のジョブを検索するため、
-複数の未完了宣言を一つの環境から名前で引く機能はまだありません。
+自動実行する `start` は例外の通知も行います。
+
+### 二つの宣言を一つの環境から探す
+
+公理 `A : Sort 1` と定義 `B : Sort 1 := A` を順に登録します。
+`B` の型を知らせるだけなら、`A` の検査結果を待つ必要はありません。
+一方、`B` の本体を検査するときには、`A` がどんな型を持つかを検査済みの環境で調べます。
+
+```ruby
+require_relative "lib/checker"
+
+base = MiniLean::Checker.new
+gate = Queue.new
+first = base.async_environment.add_decl_async(:axiom, name: "A", type: base.sort(1)) do |worker|
+  gate.pop
+  worker
+end
+second = first.add_decl_async(:definition, name: "B", type: base.sort(1), value: base.const("A"))
+p first.contains_constant?("B")                # false
+p second.find_async("B").signature.type        # ["sort", 1]
+p second.find_async("A").ready?(:checked)      # false
+gate << true
+p second.to_kernel_env.kernel_whnf(base.const("B")) # ["const", "A", []]
+```
+
+```mermaid
+sequenceDiagram
+  participant R as 読み手
+  participant A as 公理 A
+  participant B as 定義 B
+  R->>A: 登録して合図を待たせる
+  R->>B: A の後に登録
+  B-->>R: 型 Sort 1 を公開
+  R->>A: 検査を進める
+  A-->>B: A を含む検査済み環境
+  B->>B: 本体 A の型を検査
+  B-->>R: A と B を含む検査済み環境
+```
+
+[AsyncEnvironment](../lib/async_environment.rb) は宣言を追加するたびに新しい検索表を返します。
+以前の表には後から追加した名前が現れません。名前がない場合は `find_async` が
+すぐに `nil` を返します。名前があれば、型を待つ `signature` と、本体を含む情報を待つ
+`constant_info` を選べます。合図を送る前に `second.to_kernel_env` を呼ぶと、
+読み手自身が送るはずの合図を待ち続けてしまいます。
+
+Ruby 版では型の通知を並行して行い、本体を登録順に検査します。途中で失敗すると、
+その結果を必要とする枝は例外を受け取ります。失敗した宣言を含まない枝は引き続き利用できます。
+公式版の非同期エラボレーションや公開範囲別の検索表はこの例に含めていません。

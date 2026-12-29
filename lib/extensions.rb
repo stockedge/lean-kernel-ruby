@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "async_declaration"
+require_relative "async_environment"
 
 module MiniLean
   # 登録したオブジェクト自身が拡張の識別子。同じ初期値を持つ拡張も区別する。
@@ -68,6 +69,8 @@ module MiniLean
   end
 
   module Extensions
+    def async_environment = AsyncEnvironment.new(self)
+
     def extension_entry(extension, mode: :local, async_decl: nil)
       validate_extension_access(mode, async_decl)
       table = case mode

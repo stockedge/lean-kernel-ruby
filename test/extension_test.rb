@@ -133,6 +133,64 @@ class ExtensionTest < Minitest::Test
     gate&.close
   end
 
+  def test_multiple_names_are_visible_before_the_first_body_finishes
+    base = MiniLean::Checker.new
+    base.declare("Existing", base.sort(1))
+    pending = base.async_environment
+    assert_equal :axiom, pending.find_async("Existing").kind
+    gate = Queue.new
+    first = pending.add_decl_async(:axiom, name: "A", type: base.sort(1)) do |env|
+      gate.pop
+      env
+    end
+    second = first.add_decl_async(:definition, name: "B", type: base.sort(1), value: base.const("A"))
+    refute first.contains_constant?("B")
+    assert second.contains_constant?("A")
+    assert_nil second.find_async("C")
+    reader = Thread.new { second.find_async("B").signature }
+    assert reader.join(5), "reading B's type waited for A"
+    assert_equal base.sort(1), reader.value.type
+    refute second.find_async("A").ready?(:checked)
+    refute second.find_async("B").ready?(:constant)
+    assert_raises(MiniLean::Error) { second.add_decl_async(:axiom, name: "A", type: base.sort(1)) }
+    gate << true
+    assert_equal base.const("A"), second.find_constant("B").value
+    assert_equal base.const("A"), second.to_kernel_env.kernel_whnf(base.const("B"))
+    refute first.to_kernel_env.contains_constant?("B")
+    refute base.contains_constant?("A")
+  ensure
+    gate&.close
+  end
+
+  def test_failed_predecessor_does_not_poison_a_sibling_environment
+    base = MiniLean::Checker.new
+    root = base.async_environment.add_decl_async(:axiom, name: "A", type: base.sort(1))
+    bad = root.add_decl_async(:definition, name: "B", type: base.sort(1), value: base.sort(1))
+    later = bad.add_decl_async(:definition, name: "C", type: base.sort(1), value: base.const("B"))
+    sibling = root.add_decl_async(:definition, name: "B", type: base.sort(1), value: base.const("A"))
+    assert_equal base.sort(1), later.find_async("C").signature.type
+    error = assert_raises(MiniLean::Error) { later.find_constant("C") }
+    assert_equal :declTypeMismatch, error.kind
+    assert_raises(MiniLean::Error) { later.to_kernel_env }
+    assert_equal base.const("A"), sibling.to_kernel_env.kernel_whnf(base.const("B"))
+    assert_nil sibling.find_async("C")
+  end
+
+  def test_later_worker_inherits_checked_extension_state
+    shared = MiniLean::EnvExtension.new(1, mode: :sync)
+    local = MiniLean::EnvExtension.new(1, mode: :local)
+    base = MiniLean::Checker.new(extensions: [shared, local])
+    first = base.async_environment.add_decl_async(:axiom, name: "A", type: base.sort(1)) do |env|
+      shared.set_state(local.set_state(env, 90), 7)
+    end
+    second = first.add_decl_async(:axiom, name: "B", type: base.sort(1)) do |env|
+      shared.modify_state(env) { |n| n + local.get_state(env) }
+    end
+    assert_equal 8, shared.get_state(second.to_kernel_env)
+    assert_equal 7, shared.get_state(first.to_kernel_env)
+    assert_equal 1, shared.get_state(base)
+  end
+
   def test_mutable_inputs_cannot_change_saved_state
     data = { labels: [String.new("x")] }
     ext = MiniLean::EnvExtension.new(data, track_gen: true)

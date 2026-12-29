@@ -57,11 +57,21 @@ module MiniLean
 
     # 高水準の入口では、型を先に渡してから作業用の枝で宣言全体を検査する。
     def start(**data, &prepare)
+      start_after(nil, **data, &prepare)
+    end
+
+    def start_after(previous, **data, &prepare)
       input = worker.send(:declaration_snapshot, data)
       Thread.new do
         Thread.current.report_on_exception = false
         begin
           commit_signature(name: name, type: input.fetch(:type), levels: input.fetch(:levels, []))
+          # 型の公開は先行ジョブを待たない。本体の検査には先行ジョブが
+          # 登録した宣言と検査済みの拡張状態が必要になる。
+          if previous
+            @worker = previous.value.dup
+            @worker.send(:enter_worker, name)
+          end
           prepared = prepare ? prepare.call(worker) : worker
           verify_worker(prepared)
           done = prepared.add_decl_core(kind, name: name, **input)

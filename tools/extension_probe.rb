@@ -17,7 +17,7 @@ module ExtensionProbe
       path = [dir, ENV["LEAN_PATH"]].compact.join(File::PATH_SEPARATOR)
       out, status = Open3.capture2e({ "LEAN_PATH" => path }, "lean", "tools/Extensions.lean")
       abort out unless status.success?
-      out.lines.grep(/^(EXT|ASYNC|STAGE) /).map(&:strip)
+      out.lines.grep(/^(EXT|ASYNC|STAGE|MULTI) /).map(&:strip)
     end
   end
 
@@ -105,9 +105,29 @@ module ExtensionProbe
     rows
   end
 
+  def multiple_rows
+    base = MiniLean::Checker.new
+    gate = Queue.new
+    first = base.async_environment.add_decl_async(:axiom, name: "A", type: base.sort(1)) do |worker|
+      gate.pop
+      worker
+    end
+    second = first.add_decl_async(:definition, name: "B", type: base.sort(1), value: base.const("A"))
+    names = %w[A B C].map { |name| second.contains_constant?(name) }
+    older = %w[A B].map { |name| first.contains_constant?(name) }
+    pending = second.find_async("B")
+    early = pending.signature.type == base.sort(1) && !second.find_async("A").ready?(:checked)
+    gate << true
+    value = second.to_kernel_env.kernel_whnf(base.const("B"))
+    ["MULTI names #{names.join(' ')}", "MULTI older #{older.join(' ')}", "MULTI early #{early}",
+     "MULTI body #{pending.constant_info.value == base.const('A')} #{value == base.const('A')}"]
+  ensure
+    gate&.close
+  end
+
   def compare
     expected = official_rows
-    actual = ruby_rows + async_rows + declaration_rows
+    actual = ruby_rows + async_rows + declaration_rows + multiple_rows
     abort "extension mismatch: #{expected - actual} vs #{actual - expected}" unless expected == actual
     puts actual
   end

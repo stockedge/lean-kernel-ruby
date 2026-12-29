@@ -90,3 +90,25 @@ private def reportAsync (label : String) (env : Environment) : IO Unit := do
   IO.println s!"STAGE body {pending.toConstantInfo.value? == some value}"
   job.commitCheckEnv done
   IO.println s!"STAGE checked {(job.mainEnv.toKernelEnv.find? `Example).isSome}"
+
+-- 後続の定義は、先行する公理が検査済みになる前に型を公開できる。
+#eval show IO Unit from do
+  let base ← mkEmptyEnvironment
+  let first ← base.addConstAsync `A .axiom
+  let second ← first.mainEnv.addConstAsync `B .defn
+  let a : ConstantVal := {name := `A, levelParams := [], type := mkSort .one}
+  let b : ConstantVal := {name := `B, levelParams := [], type := mkSort .one}
+  second.commitSignature b
+  let env := second.mainEnv
+  IO.println s!"MULTI names {env.contains `A} {env.contains `B} {env.contains `C}"
+  IO.println s!"MULTI older {first.mainEnv.contains `A} {first.mainEnv.contains `B}"
+  let some pending := env.findAsync? `B | throw <| IO.userError "missing B"
+  IO.println s!"MULTI early {pending.toConstantVal.type == b.type}"
+  let .ok e1 := first.asyncEnv.addDeclCore 0 10000 (.axiomDecl {a with isUnsafe := false}) none
+    | throw <| IO.userError "A"
+  first.commitCheckEnv e1
+  let defn := Declaration.defnDecl {b with value := mkConst `A, hints := .opaque, safety := .safe}
+  let .ok e2 := second.asyncEnv.addDeclCore 0 10000 defn none | throw <| IO.userError "B"
+  second.commitCheckEnv e2
+  let .ok value := Kernel.whnf env {} (mkConst `B) | throw <| IO.userError "whnf"
+  IO.println s!"MULTI body {pending.toConstantInfo.value? == some (mkConst `A)} {value == mkConst `A}"
