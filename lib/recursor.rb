@@ -252,6 +252,12 @@ module MiniLean
       head, args = spine(actual)
       return unless head.first == "const" && head[1] == rec.family && args.size >= rec.parameters
 
+      # 定義的等価性の判定で消える変数も、簡約前の添字に残っていれば K を保留する。
+      # 共通パラメータと宇宙レベルはこの検査の対象外。
+      args.drop(rec.parameters).each do |index|
+        each_subterm(index) { |part| return if part.first == "mvar" }
+      end
+
       constructor = rec.rules.keys.first
       candidate = app(const(constructor, *head[2]), *args.take(rec.parameters))
       candidate if equal_terms?(actual, known_type(candidate, ctx), ctx)

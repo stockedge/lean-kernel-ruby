@@ -90,6 +90,29 @@ module DefEqProbe
     rescue MiniLean::Error
       "MAJOR #{label} error"
     end
+    hole = ["mvar", "hole"]
+    erase = lam(n, nat(0))
+    hidden = app(erase, hole)
+    universe = app(lam(sort([:mvar, "u"]), nat(0)), n)
+    indices = { plain: nat(0), hole: hole, erased: hidden, tagged: ["mdata", {}, hidden],
+                let: bind(n, hole, nat(0)), closed: app(erase, nat(0)),
+                universe: universe, argument: nat(0) }
+    indices.each do |label, index|
+      supplied = label == :argument ? hole : nat(0)
+      term = app(rec, supplied, var(0))
+      result = k.kernel_whnf(term, [app(p, index)])
+      answer = result == nat(9) ? "nine" : (result == term ? "stuck" : "other")
+      rows << "MAJOR index.#{label} #{answer}"
+    rescue MiniLean::Error
+      rows << "MAJOR index.#{label} error"
+    end
+    param = const("ParamZero")
+    ctor = pi(n, app(param, var(0), nat(0)))
+    k.inductive({ "ParamZero" => [pi(n, pi(n, sort(0))), { "ParamZero.intro" => ctor }] }, parameters: 1)
+    family = app(param, hole)
+    param_motive = lam(n, lam(app(family, var(0)), n))
+    call = app(const("ParamZero.rec", 1), hole, param_motive, nat(9), nat(0), var(0))
+    rows << "MAJOR parameter #{k.kernel_whnf(call, [app(family, nat(0))]) == nat(9)}"
     truth = k.declare("True", sort(0))
     box = const("ProofBox")
     k.inductive({ "ProofBox" => [sort(0), { "ProofBox.mk" => pi(truth, box) }] })

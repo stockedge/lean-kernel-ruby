@@ -2,9 +2,21 @@
 
 require "minitest/autorun"
 require_relative "../lib/prelude"
+require_relative "../tools/def_eq_probe"
 
 class ConversionTest < Minitest::Test
   include MiniLean::Terms
+
+  def test_k_waits_for_expression_metavariables_only_in_proof_indices
+    rows = DefEqProbe.major_cases.grep(/^MAJOR (index\.|parameter)/)
+    assert_equal [
+      "MAJOR index.plain nine", "MAJOR index.hole stuck",
+      "MAJOR index.erased stuck", "MAJOR index.tagged stuck",
+      "MAJOR index.let stuck", "MAJOR index.closed nine",
+      "MAJOR index.universe nine", "MAJOR index.argument nine",
+      "MAJOR parameter true"
+    ], rows
+  end
 
   def test_k_compares_indices_under_binders
     k = MiniLean::Prelude.new

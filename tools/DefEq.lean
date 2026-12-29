@@ -19,6 +19,9 @@ inductive AtZero : Nat → Prop where
 axiom zeroProof : AtZero 0
 axiom oneProof : AtZero 1
 
+inductive ParamZero (a : Nat) : Nat → Prop where
+  | intro : ParamZero a 0
+
 inductive ProofBox : Prop where
   | mk : True → ProofBox
 axiom boxed : ProofBox
@@ -66,6 +69,27 @@ private def annotate (flag : Bool) (term : Expr) : Expr := Id.run do
       | .ok value => if value == mkRawNatLit 9 then "nine" else if value == term then "stuck" else "other"
       | .error _ => "error"
     IO.println s!"MAJOR {label} {result}"
+  let hole := mkMVar ⟨`hole⟩
+  let zero := mkRawNatLit 0
+  let erase := mkLambda `x .default n zero
+  let hidden := mkApp erase hole
+  let levelHole := mkApp (mkLambda `a .default (mkSort (.mvar ⟨`u⟩)) zero) n
+  let id : FVarId := ⟨`localProof⟩
+  for (label, index, supplied) in [("plain", zero, zero), ("hole", hole, zero),
+      ("erased", hidden, zero), ("tagged", Expr.mdata {} hidden, zero),
+      ("let", mkLet `x n hole zero, zero), ("closed", mkApp erase zero, zero),
+      ("universe", levelHole, zero), ("argument", zero, hole)] do
+    let ctx := ({} : LocalContext).mkLocalDecl id `h (mkApp (mkConst ``AtZero) index)
+    let call := mkApp2 recFn supplied (mkFVar id)
+    let result := match Kernel.whnf env ctx call with
+      | .ok value => if value == mkRawNatLit 9 then "nine" else if value == call then "stuck" else "other"
+      | .error _ => "error"
+    IO.println s!"MAJOR index.{label} {result}"
+  let family := mkApp (mkConst ``ParamZero) hole
+  let ctx := ({} : LocalContext).mkLocalDecl id `h (mkApp family zero)
+  let paramMotive := mkLambda `i .default n (mkLambda `h .default (mkApp family (mkBVar 0)) n)
+  let call := mkApp5 (mkConst ``ParamZero.rec [.one]) hole paramMotive (mkRawNatLit 9) zero (mkFVar id)
+  IO.println s!"MAJOR parameter {(Kernel.whnf env ctx call).toOption == some (mkRawNatLit 9)}"
   let boxMotive := mkLambda `b .default (mkConst ``ProofBox) n
   let branch := mkLambda `h .default (mkConst ``True) (mkRawNatLit 9)
   let term := mkApp3 (mkConst ``ProofBox.rec [.one]) boxMotive branch (mkConst ``boxed)
