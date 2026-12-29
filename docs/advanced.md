@@ -5003,3 +5003,48 @@ flowchart TD
 通常の宣言と同じ手順で四つの型を再検査していたためです。
 今は [登録テスト](../test/registration_test.rb) が、登録後に四つの型を一つずつ取り出し、
 各宇宙変数を有効にした上で、その型がどの宇宙に属するかを別途検査します。
+
+## 148. 2 の 2 乗が 8 バイトの制限に触れる理由
+
+結果の 4 は 8 バイトに収まります。それでも Lean 4.37.1 は、上限が 8 バイトのときに
+`Nat.pow 2 2` の計算を拒否します。巨大な整数を作ってから大きさを測ると、
+検査する前にメモリを使い切るおそれがあります。そこで、計算前に結果のサイズの上界を求めます。
+
+```mermaid
+flowchart TD
+  A["Nat.pow base count"] --> B{"指数は UInt32 に収まる？"}
+  B -->|いいえ| C["指数の範囲エラー"]
+  B -->|はい| D{"底は 0 または 1？"}
+  D -->|はい| E["計算する"]
+  D -->|いいえ| F["底のバイト数 × 指数"]
+  F --> G{"上限を超える？"}
+  G -->|はい| H["累乗の見積もりで拒否"]
+  G -->|いいえ| E
+```
+
+64 ビット版では、小さな自然数も 1 ワード、つまり 8 バイトとして数えます。
+底が 2、指数が 2 なら見積もりは 8 × 2 = 16 バイトです。上限を 16 にすると計算できます。
+同じ答えになる `Nat.mul 2 2` は積のサイズを検査するため、上限 8 でも通ります。
+この違いは [primitive](../lib/primitives.rb) の中で、
+`check_growth` と `checked_nat` が演算の前後どちらにあるかを追うと分かります。
+
+### 実験
+
+次のコードはプロセスの環境変数を変更せず、検査器ごとに上限を指定します。
+指定を省略すると、[NatSize](../lib/nat_size.rb) の読み込み時に取得した
+`LEAN_NAT_MAX_SIZE` が使われます。未指定時の既定値は 128 MiB です。
+
+```ruby
+require_relative "lib/prelude"
+include MiniLean::Terms
+
+[8, 16].each do |bytes|
+  kernel = MiniLean::Prelude.new(nat_max_bytes: bytes)
+  %w[Nat.pow Nat.mul].each do |name|
+    result = kernel.whnf(app(const(name), nat(2), nat(2)))
+    p [bytes, name, result]
+  rescue MiniLean::Error => error
+    p [bytes, name, error.kind, error.message]
+  end
+end
+```

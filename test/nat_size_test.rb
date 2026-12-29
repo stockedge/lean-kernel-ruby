@@ -47,14 +47,18 @@ class NatSizeTest < Minitest::Test
   end
 
   def test_environment_and_constructor_override
-    previous = ENV["LEAN_NAT_MAX_SIZE"]
-    ENV["LEAN_NAT_MAX_SIZE"] = "8"
-    assert_raises(MiniLean::Error) { MiniLean::Prelude.new.infer(nat(2**64)) }
-    assert_equal const("Nat"), MiniLean::Prelude.new(nat_max_bytes: 16).infer(nat(2**64))
-    ENV["LEAN_NAT_MAX_SIZE"] = "16bytes"
-    assert_equal 128 * 1024 * 1024, MiniLean::NatSize.configured_bytes
+    script = <<~'RUBY'
+      include MiniLean::Terms
+      ENV["LEAN_NAT_MAX_SIZE"] = "16"
+      [MiniLean::Prelude.new, MiniLean::Prelude.new(nat_max_bytes: 16)].each do |kernel|
+        puts NatSizeProbe.outcome(kernel, "literal", nat(2**64), nil)
+      end
+    RUBY
+    probe = File.expand_path("../tools/nat_size_probe", __dir__)
+    output, status = Open3.capture2e({ "LEAN_NAT_MAX_SIZE" => "8" }, RbConfig.ruby, "-r", probe, "-e", script)
+    assert status.success?, output
+    assert_match(/\Aother .*LEAN_NAT_MAX_SIZE.*\nok\n\z/, output)
+    assert_equal 128 * 1024 * 1024, MiniLean::NatSize.parse_bytes("16bytes")
     assert_raises(MiniLean::Error) { MiniLean::Checker.new(nat_max_bytes: -1) }
-  ensure
-    ENV["LEAN_NAT_MAX_SIZE"] = previous
   end
 end

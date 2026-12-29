@@ -218,6 +218,8 @@ blocked は依存先を登録できなかった状態を表す。両者を分け
 
 ruby tools/upstream.rb に含まれる [NatSizeProbe](../tools/nat_size_probe.rb) は
 Lean の子プロセスだけに LEAN_NAT_MAX_SIZE を設定し、8 バイトと 16 バイトで各17件を照合する。
+SIZE 行は処理完了を ok と記録し、拒否時には例外の種類と診断文全体を比較する。
+等価性の判定が false でも、例外なく判定できれば ok になる。累乗の見積もりは発展編第148節を参照。
 さらに各上限で PROOF の2件を比較する。再帰回数の計算が上限に触れる場合も、
 同じ命題の証明なら true、異なる命題なら false になることを確認する。
 Ruby 側は Checker の nat_max_bytes 引数で同じ上限を指定する。

@@ -30,8 +30,8 @@ module NatSizeProbe
       expected_proofs = output.lines.grep(/^PROOF /).map(&:strip)
       abort "proof comparison mismatch" unless expected_proofs == proof_cases(checker)
       rows.each do |line|
-        _, op, a, b, expected = line.split
-        actual = accepted?(checker, op, nat(Integer(a)), nat(Integer(b)))
+        _, op, a, b, expected = line.strip.split(" ", 5)
+        actual = outcome(checker, op, nat(Integer(a)), nat(Integer(b)))
         abort "#{bytes} bytes #{line.strip} Ruby #{actual}" unless actual.to_s == expected
       end
       puts "SIZE #{bytes} bytes #{rows.size} cases"
@@ -113,15 +113,14 @@ module NatSizeProbe
     [0, 1].map { |i| "PROOF #{i} #{checker.equal_terms?(proof, refl.call(i))}" }
   end
 
-  def accepted?(checker, op, a, b)
+  def outcome(checker, op, a, b)
     if op == "literal"
       checker.infer(a)
     else
       checker.equal_terms?(app(const(op), a, b), nat(3))
     end
-    true
+    "ok"
   rescue MiniLean::Error => e
-    raise unless e.message.match?(/LEAN_NAT_MAX_SIZE|count exceeds UInt32/)
-    false
+    "#{e.kind} #{e.message}"
   end
 end
