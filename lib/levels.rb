@@ -311,19 +311,37 @@ module MiniLean
       return tree unless tree.is_a?(Array)
       return memo[tree] if memo.key?(tree)
 
-      memo[tree] = replace_node(tree, mapping, memo)
-    end
+      # 宇宙変数は束縛の深さによらない。別の位置から参照された式も一度で済む。
+      stack = [tree]
+      until stack.empty?
+        term = stack.last
+        if memo.key?(term)
+          stack.pop
+          next
+        end
 
-    def replace_node(tree, mapping, memo)
-      # 宇宙変数は Sort の引数か定数の宇宙引数にだけ現れる。
-      # [:succ, :succ] の先頭は演算子、後ろは利用者が付けた変数名。
-      case tree
-      in ["sort", level] then ["sort", replace_level(level, mapping)]
-      in ["const", name, levels]
-        ["const", name, levels.map { |u| replace_level(u, mapping) }]
-      in Array then tree.map { |child| replace(child, mapping, memo) }
-      else tree
+        case term
+        in ["sort", level]
+          memo[term] = ["sort", replace_level(level, mapping)]
+        in ["const", name, levels]
+          memo[term] = ["const", name, levels.map { |u| replace_level(u, mapping) }]
+        else
+          # 注釈のデータは式ではないので本体だけを訪れる。
+          children = term.first == "mdata" ? [term[2]] : term
+          children.reverse_each do |child|
+            stack << child if child.is_a?(Array) && !memo.key?(child)
+          end
+          next unless stack.last.equal?(term)
+
+          memo[term] = if term.first == "mdata"
+                         ["mdata", term[1], memo.fetch(term[2])]
+                       else
+                         term.map { |child| memo.fetch(child, child) }
+                       end
+        end
+        stack.pop
       end
+      memo.fetch(tree)
     end
 
     def replace_level(level, mapping)

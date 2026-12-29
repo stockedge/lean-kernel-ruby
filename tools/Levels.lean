@@ -14,6 +14,13 @@ private def acceptsField (env : Kernel.Environment) (a b : Level) : Bool := Id.r
   for _ in [:2048] do level := .succ level
   let t := (mkSort level).instantiateLevelParams [`u] [.one]
   IO.println s!"DEEP {t == mkSort (Level.ofNat 2049)}"
+  let domain := mkSort (.param `u)
+  let mut scheme := domain
+  let mut expected := mkSort .one
+  for _ in [:2048] do
+    scheme := mkForall `x .default domain scheme
+    expected := mkForall `x .default (mkSort .one) expected
+  IO.println s!"SCHEME {scheme.instantiateLevelParams [`u] [.one] == expected}"
   let mut nested := Level.param `v
   for _ in [:2048] do nested := .imax (.param `u) nested
   IO.println s!"IMAX {nested.normalize == nested}"

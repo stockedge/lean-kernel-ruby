@@ -15,6 +15,23 @@ class DiagnosticTest < Minitest::Test
     @n = const("Nat")
   end
 
+  def test_infer_deep_polymorphic_constant
+    domain = sort(:u)
+    type = 20_000.times.reduce(domain) { |body, _| pi(domain, body) }
+    @k.polymorphic("Deep", [:u], type)
+    result = @k.infer(const("Deep", 1))
+    expected = 20_000.times.reduce(sort(1)) { |body, _| pi(sort(1), body) }
+    assert @k.kernel_is_def_eq?(result, expected)
+    shared = result[1]
+    assert_equal sort(1), shared
+    20_000.times do
+      flunk "missing or unshared domain" unless result.first == "pi" && result[1].equal?(shared)
+      result = result[2]
+    end
+    assert_same shared, result
+    assert_equal sort(:u), domain
+  end
+
   def test_deep_imax
     level = 20_000.times.reduce(:v) { |right, _| [:imax, :u, right] }
     refute MiniLean::Levels.positive?(level)

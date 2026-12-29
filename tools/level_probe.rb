@@ -31,6 +31,15 @@ module LevelProbe
     abort out.lines.first(6).join unless status.success?
     deep = 2048.times.reduce(:u) { |level, _| [:succ, level] }
     replaced = MiniLean::Levels.replace(sort(deep), u: 1)
+    scheme = 2048.times.reduce(sort(:u)) { |body, _| pi(sort(:u), body) }
+    checker = MiniLean::Checker.new
+    checker.polymorphic("Deep", [:u], scheme)
+    result = checker.infer(const("Deep", 1))
+    2048.times do
+      abort "wrong domain" unless result.first == "pi" && result[1] == sort(1)
+      result = result[2]
+    end
+    abort "deep scheme mismatch" unless result == sort(1) && out.lines.map(&:strip).include?("SCHEME true")
     abort "deep level mismatch" unless out.lines.map(&:strip).include?("DEEP true") && replaced == sort(2049)
     nested = 2048.times.reduce(:v) { |right, _| [:imax, :u, right] }
     bounds = %i[v u].map { |u| MiniLean::Levels.leq?(u, nested) }
