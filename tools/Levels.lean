@@ -17,6 +17,10 @@ private def acceptsField (env : Kernel.Environment) (a b : Level) : Bool := Id.r
   let mut nested := Level.param `v
   for _ in [:2048] do nested := .imax (.param `u) nested
   IO.println s!"IMAX {nested.normalize == nested}"
+  let bare := (← mkEmptyEnvironment).toKernelEnv
+  let fits := acceptsField bare (.param `v) nested
+  let fails := acceptsField bare (.param `u) nested
+  IO.println s!"BOUND {fits} {fails}"
 
 set_option maxHeartbeats 0 in
 #eval show CoreM Unit from do

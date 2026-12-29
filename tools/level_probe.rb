@@ -33,6 +33,8 @@ module LevelProbe
     replaced = MiniLean::Levels.replace(sort(deep), u: 1)
     abort "deep level mismatch" unless out.lines.map(&:strip).include?("DEEP true") && replaced == sort(2049)
     nested = 2048.times.reduce(:v) { |right, _| [:imax, :u, right] }
+    bounds = %i[v u].map { |u| MiniLean::Levels.leq?(u, nested) }
+    abort "deep bound mismatch" unless out.lines.map(&:strip).include?("BOUND #{bounds.join(' ')}")
     normalized = MiniLean::Levels.normal(nested)
     abort "deep structural comparison failed" unless MiniLean::Levels.same_tree?(normalized, nested)
     2048.times do

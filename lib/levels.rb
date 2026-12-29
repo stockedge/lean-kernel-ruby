@@ -163,10 +163,11 @@ module MiniLean
       maximum?(level) && (same_tree?(level[1], part) || same_tree?(level[2], part))
     end
 
-    def normal(root)
+    def normal(root, results = nil)
       return root unless root.is_a?(Array)
 
-      results = {}.compare_by_identity
+      results ||= {}.compare_by_identity
+      return results[root] if results.key?(root)
       stack = [[root, nil]]
       until stack.empty?
         level, children = stack.pop
@@ -192,7 +193,12 @@ module MiniLean
           a, b = parts
           # 正規形に imax が残るのは右辺の正値性が確定しない場合だけ。
           value = imax?(b) ? simplify_imax(a, b) : imax(a, b)
-          results[level] = plus(value, k)
+          # 子が変わらない imax は同じ節を返す。大小比較で子へ進むときに再利用できる。
+          if imax?(value) && value[1].equal?(base[1]) && value[2].equal?(base[2])
+            results[level] = level
+          else
+            results[level] = plus(value, k)
+          end
         end
       end
       results.fetch(root)
@@ -224,18 +230,46 @@ module MiniLean
     def equal?(a, b) = same_tree?(a, b) || same_tree?(normal(a), normal(b))
 
     def leq?(left, right)
-      a = normal(left)
-      b = normal(right)
-      return true if same_tree?(a, b) || a == 0
-      return leq?(a[1], b) && leq?(a[2], b) if maximum?(a)
-      return true if maximum?(b) && (leq?(a, b[1]) || leq?(a, b[2]))
-      return leq?(a[1], b) && leq?(a[2], b) if imax?(a)
-      return leq?(a, b[2]) if imax?(b)
+      normalized = {}.compare_by_identity
+      pending = [[:compare, left, right]]
+      answer = false
+      until pending.empty?
+        action, left, right = pending.pop
+        # 直前の答えだけで決まる枝は調べない。&& と || の短絡評価に対応する。
+        next if action == :and && !answer
+        next if action == :or && answer
+        if action == :split_imax
+          pending << [:and, left[2], right] << [:compare, left[1], right] unless answer
+          next
+        end
 
-      x, i = offset(a)
-      y, j = offset(b)
-      return i <= j if same_tree?(x, y) || x == 0
-      i == j && i.positive? && leq?(x, y)
+        a = normal(left, normalized)
+        b = normal(right, normalized)
+        if a == 0 || same_tree?(a, b)
+          answer = true
+        elsif maximum?(a)
+          pending << [:and, a[2], b] << [:compare, a[1], b]
+        elsif maximum?(b)
+          # 両方の候補で失敗しても、左の imax を分ければ証明できることがある。
+          pending << [:split_imax, a, b] if imax?(a)
+          pending << [:or, a, b[2]] << [:compare, a, b[1]]
+        elsif imax?(a)
+          pending << [:and, a[2], b] << [:compare, a[1], b]
+        elsif imax?(b)
+          pending << [:compare, a, b[2]]
+        else
+          x, i = offset(a)
+          y, j = offset(b)
+          if x == 0 || same_tree?(x, y)
+            answer = i <= j
+          elsif i == j && i.positive?
+            pending << [:compare, x, y]
+          else
+            answer = false
+          end
+        end
+      end
+      answer
     end
 
     def replace(tree, mapping, memo = {}.compare_by_identity)

@@ -19,12 +19,23 @@ class DiagnosticTest < Minitest::Test
     level = 20_000.times.reduce(:v) { |right, _| [:imax, :u, right] }
     refute MiniLean::Levels.positive?(level)
     result = MiniLean::Levels.normal(level)
-    assert MiniLean::Levels.equal?(level, result)
+    copy = 20_000.times.reduce(:v) { |right, _| [:imax, :u, right] }
+    assert MiniLean::Levels.equal?(copy, result)
+    assert MiniLean::Levels.leq?(:v, level)
+    refute MiniLean::Levels.leq?(:u, level)
     other = 20_000.times.reduce(:w) { |right, _| [:imax, :u, right] }
     refute MiniLean::Levels.equal?(level, other)
     20_000.times { result = result.fetch(2) }
     assert_equal :v, result
     assert MiniLean::Levels.positive?([:max, level, 1])
+  end
+
+  def test_imax_can_fit_across_both_branches_of_max
+    field = [:imax, :u, :v]
+    refute MiniLean::Levels.leq?(field, :u)
+    refute MiniLean::Levels.leq?(field, :v)
+    assert MiniLean::Levels.leq?(field, [:max, :u, :v])
+    refute MiniLean::Levels.leq?(field, [:max, :u, :w])
   end
 
   def test_deep_and_shared_universe_levels
