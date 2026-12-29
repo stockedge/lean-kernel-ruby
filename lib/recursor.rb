@@ -227,7 +227,9 @@ module MiniLean
         reject(:invalidProj, "invalid projection", name: name, index: index, term: value,
                projection: proj(name, index, value))
       end
-      type = lookup(const(ctor, *head[2]))
+      # 射影の対象は projection_type で検査済み。ここでは登録済みの
+      # コンストラクタの型を読み、フィールドの並びを調べるだけでよい。
+      type = lookup(const(ctor, *head[2]), infer_only: true)
       args.take(count).each { |arg| type = substitute(whnf(type, ctx)[2], arg) }
       proof = Levels.zero?(known_sort(subject_type, ctx))
       (0..index).each do |i|

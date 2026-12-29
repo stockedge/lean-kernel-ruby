@@ -81,7 +81,7 @@ PARAM に続く最初の二つの値は、コンストラクタのパラメー�
 
 ## 相互定義と安全性区分
 
-`ruby tools/safety_probe.rb` で59件を比較する。[Lean 側](../tools/Safety.lean) から Environment.addDeclCore に直接渡し、[Ruby 側](../tools/safety_probe.rb) では同じ型と本体を組み立てる。SAFETY の次に元の安全性区分、ケース名、公式の受理結果が並ぶ。
+`ruby tools/safety_probe.rb` で86件を比較する。[Lean 側](../tools/Safety.lean) では Environment.addDeclCore で宣言を登録し、射影には Kernel.check を使う。[Ruby 側](../tools/safety_probe.rb) でも同じ型と本体を組み立てる。射影の6件は[第139章](advanced.md)を参照。
 
 single は一要素の相互定義、header は同一グループの名前を型で使用、forward は後続の名前を本体で使用、self は自己参照、duplicate は名前の重複を試す。safe は相互定義グループの区分として許されない。partial と unsafe にはさらに登録済みの型の展開と、各区分からの参照の4件ずつがある。
 

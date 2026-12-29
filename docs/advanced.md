@@ -4580,3 +4580,36 @@ Lean 4.37.1 では 2,430 件の結果を得た。内訳は検査済み 2,239 件
 
 この試験は挿入と検索の定義が型に合うかを検査する。挿入した値が検索で
 返るという性質の証明や、指定した宣言から到達しない定理は対象に含めていない。
+
+## 139. 射影の検査でコンストラクタの型を読む理由
+
+フィールドが一つの型 `TreeProbe` を考える。コンストラクタの型は
+`TreeProbe.mk : Nat → TreeProbe` だ。フィールド番号は 0 から始まるので、
+0 番の型は矢印の左側にある `Nat` と分かる。
+
+この型を `unsafe` として登録した場合、次の二つの式は違う経路を通る。
+ここでの `x` は、呼び出し側がすでに局所文脈に入れた変数だ。
+
+```mermaid
+flowchart TD
+  A["x の 0 番を読む"] --> B["局所文脈で x の型を引く"]
+  B --> C["TreeProbe の登録情報を読む"]
+  C --> D["TreeProbe.mk の型から Nat を返す"]
+  E["TreeProbe.mk 1 の 0 番を読む"] --> F["対象の式に現れる TreeProbe.mk を検査"]
+  F --> G["安全な検査で unsafe 定数を直接参照したので拒否"]
+```
+
+[projection_type](../lib/recursor.rb) は最初に射影の対象を検査する。
+次に `projected_field_type` が型名と番号を確認し、`lookup` に
+`infer_only: true` を渡してコンストラクタの型を読む。ここでもう一度
+定数の使用許可を調べると、入力にコンストラクタが現れない左の経路まで
+拒否してしまう。局所文脈そのものの正しさは呼び出し側が保証する。
+
+| Kernel.check に渡す対象 | safe の型 | unsafe の型 |
+| --- | --- | --- |
+| x の 0 番 | Nat | Nat |
+| TreeProbe.mk 1 の 0 番 | Nat | 拒否 |
+| x の 1 番 | 拒否 | 拒否 |
+
+[比較用の Lean コード](../tools/Safety.lean) の `familyProbe` と
+[Ruby コード](../tools/safety_probe.rb) の `family_cases` でこの表を再現できる。

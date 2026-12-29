@@ -9,6 +9,9 @@ class SafetyTest < Minitest::Test
   def test_unsafe_inductive_boundaries
     [false, true].each do |unsafe|
       result = SafetyProbe.family_cases(unsafe)
+      assert result.fetch(:localField)
+      refute result.fetch(:missingField)
+      assert_equal !unsafe, result.fetch(:directField)
       assert_equal unsafe, result.fetch(:negative)
       %i[wrongResult largeField differentParam].each { |key| refute result.fetch(key) }
       %w[type ctor rec].each do |key|

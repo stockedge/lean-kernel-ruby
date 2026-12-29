@@ -75,6 +75,12 @@ module SafetyProbe
     k = MiniLean::Prelude.new
     install.call(k, n, t)
     ctor = const("TreeProbe.mk")
+    results[:missingField] = accepted? { k.kernel_check(proj("TreeProbe", 1, var(0)), [t]) }
+    { localField: var(0), directField: app(ctor, nat(1)) }.each do |label, subject|
+      results[label] = accepted? do
+        raise "wrong field type" unless k.kernel_check(proj("TreeProbe", 0, subject), [t]) == n
+      end
+    end
     rec_type = k.forall(pi(t, sort(1))) do |motive|
       branch = k.forall(n) { |x| app(motive, app(ctor, x)) }
       pi(branch, k.forall(t) { |x| app(motive, x) })

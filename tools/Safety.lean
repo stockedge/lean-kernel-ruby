@@ -95,6 +95,15 @@ private def familyProbe (flag : Bool) : CoreM Unit := do
   let decl := Declaration.inductDecl [] 1 [⟨`TreeProbe, arrow nat (mkSort .one), [ctor]⟩] flag
   IO.println s!"SAFETY {tag} differentParam {(env.addDeclCore 1000000 1000 decl none).isOk}"
   let .ok e := add nat t | throwError "missing family"
+  let id : FVarId := ⟨`subject⟩
+  let ctx := ({} : LocalContext).mkLocalDecl id `subject t
+  let localField := Expr.proj `TreeProbe 0 (mkFVar id)
+  let directField := Expr.proj `TreeProbe 0 (mkApp (mkConst `TreeProbe.mk) (mkRawNatLit 1))
+  let missingField := Expr.proj `TreeProbe 1 (mkFVar id)
+  for (label, term) in [("localField", localField), ("directField", directField),
+                        ("missingField", missingField)] do
+    let ok := (Kernel.check e ctx term).toOption == some nat
+    IO.println s!"SAFETY {tag} {label} {ok}"
   for (label, name, us) in [("type", `TreeProbe, []), ("ctor", `TreeProbe.mk, []),
       ("rec", `TreeProbe.rec, [Level.one])] do
     let some info := e.find? name | throwError "missing constant"
