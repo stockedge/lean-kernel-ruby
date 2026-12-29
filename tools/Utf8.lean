@@ -19,6 +19,13 @@ open Lean
     let other ← ofExceptKernelException (Kernel.whnf env {} (mkProj ``String 1 explicit))
     let same := Kernel.isDefEqGuarded env {} (mkStrLit text) explicit
     IO.println s!"EXPLICIT {text.length} {other == proof} {same}"
+    let motive := mkLambda `s .default (mkConst ``String) (mkConst ``Nat)
+    let valid := mkApp (mkConst ``ByteArray.IsValidUTF8) (mkBVar 0)
+    let minor := mkLambda `b .default (mkConst ``ByteArray) (mkLambda `h .default valid (mkRawNatLit 7))
+    let term := mkApp3 (mkConst ``String.rec [.one]) motive minor (mkStrLit text)
+    let _ ← ofExceptKernelException (Kernel.check env {} term)
+    let value ← ofExceptKernelException (Kernel.whnf env {} term)
+    IO.println s!"STRDEF {text.length} {value == mkRawNatLit 7}"
 
 #eval show IO Unit from do
   let env ← mkEmptyEnvironment
@@ -27,6 +34,34 @@ open Lean
   | .error (.unknownConstant _ name) => IO.println s!"BARESTR {name}"
   | .error _ => IO.println "BARESTR error"
   | .ok v => IO.println s!"BARESTR {v == field}"
+
+-- String.ofList の本体を隠して、リテラルの変換と構造体の η 展開を区別する。
+#eval show IO Unit from do
+  let mut env ← mkEmptyEnvironment
+  let type := mkSort .one
+  let n := mkConst ``Nat
+  let s := mkConst ``String
+  let arrow := fun a b => mkForall `x .default a b
+  let ax := fun name levels ty => Declaration.axiomDecl
+    { name, levelParams := levels, type := ty, isUnsafe := false }
+  let list := fun a => mkApp (mkConst ``List [.zero]) a
+  let chars := list (mkConst ``Char)
+  let ctor := Constructor.mk `String.mk (arrow n s)
+  let decl := Declaration.inductDecl [] 0 [⟨``String, type, [ctor]⟩] false
+  for d in [ax ``Nat [] type, ax ``Char [] type, ax ``List [`u] (arrow type type),
+            ax ``List.nil [`u] (arrow type (list (mkBVar 0))), decl,
+            ax ``String.ofList [] (arrow chars s)] do
+    let .ok next := env.addDeclCore 0 10000 d none | throw <| IO.userError "String environment"
+    env := next
+  let nil := mkApp (mkConst ``List.nil [.zero]) (mkConst ``Char)
+  let motive := mkLambda `x .default s n
+  let branch := mkLambda `x .default n (mkRawNatLit 7)
+  for (label, major) in [("literal", mkStrLit ""), ("explicit", mkApp (mkConst ``String.ofList) nil),
+                         ("ctor", mkApp (mkConst `String.mk) (mkRawNatLit 0))] do
+    let term := mkApp3 (mkConst `String.rec [.one]) motive branch major
+    unless (Kernel.check env {} term).isOk do throw <| IO.userError s!"invalid String.rec {label}"
+    let .ok result := Kernel.whnf env {} term | throw <| IO.userError "String.rec"
+    IO.println s!"STRREC {label} {result == term} {result == mkRawNatLit 7}"
 
 -- xs は中身の分からないリスト。先頭にだけ既知の文字を置く。
 #eval show CoreM Unit from do

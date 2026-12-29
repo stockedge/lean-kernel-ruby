@@ -17,6 +17,13 @@ class Utf8Test < Minitest::Test
     assert_equal expected, Utf8Probe.literal_proofs(@k)
   end
 
+  def test_literal_conversion_does_not_fall_through_to_structure_eta
+    assert_equal ["STRREC literal true false", "STRREC explicit false true",
+                  "STRREC ctor false true"], Utf8Probe.string_recursors
+    assert_equal ["STRDEF 0 true", "STRDEF 1 true", "STRDEF 2 true"],
+                 Utf8Probe.defined_string_recursors(@k)
+  end
+
   def test_literal_projection_needs_the_environment_definition
     error = assert_raises(MiniLean::Error) do
       MiniLean::Checker.new.whnf(proj("String", 0, string("a")))

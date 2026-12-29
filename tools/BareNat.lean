@@ -33,3 +33,19 @@ open Lean
   let sum := mkApp2 add x (mkRawNatLit 2)
   let .ok eq := Kernel.isDefEq ctx {} sum (inc (inc x)) | throw <| IO.userError "isDefEq"
   IO.println s!"AXIOM equal {eq}"
+
+-- Nat.zero は公理、唯一のコンストラクタは Nat.unit として登録する。
+#eval show IO Unit from do
+  let env ← mkEmptyEnvironment
+  let n := mkConst ``Nat
+  let decl := Declaration.inductDecl [] 0 [⟨``Nat, mkSort .one, [⟨`Nat.unit, n⟩]⟩] false
+  let .ok env := env.addDeclCore 0 10000 decl none | throw <| IO.userError "Nat.unit"
+  let zero := Declaration.axiomDecl { name := ``Nat.zero, levelParams := [], type := n, isUnsafe := false }
+  let .ok env := env.addDeclCore 0 10000 zero none | throw <| IO.userError "Nat.zero"
+  let motive := mkLambda `x .default n n
+  for (label, major) in [("literal", mkRawNatLit 0), ("explicit", mkConst ``Nat.zero),
+                         ("ctor", mkConst `Nat.unit)] do
+    let term := mkApp3 (mkConst ``Nat.rec [.one]) motive (mkRawNatLit 7) major
+    unless (Kernel.check env {} term).isOk do throw <| IO.userError s!"invalid Nat.rec {label}"
+    let .ok result := Kernel.whnf env {} term | throw <| IO.userError "Nat.rec"
+    IO.println s!"NATREC {label} {if result == term then "stuck" else toString result}"

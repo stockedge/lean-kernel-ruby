@@ -54,9 +54,45 @@ module Utf8Probe
     end
   end
 
+  def defined_string_recursors(k)
+    n = const("Nat")
+    motive = lam(const("String"), n)
+    valid = app(const("ByteArray.IsValidUTF8"), var(0))
+    minor = lam(const("ByteArray"), lam(valid, nat(7)))
+    ["", "a", "茶🍵"].map do |text|
+      term = app(const("String.rec", 1), motive, minor, string(text))
+      k.check(term, n)
+      "STRDEF #{text.length} #{k.kernel_whnf(term) == nat(7)}"
+    end
+  end
+
+  def string_recursors
+    k = MiniLean::Checker.new
+    n, s = const("Nat"), const("String")
+    %w[Nat Char].each { |name| k.polymorphic(name, [], sort(1)) }
+    k.polymorphic("List", [:u], pi(sort(1), sort(1)))
+    k.polymorphic("List.nil", [:u], pi(sort(1), app(const("List", 0), var(0))))
+    k.inductive({ "String" => [sort(1), { "String.mk" => pi(n, s) }] })
+    chars = app(const("List", 0), const("Char"))
+    k.polymorphic("String.ofList", [], pi(chars, s))
+    empty = app(const("List.nil", 0), const("Char"))
+    cases = { literal: string(""), explicit: app(const("String.ofList"), empty),
+              ctor: app(const("String.mk"), nat(0)) }
+    cases.map do |label, major|
+      term = app(const("String.rec", 1), lam(s, n), lam(n, nat(7)), major)
+      k.check(term, n)
+      result = k.kernel_whnf(term)
+      "STRREC #{label} #{result == term} #{result == nat(7)}"
+    end
+  end
+
   def compare
     out, status = Open3.capture2e("lean", "tools/Utf8.lean")
     abort out unless status.success?
+    recursors = out.lines.grep(/^STRREC /).map(&:strip)
+    actual = string_recursors
+    abort "Lean #{recursors} Ruby #{actual}" unless recursors == actual
+    puts actual
     rows = out.lines.grep(/^UTF8 /)
     abort "incomplete UTF-8 checks" unless rows.size == 15
     k = MiniLean::Prelude.new
@@ -76,9 +112,12 @@ module Utf8Probe
     result = replay.run(roots: roots)
     abort "missing string dependencies" unless roots.all? { |name| result.fetch(name).first == "checked" }
     abort "unexpected Lean proof" unless expected.size == 6 && expected.none? { |row| row.include?("false") }
+    defined_rows = out.lines.grep(/^STRDEF /).map(&:strip)
     [k, replay.checker].each do |checker|
+      abort "String.rec mismatch" unless defined_string_recursors(checker) == defined_rows
       abort "string proof mismatch" unless literal_proofs(checker) == expected
     end
+    puts defined_rows
     puts expected
     k.assuming(app(const("List", 0), const("Char"))) do |xs|
       rows.each do |line|

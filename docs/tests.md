@@ -540,3 +540,15 @@ Ruby で同じ組を正規化し、25個の結果をまとめて一行ずつ照�
 `ruby tools/level_probe.rb` は [表示が同じ名前](advanced.md#182-同じ表示の二つの公理を区別する)
 も検査する。`COLLISION distinct constants and parameters` は、両カーネルが二つの公理を
 異なる定数と判定し、Ruby が二つの宇宙パラメータの参照を保持したことを示す。
+
+### 再帰子の主引数がリテラルの場合（発展編第185節）
+
+`ruby tools/utf8_probe.rb` の `STRREC` は、主引数をリテラル、公理の適用、
+コンストラクタに変えて比較する。二つの真偽値は元の式が残ったか、7 になったかを表す。
+`STRDEF` は標準の定義がある場合を空文字列、英字、`茶🍵` で照合する。
+Ruby 単独なら `ruby test/utf8_test.rb -n /literal_conversion/` で試せる。
+
+`ruby tools/bare_nat_probe.rb` は自然数でも同じ分岐を調べる。実験用の環境で
+`Nat.unit` を唯一のコンストラクタ、`Nat.zero` を公理として登録する。
+`Nat.rec` の主引数が数値リテラルの 0 なら簡約が止まり、定数 `Nat.zero` と
+コンストラクタ `Nat.unit` では 7 になる。いずれも型検査を通してから比較する。

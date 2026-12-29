@@ -218,19 +218,23 @@ module MiniLean
       type = known_type(subject, ctx)
       # 証明を展開せずに、構成子の形または構造体の η 規則を使う。
       subject = whnf(subject, ctx) unless Levels.zero?(known_sort(type, ctx))
-      # リテラルは先頭の構成子だけを取り出す。n - 1 は数値のまま残す。
-      if subject.first == "nat"
+      # 公式版ではリテラル変換と構造体の η 展開は別々の分岐。
+      # String.ofList が構成子まで簡約できなくても、続けて η 展開はしない。
+      literal = %w[nat str].include?(subject.first)
+      case subject.first
+      when "nat"
         n = subject.last
         subject = n.zero? ? const("Nat.zero") : app(const("Nat.succ"), nat(n - 1))
+      when "str"
+        subject = expand_string(subject.last)
       end
-      subject = expand_string(subject.last) if subject.first == "str"
       ctor, all_fields = spine(subject)
       # データへの除去が許される構造体なら、変数 x を mk x.1 … x.n として扱える。
       rule = rec.rules[ctor[1]] if ctor.first == "const"
       if rule
         return if all_fields.size < rule.fetch(:fields)
         fields = all_fields.last(rule.fetch(:fields))
-      elsif @records.key?(record)
+      elsif !literal && @records.key?(record)
         # η 展開の可否は簡約後の主引数で調べる。別の構成子は展開しない。
         return if ctor.first == "const" && @declaration_kinds[ctor[1]] == :constructor
         type_head = spine(whnf(known_type(subject, ctx), ctx)).first

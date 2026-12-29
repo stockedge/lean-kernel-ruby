@@ -63,6 +63,7 @@ class SpineReductionTest < Minitest::Test
 
   def test_opaque_addition_cannot_use_the_textbook_recursion_rule
     assert_equal ["AXIOM x stuck", "AXIOM 6 8", "AXIOM equal false"], BareNatProbe.axiom_rows
+    assert_equal ["NATREC literal stuck", "NATREC explicit 7", "NATREC ctor 7"], BareNatProbe.recursor_rows
   end
 
   def test_large_offset_on_an_open_term

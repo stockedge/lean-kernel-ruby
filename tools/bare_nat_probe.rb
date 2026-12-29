@@ -40,12 +40,25 @@ module BareNatProbe
     rows << "AXIOM equal #{kernel.kernel_is_def_eq?(sum, app(succ, app(succ, x)))}"
   end
 
+  def recursor_rows
+    kernel = MiniLean::Checker.new(lean_nat: true)
+    n = const("Nat")
+    kernel.inductive({ "Nat" => [sort(1), { "Nat.unit" => n }] })
+    zero = kernel.declare("Nat.zero", n)
+    cases = { literal: nat(0), explicit: zero, ctor: const("Nat.unit") }
+    cases.map do |label, major|
+      term = app(const("Nat.rec", 1), lam(n, n), nat(7), major)
+      kernel.check(term, n)
+      "NATREC #{label} #{reduced(kernel, term)}"
+    end
+  end
+
   def compare
     out, status = Open3.capture2e("lean", "tools/BareNat.lean")
     abort out unless status.success?
-    expected = out.lines.grep(/^(HEAD|AXIOM) /).map(&:strip)
-    actual = bare_rows + axiom_rows
-    abort "expected 33 Lean results" unless expected.size == 33
+    expected = out.lines.grep(/^(HEAD|AXIOM|NATREC) /).map(&:strip)
+    actual = bare_rows + axiom_rows + recursor_rows
+    abort "expected 36 Lean results" unless expected.size == 36
     expected.zip(actual).each { |lean, ruby| abort "#{lean} vs #{ruby}" unless lean == ruby }
     puts "Nat heads: #{actual.size} cases"
   end
