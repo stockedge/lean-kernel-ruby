@@ -34,7 +34,8 @@ module LevelProbe
       level = Signature.new("probe", ["sort", JSON.parse(data)], %w[u v w]).type.last
       [level, bits]
     end
-    abort "incomplete level matrix" unless rows.size == 178 && rows.all? { |_, bits| bits.size == 356 }
+    size = 14 + 2 * 14**2 + 7
+    abort "incomplete level matrix" unless rows.size == size && rows.all? { |_, bits| bits.size == 2 * size }
     rows.each do |a, bits|
       rows.each_with_index do |(b, _), i|
         actual = [MiniLean::Levels.equal?(a, b), accepts_field?(a, b)]

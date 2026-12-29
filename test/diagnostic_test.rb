@@ -15,6 +15,14 @@ class DiagnosticTest < Minitest::Test
     @n = const("Nat")
   end
 
+  def test_max_normalizes_to_a_right_associated_tree
+    last = [:succ, [:mvar, "u"]]
+    pair = [:max, :u, :v]
+    assert_equal [:max, :u, [:max, :v, last]], MiniLean::Levels.normal([:max, pair, last])
+    refute @k.kernel_is_def_eq?(sort([:max, pair, last]), sort([:imax, pair, last]))
+    refute @k.kernel_is_def_eq?(sort([:max, pair, [:succ, :w]]), sort([:imax, pair, [:succ, :w]]))
+  end
+
   def test_universe_holes_are_distinct_from_parameters
     u = [:mvar, "u"]
     assert_equal sort([:succ, u]), @k.kernel_check(sort(u))

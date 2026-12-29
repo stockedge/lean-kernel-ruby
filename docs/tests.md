@@ -297,8 +297,10 @@ ruby tools/module_replay.rb Init.Data.Array.Lemmas --steps=2000000 --only=_priva
 
 ## 宇宙レベルの比較
 
-ruby tools/level_probe.rb は [Levels.lean](../tools/Levels.lean) の178項目を順序付きで
-組み合わせ、31,684組について次の二つを照合する。重複する式を含むため、異なる正規形の個数とは異なる。
+ruby tools/level_probe.rb は [Levels.lean](../tools/Levels.lean) の413項目を順序付きで
+組み合わせ、170,569組について次の二つを照合する。重複する式を含むため、異なる正規形の個数とは異なる。
+基本の14項目に、各ペアから作った max と imax、個別に選んだ7項目を加える。
+同名のパラメータとメタ変数も含む。
 
 - Sort a と Sort b の等価性を Kernel.isDefEq で確認する。
 - Box (A : Sort a) : Sort b と、A の値を一つ受け取るコンストラクタを空の環境に登録する。

@@ -85,7 +85,8 @@ module MiniLean
         amounts.delete(0)
       end
       terms = amounts.keys.sort_by { |base| order(base) }.map { |base| plus(base, amounts[base] + extra) }
-      terms.reduce { |a, b| [:max, a, b] }
+      # 公式の mk_max(buffer) は末尾の二項から始めて右結合で組み立てる。
+      terms.reverse_each.reduce { |right, left| make_max(left, right) }
     end
 
     # imax から生じる max はその場で構築する。再度の並べ替えは行わない。

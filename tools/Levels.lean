@@ -14,7 +14,11 @@ set_option maxHeartbeats 0 in
   let u := Level.param `u
   let v := Level.param `v
   let w := Level.param `w
-  let atoms := [Level.zero, .succ .zero, .succ (.succ .zero), u, v, w, .succ u, .imax u v, .max u v]
+  -- 同名のパラメータとメタ変数、異なるメタ変数を区別する。
+  let hole := Level.mvar ⟨`u⟩
+  let other := Level.mvar ⟨`v⟩
+  let atoms := [Level.zero, .succ .zero, .succ (.succ .zero), u, v, w, .succ u, .imax u v, .max u v,
+                hole, other, .succ hole, .imax hole u, .max u hole]
   let mut levels := atoms.toArray
   for a in atoms do
     for b in atoms do

@@ -2883,3 +2883,27 @@ flowchart TD
 同名のパラメータに値を代入してもメタ変数は変化しない。
 [比較試験](../tools/Diagnostics.lean) の HOLE 行には、宣言の拒否と
 単独の型検査の結果を順に表示する。拒否の確認には例外に含まれる宣言名と式も使う。
+
+## 93. 三つの宇宙レベルをどちらからまとめるか
+
+`a = max u v`、`b = succ w` と置く。どんな自然数を代入しても b は正なので、
+`max a b` と `imax a b` は同じ数になる。ところが Lean 4.37.1 の
+`Kernel.isDefEq` は、変数を残したままこの二つの Sort を比較すると false を返す。
+
+```mermaid
+flowchart TD
+  A["max a b"] --> B["三項に分けて並べる"]
+  B --> C["末尾から max v b を作る"]
+  C --> D["max u (max v b)"]
+  E["imax a b"] --> F["左右を別々に正規化"]
+  F --> G["b が正なので max に変換"]
+  G --> H["max (max u v) b"]
+```
+
+左の経路では [normalize_max](../lib/levels.rb) が `reverse_each` で末尾から
+二項ずつ組み立てる。右の経路では最後に作った max をもう一度分解しない。
+正規化を一度行った後の木が異なるので、カーネルの比較は成功しない。
+
+[比較試験](../tools/Levels.lean) でこの差が現れたのは、w の代わりに
+未解決の宇宙変数を使った場合だった。[回帰テスト](../test/diagnostic_test.rb) は
+通常のパラメータでも同じ違いが現れることを確認する。
