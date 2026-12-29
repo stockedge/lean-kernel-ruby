@@ -44,7 +44,13 @@ module ParameterProbe
     u = sort(1)
     wrapper = k.declare("FieldWrapper", pi(u, u))
     erased = app(lam(u, n), t)
+    k.polymorphic("outParam", [:u], pi(sort(:u), sort(:u)), lam(sort(:u), var(0)))
+    k.polymorphic("optParam", [:u], pi(sort(:u), pi(var(0), sort(:u))),
+                  lam(sort(:u), lam(var(0), var(1))))
+    annotated = app(const("outParam", 1), pi(n, t))
+    optional = app(const("optParam", 1), n, app(lam(u, nat(0)), t))
     fields = {
+      annotated: [annotated, t], optional: [optional, t],
       wrapped: [app(wrapper, t), t], negative: [pi(t, n), t], erased: [erased, t],
       negativeErased: [pi(erased, n), t], universe: [u, t], wrong: [n, n],
       order: [pi(t, n), n], positive: [pi(n, t), t]
@@ -55,7 +61,8 @@ module ParameterProbe
         prefix = "PARAM field #{label} #{flag}"
         checked = k.add_decl_core(:inductive, families: { "FieldTree" => family }, unsafe: flag)
         branch = checked.find_constant("FieldTree.rec").type[2][1]
-        "#{prefix} ok #{telescope(branch).first.size}"
+        info = checked.find_constant("FieldTree").details
+        "#{prefix} ok #{telescope(branch).first.size} #{info[:recursive]} #{info[:reflexive]}"
       rescue MiniLean::Error => error
         raise unless error.kind == :other
         "#{prefix} #{error.message}"

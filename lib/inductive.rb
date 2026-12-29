@@ -8,7 +8,7 @@ module MiniLean
     end
 
     Container = Struct.new(:arity, :constructors, :siblings)
-    Branch = Struct.new(:name, :fields, :indices, :calls, :constructor)
+    Branch = Struct.new(:name, :fields, :indices, :calls, :constructor, :declared_domains)
     Call = Struct.new(:position, :arguments, :target, :indices)
 
     # families は { 名前 => [型, { コンストラクタ名 => 型 }] }。
@@ -108,7 +108,8 @@ module MiniLean
       recursive = reflexive = false
       group.each do |family|
         family.cases.each do |branch|
-          branch.fields.each do |_, domain|
+          # isRec と isReflexive は、引数注釈や既定値を含む宣言時の形で決まる。
+          branch.declared_domains.each do |domain|
             next unless occurs?(domain, group)
             recursive = true
             reflexive = true if domain.first == "pi"
@@ -251,7 +252,11 @@ module MiniLean
     end
 
     def analyze_branch(group, owner, params, name, type, levels)
-      fields, result = telescope(open_params(type, params))
+      declared_domains = []
+      fields, result = telescope(open_params(type, params)) do |part|
+        declared_domains << part[1] if part.first == "pi"
+        part
+      end
       calls = []
       fields.each_with_index do |(_, domain), position|
         argument = "arg ##{params.size + position + 1} of '#{name}'"
@@ -273,7 +278,7 @@ module MiniLean
       end
       target, indices = family_use(result, group, params, levels)
       raise Error, "invalid return type for '#{name}'" unless target == owner
-      Branch.new(name, fields, indices, calls)
+      Branch.new(name, fields, indices, calls, nil, declared_domains)
     end
 
     # 文脈に戻してから型の宇宙を調べる。外側の Π の宇宙は数えない。

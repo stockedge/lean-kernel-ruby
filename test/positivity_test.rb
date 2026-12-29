@@ -29,6 +29,22 @@ class PositivityTest < Minitest::Test
     assert_equal nat(5), @k.whnf(app(rec, value))
   end
 
+  def test_recursion_flags_use_declared_domains
+    u = sort(1)
+    @k.declare("outParam", pi(u, u), lam(u, var(0)))
+    @k.declare("optParam", pi(u, pi(var(0), u)), lam(u, lam(var(0), var(1))))
+    annotated = app(const("outParam"), pi(@n, @tree))
+    optional = app(const("optParam"), @n, app(lam(u, nat(0)), @tree))
+    [[annotated, 2], [optional, 1]].each do |domain, arity|
+      family = { "Arbor" => [u, { "node" => pi(domain, @tree) }] }
+      checked = @k.add_decl_core(:inductive, families: family)
+      info = checked.find_constant("Arbor").details
+      assert_equal [true, false], info.fetch_values(:recursive, :reflexive)
+      branch = checked.find_constant("Arbor.rec").type[2][1]
+      assert_equal arity, telescope(branch).first.size
+    end
+  end
+
   def test_unsafe_wrapper_has_no_induction_hypothesis
     wrapper = @k.declare("Wrapper", pi(sort(1), sort(1)))
     field = app(wrapper, @tree)
