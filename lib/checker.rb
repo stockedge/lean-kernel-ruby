@@ -161,7 +161,7 @@ module MiniLean
     end
 
     # 各引数の型は、その引数自身がまだ見えない文脈で検査する。
-    def infer_binders(term, context)
+    def infer_binders(term, context, infer_only: false)
       tag = term.first
       pending = []
       while term in [^tag, _, _, *]
@@ -169,19 +169,24 @@ module MiniLean
           raise Error, "invalid binder"
         end
         _, domain, body = term
-        level = universe(domain, context)
-        pending << (tag == "pi" ? level : term)
+        # 検査済みの λ は引数型をそのまま使える。Π は宇宙を計算するために型が必要。
+        if tag == "pi"
+          pending << (infer_only ? known_sort(domain, context) : universe(domain, context))
+        else
+          universe(domain, context) unless infer_only
+          pending << term
+        end
         entry = term.size == 3 ? domain : LocalAssumption.new(domain, term[3], term[4]).freeze
         context = [entry, *context]
         term = body
       end
 
       if tag == "pi"
-        result = universe(term, context)
+        result = infer_only ? known_sort(term, context) : universe(term, context)
         pending.reverse_each { |u| result = Levels.imax(u, result) }
         sort(result)
       else
-        result = cheap_beta(infer(term, context))
+        result = cheap_beta(infer_only ? known_type(term, context) : infer(term, context))
         pending.reverse_each { |binder| result = ["pi", binder[1], result, *binder.drop(3)] }
         result
       end

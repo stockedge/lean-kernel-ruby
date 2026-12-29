@@ -48,39 +48,51 @@ module MiniLean
     def app(fn, *args) = args.reduce(fn) { |f, a| ["app", f, a] }
 
     # depth は根からここまでに通過した束縛の数。
-    def map_vars(term, depth = 0, memo = {}, &visit)
-      return term if memo[:skip_bound] && @comparisons&.closed_at?(term, depth)
-      # 同じノードでも、束縛の深さが違えば置換結果が違う。
-      layer = memo[depth] ||= {}.compare_by_identity
-      return layer[term] if layer.key?(term)
+    # 各組は [子の位置, その子に入るとき増える束縛の数]。
+    VARIABLE_CHILDREN = {
+      "mdata" => [[2, 0]], "proj" => [[3, 0]],
+      "app" => [[1, 0], [2, 0]],
+      "lam" => [[1, 0], [2, 1]], "pi" => [[1, 0], [2, 1]],
+      "let" => [[1, 0], [2, 0], [3, 1]]
+    }.freeze
 
-      layer[term] = transform_vars(term, depth, memo, &visit)
+    def map_vars(root, depth = 0, memo = {})
+      stack = [[root, depth, false]]
+      until stack.empty?
+        term, current, rebuild = stack.pop
+        # 同じノードでも、束縛の深さが違えば置換結果が違う。
+        layer = memo[current] ||= {}.compare_by_identity
+        next if layer.key?(term)
+
+        children = VARIABLE_CHILDREN[term.first]
+        if memo[:skip_bound] && @comparisons&.closed_at?(term, current)
+          layer[term] = term
+        elsif term.first == "var"
+          result = yield term[1], current
+          layer[term] = result == term ? term : result
+        elsif !children
+          layer[term] = term
+        elsif rebuild
+          layer[term] = rebuild_children(term, children, current, memo)
+        else
+          stack << [term, current, true]
+          children.reverse_each do |index, increment|
+            stack << [term[index], current + increment, false]
+          end
+        end
+      end
+      memo.fetch(depth).fetch(root)
     end
 
-    private def transform_vars(term, depth, memo, &visit)
-      case term
-      in ["var", i]
-        result = visit.call(i, depth)
-        result == term ? term : result
-      in ["mdata", data, body]
-        child = map_vars(body, depth, memo, &visit)
-        child.equal?(body) ? term : ["mdata", data, child]
-      in ["proj", name, i, value]
-        child = map_vars(value, depth, memo, &visit)
-        child.equal?(value) ? term : proj(name, i, child)
-      in ["app" | "lam" | "pi" => tag, a, b, *]
-        left = map_vars(a, depth, memo, &visit)
-        right = map_vars(b, tag == "app" ? depth : depth + 1, memo, &visit)
-        return term if left.equal?(a) && right.equal?(b)
-        [tag, left, right, *term.drop(3)]
-      in ["let", a, v, b, *]
-        type = map_vars(a, depth, memo, &visit)
-        value = map_vars(v, depth, memo, &visit)
-        body = map_vars(b, depth + 1, memo, &visit)
-        return term if type.equal?(a) && value.equal?(v) && body.equal?(b)
-        bind(type, value, body, name: term[4], nondep: term[5])
-      else term
+    private def rebuild_children(term, children, depth, memo)
+      copy = nil
+      children.each do |index, increment|
+        child = memo.fetch(depth + increment).fetch(term[index])
+        next if child.equal?(term[index])
+        copy ||= term.dup
+        copy[index] = child
       end
+      copy || term
     end
 
     def shift(term, amount)

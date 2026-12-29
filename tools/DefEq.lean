@@ -56,3 +56,11 @@ private def compare (env : Environment) (label : String) (a b : Expr) : IO Unit 
   let other := Declaration.axiomDecl ⟨⟨`otherString, [], info.type⟩, false⟩
   let .ok extended := hidden.addDeclCore 0 1000 other none | throwError "otherString"
   compare extended "string.other" (mkStrLit "茶") (mkApp (mkConst `otherString) chars)
+  let prop := mkSort .zero
+  let mut body := mkBVar 2048
+  let mut expected := mkConst ``True
+  for _ in [:2048] do
+    body := mkLambda `x .default prop body
+    expected := mkLambda `x .default prop expected
+  let applied := mkApp (mkLambda `p .default prop body) (mkConst ``True)
+  compare extended "beta.deep" applied expected

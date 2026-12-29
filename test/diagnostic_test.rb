@@ -15,6 +15,17 @@ class DiagnosticTest < Minitest::Test
     @n = const("Nat")
   end
 
+  def test_deep_beta_avoids_capture
+    body = 20_000.times.reduce(var(20_000)) { |term, _| lam(sort(0), term) }
+    reduced = @k.whnf(app(lam(sort(0), body), var(1)))
+    20_000.times { reduced = reduced.fetch(2) }
+    assert_equal var(20_001), reduced
+
+    shared = var(0)
+    term = bind(shared, shared, shared, name: "x")
+    assert_equal bind(sort(0), sort(0), shared, name: "x"), substitute(term, sort(0))
+  end
+
   def test_infer_deep_polymorphic_constant
     domain = sort(:u)
     type = 20_000.times.reduce(domain) { |body, _| pi(domain, body) }

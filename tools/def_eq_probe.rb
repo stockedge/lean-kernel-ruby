@@ -72,6 +72,9 @@ module DefEqProbe
     k = MiniLean::Prelude.new
     ruby = simple_cases(MiniLean::Checker.new, "bare") + simple_cases(k, "full") + eta_cases(k)
     ruby.concat(string_cases(k))
+    body = 2048.times.reduce(var(2048)) { |term, _| lam(sort(0), term) }
+    expected = 2048.times.reduce(const("True")) { |term, _| lam(sort(0), term) }
+    ruby << row(k, "beta.deep", app(lam(sort(0), body), const("True")), expected)
     abort "Lean only: #{official - ruby}, Ruby only: #{ruby - official}" unless official == ruby
     puts official
   end

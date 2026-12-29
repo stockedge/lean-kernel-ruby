@@ -285,10 +285,8 @@ module MiniLean
           type = type[2]
         end
         substitute_many(type, pending)
-      in ["pi", domain, body, *]
-        sort(Levels.imax(known_sort(domain, ctx), known_sort(body, [domain, *ctx])))
-      in ["lam", domain, body, *]
-        ["pi", domain, cheap_beta(known_type(body, [domain, *ctx])), *term.drop(3)]
+      in ["pi" | "lam", _, _, *]
+        infer_binders(term, ctx, infer_only: true)
       in ["let", type, value, body, *]
         entry = Context::LocalDefinition.new(type, value, term[4])
         close_let(entry, cheap_beta(known_type(body, [entry, *ctx])))
