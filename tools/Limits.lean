@@ -10,6 +10,12 @@ private def outcome : Except Kernel.Exception Environment → String
 axiom combine : Nat → Nat → Nat
 axiom ProbeProp : Prop
 
+def ProbeFn (_ : Nat) : Type := Nat → Nat
+def ProbeOuter (i : Nat) : Type := ProbeFn i
+def ProbeAlias := ProbeOuter
+def ProbeArrow : Type := Nat → Nat
+def ProbeConstant (_ : Nat) : Type := ProbeArrow
+
 structure ProbeTypes where
   first : Type
   second : Type
@@ -85,6 +91,10 @@ structure ProbeHolder where
     callFn "projFirst" (field 0 types),
     callFn "projTagged" (field 1 types),
     callFn "projNested" (field 0 item),
+    callFn "deltaOne" (mkApp (mkConst ``ProbeFn) z),
+    callFn "deltaTwo" (mkApp (mkConst ``ProbeOuter) z),
+    callFn "deltaAlias" (mkApp (mkConst ``ProbeAlias) z),
+    callFn "deltaConstant" (mkApp (mkConst ``ProbeConstant) z),
     ("projShared", (useFn shared).1, mkLambda `f .default shared z),
     ("recUnused", (useFn (chooseType n fn on)).1, mkLambda `f .default (chooseType n fn on) z)]
   let definitions := cases.map fun (label, type, value) =>

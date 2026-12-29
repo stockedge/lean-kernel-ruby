@@ -83,7 +83,27 @@ module LimitProbe
     end
     declarations.map do |label, kind, decl|
       measure_cost(k, label, kind, decl)
-    end + recursor_costs + projection_costs
+    end + recursor_costs + projection_costs + delta_costs
+  end
+
+  def delta_costs
+    k = MiniLean::Checker.new(lean_nat: true)
+    n = const("Nat")
+    k.polymorphic("Nat", [], sort(1))
+    type = pi(n, sort(1))
+    k.definition("ProbeFn", type, lam(n, pi(n, n)))
+    k.definition("ProbeOuter", type, lam(n, app(const("ProbeFn"), var(0))))
+    k.definition("ProbeAlias", type, const("ProbeOuter"))
+    k.definition("ProbeArrow", sort(1), pi(n, n))
+    k.definition("ProbeConstant", type, lam(n, const("ProbeArrow")))
+    names = { deltaOne: "ProbeFn", deltaTwo: "ProbeOuter", deltaAlias: "ProbeAlias",
+              deltaConstant: "ProbeConstant" }
+    names.map do |label, name|
+      domain = app(const(name), nat(0))
+      decl = { name: "beatProbe", type: pi(domain, n), hint: :opaque,
+               value: lam(domain, app(var(0), nat(0))) }
+      measure_cost(k, label, :definition, decl)
+    end
   end
 
   def projection_costs

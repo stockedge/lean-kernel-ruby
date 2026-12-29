@@ -27,3 +27,8 @@ open Lean
   unless accepts high == some true && accepts (high - 1) == some false do
     throwError "threshold outside search range"
   IO.println s!"COST {name} {high} ok"
+  -- 計測用の環境だけ診断を有効にし、二分探索の試行は集計に含めない。
+  let base := (env.toKernelEnv.enableDiag true).resetDiag
+  let .ok checked := base.addDeclCore 0 100000 decl none | throwError "diagnostic replay failed"
+  for (key, count) in checked.getDiagnostics.unfoldCounter do
+    IO.println s!"UNFOLD {key} {count}"

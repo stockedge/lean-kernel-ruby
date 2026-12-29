@@ -240,6 +240,8 @@ module MiniLean
       seen = nil
       loop do
         term, head, args = expose_head(term)
+        # β 簡約で定数が現れた時点で、その段の whnf_core はすでに数えた。
+        return unfold_constants(head, ctx) if args.empty? && head.first == "const"
         return whnf(term, ctx) if args.empty?
         if head.first == "const"
           # 主引数より後の引数を計算規則の右辺に渡す。
@@ -261,6 +263,8 @@ module MiniLean
               check_unfold_cycle(seen, @comparisons.syntax_id(term))
             end
             term = app(lookup(head, body: true), *args)
+            # 定義を開いた後の適用全体を再検査する。前の段から深さは増えない。
+            @budget&.tick
             next
           end
         end
