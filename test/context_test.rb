@@ -44,6 +44,17 @@ class ContextTest < Minitest::Test
     refute @k.equal_terms?(x, nat(0))
   end
 
+  def test_proof_structure_eta
+    truth = @k.declare("Truth", sort(0))
+    box = const("ProofBox")
+    @k.inductive({ "ProofBox" => [sort(0), { "box" => pi(truth, box) }] })
+    proof = @k.declare("proof", box)
+    n = const("Nat")
+    term = app(const("ProofBox.rec", 1), lam(box, n), lam(truth, nat(9)), proof)
+    assert @k.check(term, n)
+    assert_equal nat(9), @k.kernel_whnf(term)
+  end
+
   def test_k_rule
     p = const("OnlyZero")
     @k.inductive({ "OnlyZero" => [pi(const("Nat"), sort(0)), { "base" => app(p, nat(0)) }] })
@@ -55,5 +66,10 @@ class ContextTest < Minitest::Test
     impossible = @k.declare("impossible", app(p, nat(1)))
     stuck = app(rec, nat(1), impossible)
     assert_equal stuck, @k.whnf(stuck)
+    # 弱頭簡約だけを呼ぶ場合、型が合わない入力でも証明側の添字を使う。
+    assert_equal nat(9), @k.kernel_whnf(app(rec, nat(1), h))
+    mismatch = app(rec, nat(0), impossible)
+    assert_equal mismatch, @k.kernel_whnf(mismatch)
+    assert_raises(MiniLean::Error) { @k.infer(mismatch) }
   end
 end

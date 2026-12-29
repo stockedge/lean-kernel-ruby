@@ -14,6 +14,34 @@ structure Dep where
   val : α
 axiom dep : (α : Type) → α → Dep
 
+inductive AtZero : Nat → Prop where
+  | intro : AtZero 0
+axiom zeroProof : AtZero 0
+axiom oneProof : AtZero 1
+
+inductive ProofBox : Prop where
+  | mk : True → ProofBox
+axiom boxed : ProofBox
+
+#eval show CoreM Unit from do
+  let env ← getEnv
+  let n := mkConst ``Nat
+  let motive := mkLambda `i .default n
+    (mkLambda `h .default (mkApp (mkConst ``AtZero) (mkBVar 0)) n)
+  let recFn := mkApp2 (mkConst ``AtZero.rec [.one]) motive (mkRawNatLit 9)
+  for (label, index, proof) in [("zero", 0, ``zeroProof), ("one", 1, ``oneProof),
+      ("wrongIndex", 1, ``zeroProof), ("wrongProof", 0, ``oneProof),
+      ("missing", 0, `AbsentProof)] do
+    let term := mkApp2 recFn (mkRawNatLit index) (mkConst proof)
+    let result := match Kernel.whnf env {} term with
+      | .ok value => if value == mkRawNatLit 9 then "nine" else if value == term then "stuck" else "other"
+      | .error _ => "error"
+    IO.println s!"MAJOR {label} {result}"
+  let boxMotive := mkLambda `b .default (mkConst ``ProofBox) n
+  let branch := mkLambda `h .default (mkConst ``True) (mkRawNatLit 9)
+  let term := mkApp3 (mkConst ``ProofBox.rec [.one]) boxMotive branch (mkConst ``boxed)
+  IO.println s!"MAJOR box {(Kernel.whnf env {} term).toOption == some (mkRawNatLit 9)}"
+
 private def compare (env : Environment) (label : String) (a b : Expr) : IO Unit := do
   let result := match Kernel.isDefEq env {} a b with
     | .ok v => toString v

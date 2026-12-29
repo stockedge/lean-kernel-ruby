@@ -2,6 +2,8 @@
 
 module MiniLean
   module Inductive
+    Recursor = Data.define(:parameters, :prefix, :arity, :family, :large, :k, :rules)
+
     # 全型の motive、全コンストラクタの分岐、最後に対象の添字と値を並べる。
     private
 
@@ -58,7 +60,9 @@ module MiniLean
           rhs = rule_body(prefix, position, alternative, rec_levels)
           [ctor, { constructor: ctor, fields: alternative.fields.size, rhs: rhs }]
         end
-        @recursors[name] = [params.size, prefix.size, inputs.size, cases, k_rule, rules]
+        major_name = family.specialization ? spine(family.specialization).first[1] : family.name
+        @recursors[name] = Recursor.new(params.size, prefix.size, inputs.size, major_name,
+                                        !restricted, k_rule, rules)
         # 単一コンストラクタなら射影できる。η 展開にはさらに条件がある。
         next if family.specialization || !family.cases.one?
 
@@ -130,39 +134,46 @@ module MiniLean
     end
 
     def reduce_recursor(head, args, ctx)
-      count, prefix, arity, branches, k_rule, rules = @recursors.fetch(head[1])
-      return unless args.size == arity
-      # K：引数のない唯一のコンストラクタで、添字も一致する場合。
-      if k_rule
-        ctor = const(branches.keys.first, *head[2].drop(1))
-        result = lookup(ctor)
-        args.take(count).each { |x| result = substitute(result[2], x) }
-        expected = spine(result).last.drop(count)
-        actual = args[prefix...-1]
-        return args[prefix - 1] if expected.zip(actual).all? { |x, y| equal_terms?(x, y, ctx) }
+      rec = @recursors.fetch(head[1])
+      return unless args.size == rec.arity
+      record = rec.family
+      subject = args.last
+      type = known_type(subject, ctx)
+      if rec.k && k_constructor_matches?(type, record, rec.rules.keys.first, rec.parameters, ctx)
+        return args[rec.prefix - 1]
       end
-      subject = whnf(args.last, ctx)
+      # 証明を展開せずに、構成子の形または構造体の η 規則を使う。
+      subject = whnf(subject, ctx) unless Levels.zero?(known_sort(type, ctx))
       subject = expand_string(subject.last) if subject.first == "str"
       ctor, all_fields = spine(subject)
-      # 構造体の変数 x も mk x.1 … x.n と等しい。Prop の射影には
-      # 制約があるので、データ型のときだけこの規則を使う。
-      record = head[1].delete_suffix(".rec")
-      if @records.key?(record) && !(ctor.first == "const" && branches.key?(ctor[1]))
-        position, branch = branches.values.first
-        unless Levels.equal?(universe(infer(args.last, ctx), ctx), 0)
-          projections = branch.fields.each_index.map { |i| proj(record, i, args.last) }
-          return app(args.fetch(position), *projections)
-        end
+      # データへの除去が許される構造体なら、変数 x を mk x.1 … x.n として扱える。
+      rule = rec.rules[ctor[1]] if ctor.first == "const"
+      if rule
+        return if all_fields.size < rule.fetch(:fields)
+        fields = all_fields.last(rule.fetch(:fields))
+      elsif rec.large && @records.key?(record)
+        type_head = spine(whnf(type, ctx)).first
+        return unless type_head.first == "const" && type_head[1] == record
+        rule = rec.rules.values.first
+        fields = Array.new(rule.fetch(:fields)) { |i| proj(record, i, subject) }
+      else
+        return
       end
-      return unless ctor.first == "const" && branches.key?(ctor[1])
-      rule = rules.fetch(ctor[1])
-      return if all_fields.size < rule.fetch(:fields)
-      fields = all_fields.last(rule.fetch(:fields))
-      arguments = args.take(prefix) + fields
+      arguments = args.take(rec.prefix) + fields
       body = rule.fetch(:rhs)
       arguments.size.times { body = body.fetch(2) }
       levels = @schemes.fetch(head[1]).first.zip(head[2]).to_h
       substitute_many(Levels.replace(body, levels), arguments)
+    end
+
+    # K は再帰子に渡された添字ではなく、証明の型と構成子の型を比較する。
+    def k_constructor_matches?(type, family, constructor, count, ctx)
+      actual = whnf(type, ctx)
+      head, args = spine(actual)
+      return false unless head.first == "const" && head[1] == family && args.size >= count
+
+      candidate = app(const(constructor, *head[2]), *args.take(count))
+      equal_terms?(actual, known_type(candidate, ctx), ctx)
     end
 
     def projection_type(name, index, value, ctx, infer_only: false)

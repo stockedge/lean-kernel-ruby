@@ -126,8 +126,8 @@ module MiniLean
       group.each do |family|
         common = { params: parameters, indices: family.indices.size, all: names }
         rec = recursor_name(family)
-        _, _, _, _, k, rules = @recursors.fetch(rec)
-        details[rec] = common.merge(motives: group.size, minors: minors, k: k, rules: rules.values)
+        info = @recursors.fetch(rec)
+        details[rec] = common.merge(motives: group.size, minors: minors, k: info.k, rules: info.rules.values)
         next if family.specialization
 
         details[family.name] = common.merge(constructors: family.cases.map(&:name),

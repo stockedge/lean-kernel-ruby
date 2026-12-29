@@ -65,10 +65,40 @@ module DefEqProbe
      row(extended, "string.other", string("茶"), app(const("otherString"), chars))]
   end
 
+  def major_cases
+    k = MiniLean::Prelude.new
+    n = const("Nat")
+    p = const("AtZero")
+    k.inductive({ "AtZero" => [pi(n, sort(0)), { "AtZero.intro" => app(p, nat(0)) }] })
+    k.declare("zeroProof", app(p, nat(0)))
+    k.declare("oneProof", app(p, nat(1)))
+    motive = lam(n, lam(app(p, var(0)), n))
+    rec = app(const("AtZero.rec", 1), motive, nat(9))
+    cases = { zero: [0, "zeroProof"], one: [1, "oneProof"], wrongIndex: [1, "zeroProof"],
+              wrongProof: [0, "oneProof"], missing: [0, "AbsentProof"] }
+    rows = cases.map do |label, (index, proof)|
+      term = app(rec, nat(index), const(proof))
+      result = k.kernel_whnf(term)
+      answer = result == nat(9) ? "nine" : (result == term ? "stuck" : "other")
+      "MAJOR #{label} #{answer}"
+    rescue MiniLean::Error
+      "MAJOR #{label} error"
+    end
+    truth = k.declare("True", sort(0))
+    box = const("ProofBox")
+    k.inductive({ "ProofBox" => [sort(0), { "ProofBox.mk" => pi(truth, box) }] })
+    boxed = k.declare("boxed", box)
+    term = app(const("ProofBox.rec", 1), lam(box, n), lam(truth, nat(9)), boxed)
+    rows << "MAJOR box #{k.kernel_whnf(term) == nat(9)}"
+  end
+
   def compare
     out, status = Open3.capture2e("lean", File.join(__dir__, "DefEq.lean"))
     abort out unless status.success?
     official = out.lines.grep(/^DEFEQ /).map(&:strip)
+    majors = out.lines.grep(/^MAJOR /).map(&:strip)
+    abort "major premise mismatch: #{majors}" unless majors == major_cases
+    puts majors
     k = MiniLean::Prelude.new
     ruby = simple_cases(MiniLean::Checker.new, "bare") + simple_cases(k, "full") + eta_cases(k)
     ruby.concat(string_cases(k))
