@@ -1,6 +1,9 @@
 import Lean.CoreM
 open Lean
 
+inductive CostBox (α : Type) : Nat → Type where
+  | pack : α → CostBox α Nat.zero
+
 private def minimumBudget (env : Environment) (decl : Declaration) : IO Nat := do
   let mut low := 0
   let mut high := 65536
@@ -35,3 +38,7 @@ private def minimumBudget (env : Environment) (decl : Declaration) : IO Nat := d
   let ctor := Constructor.mk `CostTree.mk (arrow type (arrow type fields))
   let decl := Declaration.inductDecl [] 2 [⟨`CostTree, arrow type (arrow type type), [ctor]⟩] false
   IO.println s!"NESTCOST pair {← minimumBudget env decl}"
+  let indexed := mkApp2 (mkConst ``CostBox) tree (mkBVar 0)
+  let ctor := Constructor.mk `CostTree.mk (arrow (mkConst ``Nat) (arrow indexed tree))
+  let decl := Declaration.inductDecl [] 0 [⟨`CostTree, type, [ctor]⟩] false
+  IO.println s!"NESTCOST indexed {← minimumBudget env decl}"

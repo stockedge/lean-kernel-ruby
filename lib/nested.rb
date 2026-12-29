@@ -132,15 +132,29 @@ module MiniLean
     def replace_containers(type, replacements, params)
       by_depth = Hash.new do |table, depth|
         table[depth] = replacements.to_h do |template, replacement|
-          offset = depth - params.size
-          [container_id(shift(template, offset)), shift(abstract_params(replacement, params), offset)]
+          [container_id(shift(template, depth)), shift(abstract_params(replacement, params), depth)]
         end
       end
       replace = lambda do |term, depth|
-        next unless term.first == "app" && depth >= params.size
-        by_depth[depth][container_id(term)]
+        next unless term.first == "app"
+        replace_container_prefix(term, by_depth[depth])
       end
-      rewrite_atoms(type, 0, {}, replace: replace) { |atom, _| atom }
+      map_nested_body(type, params.size) do |body|
+        rewrite_atoms(body, 0, {}, replace: replace) { |atom, _| atom }
+      end
+    end
+
+    # Box Tree n の場合、Box Tree を探し当てた時点で探索を止める。
+    # 添字 n の内部に別の置換候補があっても、そのまま補助型に渡す。
+    def replace_container_prefix(term, table)
+      indices = []
+      while term.first == "app"
+        replacement = table[container_id(term)]
+        return app(replacement, *indices.reverse) if replacement
+        indices << term[2]
+        term = term[1]
+      end
+      nil
     end
 
     # 補助型を元の型に戻した後、公開する型と計算規則の右辺を改めて型検査する。
@@ -167,8 +181,8 @@ module MiniLean
       signature
     end
 
-    # テンプレートの #0 は最後の共通パラメータ。内側の束縛だけを数えてずらす。
-    def restore_nested_term(term, count, templates, names)
+    # 展開と復元のどちらでも、先頭の共通パラメータの型や暗黙指定は書き換えない。
+    def map_nested_body(term, count)
       tag = term.first
       binders = Array.new(count) do
         unless %w[pi lam].include?(term.first)
@@ -179,6 +193,13 @@ module MiniLean
         binder
       end
 
+      body = yield term
+      binders.reverse_each { |binder| body = [tag, binder[1], body, *binder.drop(3)] }
+      body
+    end
+
+    # テンプレートの #0 は最後の共通パラメータ。内側の束縛だけを数えてずらす。
+    def restore_nested_term(term, count, templates, names)
       replace = lambda do |node, depth|
         next unless node.first == "app" || node.first == "const"
         head, args = spine(node)
@@ -189,11 +210,11 @@ module MiniLean
         end
         app(shift(template, depth), *args.drop(count))
       end
-      body = rewrite_atoms(term, 0, {}, replace: replace) do |atom, _|
-        atom.first == "const" && names.key?(atom[1]) ? const(names.fetch(atom[1]), *atom[2]) : atom
+      map_nested_body(term, count) do |body|
+        rewrite_atoms(body, 0, {}, replace: replace) do |atom, _|
+          atom.first == "const" && names.key?(atom[1]) ? const(names.fetch(atom[1]), *atom[2]) : atom
+        end
       end
-      binders.reverse_each { |binder| body = [tag, binder[1], body, *binder.drop(3)] }
-      body
     end
 
     # 補助型・補助構成子には共通パラメータを代入し、再帰子には公開名を付ける。

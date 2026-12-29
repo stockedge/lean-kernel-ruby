@@ -12,6 +12,40 @@ class NestedTest < Minitest::Test
     @n = const("Nat")
   end
 
+  def test_indexed_nested_recursor_passes_the_index_to_the_motive
+    box = const("Box")
+    zero = const("Nat.zero")
+    pack = pi(sort(1), pi(var(0), app(box, var(1), zero)), info: :implicit)
+    @k.inductive({ "Box" => [pi(sort(1), pi(@n, sort(1))), { "Box.pack" => pack }] }, parameters: 1)
+
+    tree = const("Tree")
+    boxes = app(box, tree)
+    node = pi(@n, pi(app(boxes, var(0)), tree))
+    @k.nested_inductive("Tree", sort(1), { "leaf" => tree, "node" => node })
+    packed = app(const("Box.pack"), tree, const("leaf"))
+    value = app(const("node"), zero, packed)
+
+    # node は箱の帰納法の仮定を返し、pack は中の木の結果に 1 を足す。
+    motive = lam(@n, lam(app(boxes, var(0)), @n))
+    on_node = lam(@n, lam(app(boxes, var(0)), lam(@n, var(0))))
+    on_pack = lam(tree, lam(@n, app(const("Nat.succ"), var(0))))
+    result = app(const("Tree.rec", 1), lam(tree, @n), motive, nat(8), on_node, on_pack, value)
+    assert @k.check(result, @n)
+    assert_equal nat(9), @k.whnf(result)
+    assert_raises(MiniLean::Error) { @k.infer(app(const("node"), nat(1), packed)) }
+  end
+
+  def test_expansion_leaves_the_index_of_a_nested_type_untouched
+    tree = const("IndexTree")
+    list = app(const("List", 0), tree)
+    box = app(const("IndexBox"), tree)
+    # 別のフィールドで List IndexTree が補助型になっても、この添字には入らない。
+    replacements = { list => const("AuxList"), box => const("AuxBox") }
+    signature = pi(list, pi(app(box, list), tree))
+    expected = pi(const("AuxList"), pi(app(const("AuxBox"), list), tree))
+    assert_equal expected, @k.send(:replace_containers, signature, replacements, [])
+  end
+
   def test_restoration_uses_outer_parameter_and_keeps_remaining_arguments
     templates = { "Aux" => [app(const("Row"), var(0)), "type"] }
     term = pi(sort(1), pi(@n, app(const("Aux"), var(0), var(0))), name: "A")

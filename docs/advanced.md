@@ -7610,11 +7610,36 @@ flowchart TD
 | `Nat → List CostTree` | 541 |
 | `List (CostTree α)`（共通パラメータ α がある場合） | 679 |
 | `List (CostTree α β)`（共通パラメータが 2 個） | 786 |
+| `(n : Nat) → CostBox CostTree n`（添字付きの箱） | 459 |
 
 `ruby tools/nested_cost_probe.rb` を実行すると、[Lean 側](../tools/NestedCost.lean) は
 毎回新しいスレッドで宣言を検査し、二分探索で最小の上限を求めます。
 Ruby 側では実測した回数と、それより 1 小さい値でそれぞれ検査します。
-この 6 例が一致しても、すべての宣言の消費量が一致するとは限りません。
+この 7 例が一致しても、すべての宣言の消費量が一致するとは限りません。
+
+### 箱の中身の型と添字を分ける
+
+`Box α n` の α は箱の中身の型、n は箱ごとに変わる添字です。
+ここでは `Box.pack` が作る箱の添字を `Nat.zero` に固定します。
+木の構成子 `node` は、数 n と、その n に対応する箱を受け取ります。
+
+```mermaid
+flowchart TD
+  A["node の引数 Box Tree n"] --> B["Box Tree を補助型 Aux に置換"]
+  A --> C["添字 n はそのまま保持"]
+  B --> D["Aux n"]
+  C --> D
+  D --> E["木と箱を相互帰納型として検査"]
+  E --> F["再帰子の型で Box Tree n に復元"]
+```
+
+[replace_container_prefix](../lib/nested.rb) は、Ruby の配列で表した関数適用を
+右端からほどきます。`Box Tree` が見つかったら、取り外した n を `Aux` に付け直します。
+この時点で添字の中には入りません。添字自体の型は後で構成子の検査時に調べます。
+
+[実行例](../test/nested_test.rb) では、葉を 8 と数え、箱を開けるたびに 1 を足します。
+`node 0 (Box.pack leaf)` は 9 に簡約されます。一方、同じ箱を
+`node 1` に渡すと、必要な型は `Box Tree 1`、実際の型は `Box Tree 0` なので失敗します。
 
 ### 復元中に α と β を取り違えない仕組み
 

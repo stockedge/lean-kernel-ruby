@@ -24,6 +24,12 @@ module NestedCostProbe
     children = app(const("List", 0), app(tree, var(1), var(0)))
     ctor = pi(type, pi(type, pi(children, app(tree, var(2), var(1)))))
     costs << parameter_cost(k, :pair, 2, pi(type, pi(type, type)), ctor)
+    box = const("CostBox")
+    pack = pi(type, pi(var(0), app(box, var(1), const("Nat.zero"))), info: :implicit)
+    k.inductive({ "CostBox" => [pi(type, pi(const("Nat"), type)), { "CostBox.pack" => pack }] },
+                parameters: 1)
+    indexed = app(box, tree, var(0))
+    costs << parameter_cost(k, :indexed, 0, type, pi(const("Nat"), pi(indexed, tree)))
   end
 
   def parameter_cost(k, label, count, signature, ctor)
