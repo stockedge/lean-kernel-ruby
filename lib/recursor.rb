@@ -144,11 +144,9 @@ module MiniLean
       return unless args.size == rec.arity
       record = rec.family
       subject = args.last
+      # K は主引数を構成子で置き換える。分岐の適用は通常の計算規則に任せる。
+      subject = k_constructor(subject, rec, ctx) || subject if rec.k
       type = known_type(subject, ctx)
-      if rec.k && k_constructor_matches?(type, record, rec.rules.keys.first, rec.parameters, ctx)
-        return unless recursor_levels_match?(head)
-        return args[rec.prefix - 1]
-      end
       # 証明を展開せずに、構成子の形または構造体の η 規則を使う。
       subject = whnf(subject, ctx) unless Levels.zero?(known_sort(type, ctx))
       # リテラルは先頭の構成子だけを取り出す。n - 1 は数値のまま残す。
@@ -163,9 +161,11 @@ module MiniLean
       if rule
         return if all_fields.size < rule.fetch(:fields)
         fields = all_fields.last(rule.fetch(:fields))
-      elsif rec.large && @records.key?(record)
-        type_head = spine(whnf(type, ctx)).first
-        return unless type_head.first == "const" && type_head[1] == record
+      elsif @records.key?(record)
+        # η 展開の可否は簡約後の主引数で調べる。別の構成子は展開しない。
+        return if ctor.first == "const" && @declaration_kinds[ctor[1]] == :constructor
+        type_head = spine(whnf(known_type(subject, ctx), ctx)).first
+        return unless type_head.first == "const" && type_head[1] == record && rec.large
         rule = rec.rules.values.first
         fields = Array.new(rule.fetch(:fields)) { |i| proj(record, i, subject) }
       else
@@ -180,13 +180,14 @@ module MiniLean
     end
 
     # K は再帰子に渡された添字ではなく、証明の型と構成子の型を比較する。
-    def k_constructor_matches?(type, family, constructor, count, ctx)
-      actual = whnf(type, ctx)
+    def k_constructor(subject, rec, ctx)
+      actual = whnf(known_type(subject, ctx), ctx)
       head, args = spine(actual)
-      return false unless head.first == "const" && head[1] == family && args.size >= count
+      return unless head.first == "const" && head[1] == rec.family && args.size >= rec.parameters
 
-      candidate = app(const(constructor, *head[2]), *args.take(count))
-      equal_terms?(actual, known_type(candidate, ctx), ctx)
+      constructor = rec.rules.keys.first
+      candidate = app(const(constructor, *head[2]), *args.take(rec.parameters))
+      candidate if equal_terms?(actual, known_type(candidate, ctx), ctx)
     end
 
     # x.1.2 の型は、x、x.1、x.1.2 の順に求める。

@@ -95,6 +95,7 @@ class ResourceTest < Minitest::Test
                  recFalse: 49, recTrue: 49, recTwice: 75, recTagged: 51,
                  natRecZero: 59, natRecCtor: 60, natRecOne: 67, natRecSucc: 73,
                  natRecThree: 83, recUnused: 38,
+                 kCtor: 52, kProof: 52, kUnused: 36, boxEta: 47, boxCtor: 50,
                  projFirst: 26, projLet: 50, projTagged: 27, projNested: 35, projShared: 29,
                  pairEta: 44, pairAlias: 24, fieldAlias: 21, fieldNat: 18,
                  deltaOne: 18, deltaTwo: 22, deltaAlias: 24, deltaConstant: 19,

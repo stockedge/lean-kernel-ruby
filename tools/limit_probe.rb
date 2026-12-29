@@ -303,15 +303,29 @@ module LimitProbe
     left = app(choose, fn, n, off)
     carry = lam(n, lam(sort(1), var(0)))
     nat_type = app(const("Nat.rec", 2), lam(n, sort(1)), fn, carry)
+    predicate = const("ProbeK")
+    at_zero = app(predicate, const("Nat.zero"))
+    k.inductive({ "ProbeK" => [pi(n, sort(0)), { "ProbeK.intro" => at_zero }] })
+    k.polymorphic("probeKProof", [], at_zero)
+    motive = lam(n, lam(app(predicate, var(0)), sort(1)))
+    k_type = app(const("ProbeK.rec", 2), motive, fn, const("Nat.zero"))
+    box = const("ProbeBox")
+    k.inductive({ "ProbeBox" => [sort(1), { "ProbeBox.mk" => pi(n, box) }] })
+    k.polymorphic("probeBox", [], box)
+    box_type = app(const("ProbeBox.rec", 2), lam(box, sort(1)), lam(n, fn))
     domains = { recFalse: left, recTrue: app(choose, n, fn, on),
                 recTwice: app(choose, n, left, on),
                 recTagged: app(choose, n, ["mdata", { flag: true }, fn], on),
                 natRecZero: app(nat_type, nat(0)), natRecCtor: app(nat_type, const("Nat.zero")),
                 natRecOne: app(nat_type, nat(1)), natRecSucc: app(nat_type, app(const("Nat.succ"), nat(0))),
                 natRecThree: app(nat_type, nat(3)),
+                kCtor: app(k_type, const("ProbeK.intro")), kProof: app(k_type, const("probeKProof")),
+                kUnused: app(k_type, const("probeKProof")),
+                boxEta: app(box_type, const("probeBox")),
+                boxCtor: app(box_type, app(const("ProbeBox.mk"), nat(0))),
                 recUnused: app(choose, n, fn, on) }
     domains.map do |label, domain|
-      body = label == :recUnused ? nat(0) : app(var(0), nat(0))
+      body = %i[recUnused kUnused].include?(label) ? nat(0) : app(var(0), nat(0))
       decl = { name: "beatProbe", type: pi(domain, n), hint: :opaque, value: lam(domain, body) }
       measure_cost(k, label, :definition, decl)
     end

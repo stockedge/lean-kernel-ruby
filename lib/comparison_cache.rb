@@ -113,12 +113,17 @@ module MiniLean
       left.equal?(right) || @index.id(left) == @index.id(right)
     end
 
+    # 公式の式の等価比較は、入れ子の束縛についても表示名と暗黙指定を無視する。
+    def alpha_equal?(left, right)
+      left.equal?(right) || @alpha_index.id(left) == @alpha_index.id(right)
+    end
+
     def known_equal?(left, right, context)
-      same_syntax?(left, right) || @success.key?(pair(left, right, context))
+      alpha_equal?(left, right) || @success.key?(pair(left, right, context))
     end
 
     def equivalent?(left, right, context)
-      return true if same_syntax?(left, right)
+      return true if alpha_equal?(left, right)
       key = pair(left, right, context)
       return true if @success[key]
       return false unless yield

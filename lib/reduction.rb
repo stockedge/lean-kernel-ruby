@@ -104,8 +104,6 @@ module MiniLean
       in [["sort", u], ["sort", v]]
         return Levels.equal?(u, v)
       in [[tag, d, x, *], [^tag, e, y, *]] if %w[lam pi].include?(tag)
-        # 束縛名と暗黙引数の指定だけが違う場合は、内部の比較を繰り返さない。
-        return true if @comparisons.same_syntax?(d, e) && @comparisons.same_syntax?(x, y)
         return compare_binders(left, right, ctx)
       in [["mdata", _, x], ["mdata", _, y]]
         return under_metadata(x, y) { |a, b| equal_terms?(a, b, ctx) }
@@ -188,7 +186,7 @@ module MiniLean
       tag = left.first
       while [left, right] in [[^tag, d, x, *], [^tag, e, y, *]]
         # 同じ構文なら比較器に再入しない。局所変数には右辺の型を使う。
-        return false unless @comparisons.same_syntax?(d, e) || equal_terms?(d, e, ctx)
+        return false unless @comparisons.alpha_equal?(d, e) || equal_terms?(d, e, ctx)
         ctx = @comparisons.extend_context(ctx, e)
         left, right = x, y
       end

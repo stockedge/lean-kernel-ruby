@@ -78,6 +78,17 @@ class ComparisonCacheTest < Minitest::Test
     assert_equal expected, cache.core_head(nested, inner, true) { flunk }
   end
 
+  def test_alpha_comparison_looks_through_nested_binders
+    cache = MiniLean::ComparisonCache.new
+    n = const("Nat")
+    a = pi(n, pi(var(0), var(1), name: "x"))
+    b = pi(n, pi(var(0), var(1), name: "y", info: :implicit))
+    refute cache.same_syntax?(a, b)
+    assert cache.alpha_equal?(a, b)
+    assert cache.equivalent?(a, b, []) { flunk }
+    refute cache.alpha_equal?(a, pi(n, pi(var(0), var(0))))
+  end
+
   def test_reduction_shares_renamed_binders_only_in_the_same_scope
     cache = MiniLean::ComparisonCache.new
     n = const("Nat")

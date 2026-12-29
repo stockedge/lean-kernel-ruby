@@ -44,6 +44,13 @@ axiom firstWitness : probePair.first
 noncomputable def pairAlias := probePair
 def concretePair : ProbeTypes := ⟨Nat, Nat⟩
 
+inductive ProbeK : Nat → Prop where
+  | intro : ProbeK Nat.zero
+axiom probeKProof : ProbeK Nat.zero
+structure ProbeBox where
+  value : Nat
+axiom probeBox : ProbeBox
+
 #eval show CoreM Unit from do
   let env ← getEnv
   let n := mkConst ``Nat
@@ -52,6 +59,11 @@ def concretePair : ProbeTypes := ⟨Nat, Nat⟩
   let succ := mkApp (mkConst ``Nat.succ) z
   let twice := fun a => mkApp2 (mkConst ``combine) a a
   let fn := mkForall `x .default n n
+  let kMotive := mkLambda `i .default n
+    (mkLambda `h .default (mkApp (mkConst ``ProbeK) x) (mkSort .one))
+  let kType := mkApp3 (mkConst ``ProbeK.rec [.succ .one]) kMotive fn (mkConst ``Nat.zero)
+  let boxType := mkApp2 (mkConst ``ProbeBox.rec [.succ .one])
+    (mkLambda `b .default (mkConst ``ProbeBox) (mkSort .one)) (mkLambda `v .default n fn)
   let id := mkLambda `x .default n x
   let plain := mkConst ``probeMap
   let expanded := mkLambda `x .default n (mkApp plain x)
@@ -153,6 +165,12 @@ def concretePair : ProbeTypes := ⟨Nat, Nat⟩
     callFn "natRecOne" (natType (mkRawNatLit 1)),
     callFn "natRecSucc" (natType succ),
     callFn "natRecThree" (natType (mkRawNatLit 3)),
+    callFn "kCtor" (mkApp kType (mkConst ``ProbeK.intro)),
+    callFn "kProof" (mkApp kType (mkConst ``probeKProof)),
+    callFn "boxEta" (mkApp boxType (mkConst ``probeBox)),
+    callFn "boxCtor" (mkApp boxType (mkApp (mkConst ``ProbeBox.mk) z)),
+    ("kUnused", (useFn (mkApp kType (mkConst ``probeKProof))).1,
+      mkLambda `f .default (mkApp kType (mkConst ``probeKProof)) z),
     callFn "projFirst" (field 0 types),
     callBoth "projLet" (field 0 (mkApp2 (mkConst ``ProbeTypes.mk) wrapped fn)) letFn,
     callFn "projTagged" (field 1 types),
