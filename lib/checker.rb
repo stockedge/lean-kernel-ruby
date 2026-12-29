@@ -144,7 +144,12 @@ module MiniLean
       in ["proj", _, _, _]
         with_comparisons { infer_chain(term, context) }
       # リテラルの型名はカーネルが知っている。型名そのものの検査は別の操作。
-      in ["str", String] then const("String")
+      in ["str", String => text]
+        # JSON などから式を直接組み立てた場合も、文字単位で展開できることを確認する。
+        unless text.ascii_only? || (text.encoding == Encoding::UTF_8 && text.valid_encoding?)
+          raise Error, "expected a UTF-8 literal, use string(text) to convert Ruby strings"
+        end
+        const("String")
       in ["nat", Integer => n] if n >= 0
         check_nat_bytes(nat_bytes(n))
         const("Nat")

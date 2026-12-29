@@ -3,7 +3,23 @@
 module MiniLean
   module Terms
     def proj(name, index, term) = ["proj", name, index, term]
-    def string(text) = ["str", text]
+
+    # Lean の String は UTF-8。File.binread の結果だけは文字コードが
+    # 付いていないので、バイトを変えずに UTF-8 として検査する。
+    def string(text)
+      raise Error, "expected a Ruby String" unless text.is_a?(String)
+
+      utf8 = if text.encoding == Encoding::BINARY
+               text.dup.force_encoding(Encoding::UTF_8)
+             else
+               text.encode(Encoding::UTF_8)
+             end
+      raise Error, "invalid UTF-8 string literal" unless utf8.valid_encoding?
+
+      ["str", utf8.freeze]
+    rescue EncodingError => error
+      raise Error, "cannot convert string literal to UTF-8: #{error.message}"
+    end
 
     # 左結合した ((f x) y) を f と [x, y] に戻す。
     def spine(term)

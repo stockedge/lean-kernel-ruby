@@ -64,11 +64,21 @@ module DefEqProbe
     explicit = app(const("String.ofList"), chars)
     raise "unexpected unfolding" unless hidden.kernel_whnf(explicit) == explicit
     extended = hidden.add_decl_core(:axiom, name: "otherString", type: type)
-    [row(hidden, "string.forward", string("茶"), explicit),
-     row(hidden, "string.reverse", explicit, string("茶")),
-     row(hidden, "string.different", string("a"), explicit),
-     row(hidden, "string.empty", string(""), app(const("String.ofList"), tail)),
-     row(extended, "string.other", string("茶"), app(const("otherString"), chars))]
+    rows = [
+      row(hidden, "string.forward", string("茶"), explicit),
+      row(hidden, "string.reverse", explicit, string("茶")),
+      row(hidden, "string.different", string("a"), explicit),
+      row(hidden, "string.empty", string(""), app(const("String.ofList"), tail)),
+      row(extended, "string.other", string("茶"), app(const("otherString"), chars))
+    ]
+    text = string("A\0🍵".b)
+    { nul: [65, 0, 127861], prefix: [65], skip: [65, 127861] }.each do |label, codes|
+      values = codes.reverse_each.reduce(tail) do |rest, code|
+        app(const("List.cons", 0), char, app(const("Char.ofNat"), nat(code)), rest)
+      end
+      rows << row(hidden, "string.#{label}", text, app(const("String.ofList"), values))
+    end
+    rows
   end
 
   def major_cases
@@ -167,10 +177,27 @@ module DefEqProbe
     "PROJ deep #{k.infer(term) == type} #{k.kernel_whnf(term).equal?(term)}"
   end
 
+  def byte_cases
+    cases = { empty: [], embedded: [65, 0, 240, 159, 141, 181], badLead: [255],
+              overlong: [192, 128], surrogate: [237, 160, 128],
+              truncated: [240, 159], max: [244, 143, 191, 191], aboveMax: [244, 144, 128, 128] }
+    cases.map do |label, bytes|
+      codes = begin
+        string(bytes.pack("C*")).last.codepoints
+      rescue MiniLean::Error
+        nil
+      end
+      "UTF8INPUT #{label} #{!codes.nil?} #{codes || []}"
+    end
+  end
+
   def compare
     out, status = Open3.capture2e("lean", File.join(__dir__, "DefEq.lean"))
     abort out unless status.success?
     official = out.lines.grep(/^DEFEQ /).map(&:strip)
+    inputs = out.lines.grep(/^UTF8INPUT /).map(&:strip)
+    abort "UTF-8 input mismatch: #{inputs} vs #{byte_cases}" unless inputs == byte_cases
+    puts inputs
     abort "metadata mismatch" unless out.lines.grep(/^META /).map(&:strip) == deep_metadata
     abort "deep projection mismatch" unless out.lines.grep(/^PROJ /).map(&:strip) == [deep_projection]
     majors = out.lines.grep(/^MAJOR /).map(&:strip)

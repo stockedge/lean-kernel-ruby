@@ -109,6 +109,17 @@ private def annotate (flag : Bool) (term : Expr) : Expr := Id.run do
         | .error _ => "error"
       IO.println s!"MAJOR levels {label} {us.length} {(Kernel.check env {} e).isOk} {answer}"
 
+-- バイト列が Lean の文字列になる境界を、カーネルの比較とは分けて検査する。
+#eval show IO Unit from do
+  let cases : List (String × Array UInt8) := [
+    ("empty", #[]), ("embedded", #[65, 0, 240, 159, 141, 181]), ("badLead", #[255]),
+    ("overlong", #[192, 128]), ("surrogate", #[237, 160, 128]),
+    ("truncated", #[240, 159]), ("max", #[244, 143, 191, 191]),
+    ("aboveMax", #[244, 144, 128, 128])]
+  for (label, bytes) in cases do
+    let result := (String.fromUTF8? ⟨bytes⟩).map fun s => s.toList.map Char.toNat
+    IO.println s!"UTF8INPUT {label} {result.isSome} {result.getD []}"
+
 private def compare (env : Environment) (label : String) (a b : Expr) : IO Unit := do
   let result := match Kernel.isDefEq env {} a b with
     | .ok v => toString v
@@ -157,6 +168,12 @@ private def compare (env : Environment) (label : String) (a b : Expr) : IO Unit 
   let other := Declaration.axiomDecl ⟨⟨`otherString, [], info.type⟩, false⟩
   let .ok extended := hidden.addDeclCore 0 1000 other none | throwError "otherString"
   compare extended "string.other" (mkStrLit "茶") (mkApp (mkConst `otherString) chars)
+  let text := String.ofList ['A', Char.ofNat 0, '🍵']
+  for (label, codes) in [("nul", [65, 0, 127861]), ("prefix", [65]), ("skip", [65, 127861])] do
+    let values := codes.foldr (fun n rest =>
+      mkApp3 (mkConst ``List.cons [.zero]) (mkConst ``Char)
+        (mkApp (mkConst ``Char.ofNat) (mkRawNatLit n)) rest) nil
+    compare hidden s!"string.{label}" (mkStrLit text) (mkApp (mkConst ``String.ofList) values)
   let prop := mkSort .zero
   let mut body := mkBVar 2048
   let mut expected := mkConst ``True

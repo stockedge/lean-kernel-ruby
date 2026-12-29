@@ -391,7 +391,8 @@ class DiagnosticTest < Minitest::Test
   def test_string_equality_when_of_list_has_no_body
     assert_equal ["DEFEQ string.forward true true", "DEFEQ string.reverse true true",
                   "DEFEQ string.different false false", "DEFEQ string.empty true true",
-                  "DEFEQ string.other false false"],
+                  "DEFEQ string.other false false", "DEFEQ string.nul true true",
+                  "DEFEQ string.prefix false false", "DEFEQ string.skip false false"],
                  DefEqProbe.string_cases(@k)
     refute_nil @k.find_constant("String.ofList").value
   end

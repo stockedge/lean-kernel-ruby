@@ -10,6 +10,26 @@ class StringTest < Minitest::Test
     @k = MiniLean::Prelude.new
   end
 
+  def test_literal_preserves_unicode_scalars_across_ruby_encodings
+    text = "A\0🍵"
+    bytes = text.b
+    literal = string(bytes)
+    assert_equal Encoding::BINARY, bytes.encoding
+    bytes.clear
+    assert_equal string(text), literal
+    assert @k.kernel_is_def_eq?(literal, string(text.encode("UTF-16LE")))
+    refute @k.kernel_is_def_eq?(string("é"), string("e\u0301"))
+    assert_equal const("String"), MiniLean::Checker.new.kernel_check(literal)
+  end
+
+  def test_invalid_utf8_is_rejected_before_character_expansion
+    ["\xff", "\xc0\x80", "\xed\xa0\x80", "\xf0\x9f"].each do |invalid|
+      assert_raises(MiniLean::Error) { string(invalid.b) }
+      assert_raises(MiniLean::Error) { @k.kernel_check(["str", invalid]) }
+    end
+    assert_raises(MiniLean::Error) { string("\x00".b.force_encoding("UTF-16LE")) }
+  end
+
   def test_utf8_projections
     { "" => [], "A\0" => [65, 0], "あ🍵" => [227, 129, 130, 240, 159, 141, 181] }.each do |text, codes|
       s = string(text)
