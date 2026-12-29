@@ -227,6 +227,21 @@ module MiniLean
       end
     end
 
+    # 公開名の衝突を報告する環境に、検査専用の宣言を残さない。
+    # 再帰子の型と規則は、公開名への変換が済むまで手元に保存する。
+    def detach_nested_declarations(group, auxiliaries)
+      auxiliaries.each do |name, aux|
+        @schemes.delete(name)
+        aux.constructors.each_key { |ctor| @schemes.delete(ctor) }
+        @records.delete(name)
+        @projections.delete(name)
+      end
+      group.to_h do |family|
+        name = recursor_name(family)
+        [name, [@schemes.delete(name), @recursors.delete(name)]]
+      end
+    end
+
     # 補助型・補助構成子には共通パラメータを代入し、再帰子には公開名を付ける。
     def restore_nested(group, auxiliaries, params)
       templates = {}
@@ -241,23 +256,22 @@ module MiniLean
         names[Inductive.append_name(name, "rec")] = aux.recursor
       end
       restore = ->(term) { restore_nested_term(term, params.size, templates, names) }
+      pending = detach_nested_declarations(group, auxiliaries)
       group.each do |family|
         aux = auxiliaries[family.name]
         old = recursor_name(family)
         name = names.fetch(old, old)
-        check_name(name) if aux
-        levels, type = @schemes.delete(old)
-        @schemes[name] = [levels, restore.call(type), nil]
-        rec = @recursors.delete(old)
+        (levels, type), rec = pending.fetch(old)
+        restored_type = restore.call(type)
         rules = rec.rules.to_h do |ctor, rule|
           original = aux ? aux.constructors.fetch(ctor) : ctor
           [original, rule.merge(constructor: original, rhs: restore.call(rule.fetch(:rhs)))]
         end
         major = aux ? spine(aux.instance).first[1] : family.name
+        check_name(name)
+        @schemes[name] = [levels, restored_type, nil]
         @recursors[name] = rec.with(family: major, rules: rules)
         if aux
-          @records.delete(family.name)
-          @projections.delete(family.name)
           family.specialization = aux.instance
           family.name = name
         else
@@ -267,7 +281,6 @@ module MiniLean
           end
         end
       end
-      templates.each_key { |name| @schemes.delete(name) }
       with_comparisons { auxiliaries.each_value { |aux| infer(aux.instance) } }
       with_levels(@schemes.fetch(recursor_name(group.first)).first) { check_restored_declarations(group) }
     end

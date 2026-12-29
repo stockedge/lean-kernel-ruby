@@ -12,6 +12,27 @@ class NestedTest < Minitest::Test
     @n = const("Nat")
   end
 
+  def test_first_public_recursor_collision_keeps_only_restored_declarations
+    @k.declare("_nested.List_1", sort(1))
+    @k.declare("Forest.rec_1", sort(1))
+    tree = const("Forest")
+    node = pi(app(const("List", 0), tree), tree)
+    error = assert_raises(MiniLean::Error) do
+      @k.nested_inductive("Forest", sort(1), { "Forest.node" => node })
+    end
+    assert_equal :alreadyDeclared, error.kind
+    snapshot, name = error.kernel_arguments
+    assert_equal "Forest.rec_1", name
+    assert_equal node, snapshot.constant_info("Forest.node").type
+    assert_equal :recursor, snapshot.constant_info("Forest.rec").kind
+    assert_equal :axiom, snapshot.constant_info(name).kind
+    assert_equal :axiom, snapshot.constant_info("_nested.List_1").kind
+    %w[_nested.List_2 _nested.List_2.nil _nested.List_2.cons _nested.List_2.rec].each do |temporary|
+      refute snapshot.contains_constant?(temporary)
+    end
+    refute @k.contains_constant?("Forest")
+  end
+
   def test_failed_nested_group_exposes_auxiliary_binders_only_in_the_exception
     snapshot = NestedNamesProbe.snapshot(@k)
     aux = snapshot.constant_info("_nested.List_1")

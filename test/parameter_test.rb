@@ -119,9 +119,9 @@ class ParameterTest < Minitest::Test
   def test_unused_nested_parameter_needs_no_second_recursor
     assert_equal [
       "PARAM occupied unused ok",
-      "PARAM occupied used QueueTree.rec_2 true",
-      "PARAM occupied siblings QueueTree.rec_2 true",
-      "PARAM occupied shared QueueTree.rec_2 true"
+      "PARAM occupied used QueueTree.rec_2 inductive constructor recursor recursor axiom - - - - - - -",
+      "PARAM occupied siblings QueueTree.rec_2 inductive constructor recursor recursor axiom - - - - - - -",
+      "PARAM occupied shared QueueTree.rec_2 inductive constructor recursor recursor axiom - - - - - - -"
     ], ParameterProbe.queue_cases(occupied: true)
   end
 

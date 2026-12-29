@@ -421,7 +421,11 @@ module ParameterProbe
     rescue MiniLean::Error => e
       raise unless occupied && e.kind == :alreadyDeclared
       env, name = e.kernel_arguments
-      "PARAM occupied #{label} #{name} #{env.contains_constant?('QueueTree.rec_1')}"
+      names = %w[QueueTree QueueTree.mk QueueTree.rec QueueTree.rec_1 QueueTree.rec_2 QueueTree.rec_3
+                 _nested.ProbeBox_1 _nested.ProbeBox_1.mk _nested.List_2 _nested.List_2.rec
+                 _nested.ProbePhantom_2 _nested.List_3.rec]
+      kinds = names.map { |key| env.find_constant(key)&.kind || "-" }
+      "PARAM occupied #{label} #{name} #{kinds.join(' ')}"
     end
   end
 

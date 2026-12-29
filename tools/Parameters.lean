@@ -442,7 +442,18 @@ inductive ProbeBox (α : Type) where
     IO.println s!"PARAM queue {label} {info.numNested} {main.numMotives} {main.numMinors} {String.intercalate " " order}"
     let result := match occupied.addDeclCore 1000000 10000 decl none with
       | .ok _ => "ok"
-      | .error (.alreadyDeclared e n) => s!"{n} {(e.find? `QueueTree.rec_1).isSome}"
+      | .error (.alreadyDeclared e n) =>
+        let names := [`QueueTree, `QueueTree.mk, `QueueTree.rec, `QueueTree.rec_1,
+                      `QueueTree.rec_2, `QueueTree.rec_3, `_nested.ProbeBox_1, `_nested.ProbeBox_1.mk,
+                      `_nested.List_2, `_nested.List_2.rec, `_nested.ProbePhantom_2, `_nested.List_3.rec]
+        let kinds := names.map fun name => match e.find? name with
+          | some (.inductInfo _) => "inductive"
+          | some (.ctorInfo _) => "constructor"
+          | some (.recInfo _) => "recursor"
+          | some (.axiomInfo _) => "axiom"
+          | none => "-"
+          | _ => "other"
+        s!"{n} {String.intercalate " " kinds}"
       | _ => "unexpected"
     IO.println s!"PARAM occupied {label} {result}"
 
