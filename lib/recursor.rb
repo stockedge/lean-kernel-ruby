@@ -274,22 +274,27 @@ module MiniLean
       # リテラルの型名は空の環境でも分かる。型宣言の有無は名前の照合後に調べる。
       matches = projection_index?(index) && head.first == "const" && head[1] == name
       level_params(name) if matches && !@schemes.key?(name) && !@types.key?(head)
-      count, ctor, size, indices = @projections[name]
-      unless matches && ctor && args.size == count + indices && index < size
-        reject(:invalidProj, "invalid projection", name: name, index: index, term: value,
+      invalid = lambda do |message = "invalid projection"|
+        reject(:invalidProj, message, name: name, index: index, term: value,
                projection: proj(name, index, value))
       end
-      # 射影の対象は projection_type で検査済み。ここでは登録済みの
-      # コンストラクタの型を読み、フィールドの並びを調べるだけでよい。
+      count, ctor, _, indices = @projections[name]
+      invalid.call unless matches && ctor && args.size == count + indices
+
+      # Π を一つずつ開く。戻り値の型まで来たら、それ以上のフィールドはない。
+      next_binder = lambda do |remaining|
+        binder = whnf(remaining, ctx)
+        invalid.call unless binder.first == "pi"
+        binder
+      end
       type = lookup(const(ctor, *head[2]), infer_only: true)
-      args.take(count).each { |arg| type = substitute(whnf(type, ctx)[2], arg) }
+      args.take(count).each { |arg| type = substitute(next_binder.call(type)[2], arg) }
       proof = Levels.zero?(known_sort(subject_type, ctx))
       (0..index).each do |i|
-        _, field, rest = whnf(type, ctx)
+        _, field, rest = next_binder.call(type)
         # 後続の型が先行フィールドを使うとき、その射影も正当でなければならない。
         if proof && (i == index || uses_binder?(rest)) && !Levels.zero?(known_sort(field, ctx))
-          reject(:invalidProj, "data projection from Prop", name: name, index: index, term: value,
-                 projection: proj(name, index, value))
+          invalid.call("data projection from Prop")
         end
         return field if i == index
         type = substitute(rest, proj(name, i, value))

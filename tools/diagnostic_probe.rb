@@ -36,6 +36,8 @@ module DiagnosticProbe
     {
       indexed: ["ProbeIndexed", 0, indexed, n],
       indexedOverflow: ["ProbeIndexed", 1, indexed, n],
+      indexedMax: ["ProbeIndexed", 2**63 - 1, indexed, n],
+      dependentOverflow: ["ProbeDependent", 2, const("ProbeDependent"), eq_zero],
       recursive: ["ProbeLoop", 0, loop_type, loop_type],
       dependent: ["ProbeDependent", 1, const("ProbeDependent"), eq_zero],
       independent: ["ProbeIndependent", 1, const("ProbeIndependent"), eq_zero]

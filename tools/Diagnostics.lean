@@ -156,6 +156,8 @@ private def diagnose (label : String) (decl : Declaration) : CoreM Unit := do
   let eqZero := mkApp3 (mkConst ``Eq [.one]) n z z
   diagnose "indexed" (projection ``ProbeIndexed 0 indexed n)
   diagnose "indexedOverflow" (projection ``ProbeIndexed 1 indexed n)
+  diagnose "indexedMax" (projection ``ProbeIndexed (2^63-1) indexed n)
+  diagnose "dependentOverflow" (projection ``ProbeDependent 2 (mkConst ``ProbeDependent) eqZero)
   diagnose "recursive" (projection ``ProbeLoop 0 loopType loopType)
   diagnose "dependent" (projection ``ProbeDependent 1 (mkConst ``ProbeDependent) eqZero)
   diagnose "independent" (projection ``ProbeIndependent 1 (mkConst ``ProbeIndependent) eqZero)

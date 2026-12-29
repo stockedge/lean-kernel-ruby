@@ -698,6 +698,19 @@ class DiagnosticTest < Minitest::Test
     end
   end
 
+  def test_projection_traverses_only_existing_fields_in_order
+    DiagnosticProbe.install_projection_types(@k)
+    @k.assuming(const("ProbeDependent")) do |proof|
+      # 最後まで進めば範囲外だが、先に証拠からデータを取り出そうとして止まる。
+      error = assert_raises(MiniLean::Error) { @k.infer(proj("ProbeDependent", 2, proof)) }
+      assert_equal :invalidProj, error.kind
+      assert_match(/data projection from Prop/, error.message)
+    end
+    value = app(const("ProbeIndexed.mk"), nat(7))
+    error = assert_raises(MiniLean::Error) { @k.infer(proj("ProbeIndexed", 2**63 - 1, value)) }
+    assert_equal :invalidProj, error.kind
+  end
+
   def test_proof_projection_cannot_expose_a_hidden_witness
     DiagnosticProbe.install_projection_types(@k)
     @k.assuming(const("ProbeDependent")) do |proof|
