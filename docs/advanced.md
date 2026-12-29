@@ -4815,3 +4815,58 @@ flowchart LR
 `Nat.brecOn` を使った定義を読み込む。教材用の `Nat.rec` 版とは
 途中の式や定義の展開回数が異なるため、[公式比較](../tools/CompareNat.lean)
 で照合するのは各例の定義的等価性の判定結果だ。
+
+## 144. 公式の定義で計算が止まった位置を調べる
+
+前章と同じ二つの積を、公式の `Init.Prelude` にある定義で計算する。
+次の例はリポジトリのルートから実行する。Lean は宣言の出力までを担当し、
+Ruby が空の環境から依存先を検査して `Nat.mul` を登録する。
+
+```ruby
+require_relative "tools/module_replay"
+include MiniLean::Terms
+
+rows, = ModuleReplay.export("Init.Prelude")
+kernel = ModuleReplay.checked_environment(rows, roots: ["Nat.mul"])
+kernel.assuming(const("Nat")) do |n|
+  mul = const("Nat.mul")
+  p kernel.kernel_whnf(app(mul, n, nat(0)))
+  term = kernel.kernel_whnf(app(mul, nat(0), n))
+  head, = spine(term)
+  p head.take(3)
+end
+```
+
+出力は順に `["nat", 0]` と `["proj", "PProd", 0]` になる。
+後者の 0 はフィールド番号だ。長い式のうち、`spine` で適用の引数を外し、
+`take(3)` で射影のタグ、型名、番号だけを表示した。
+
+```mermaid
+flowchart TD
+  A["Nat.mul a b"] --> B["Nat.brecOn が b に沿って再帰"]
+  B --> C["PProd の先頭から計算結果を取り出す"]
+  C --> D{"b の形が分かるか"}
+  D -->|"b = 0"| E["初期値の 0 が得られる"]
+  D -->|"b = n で値が未知"| F["組を作る再帰が進まず、射影が残る"]
+```
+
+`Nat.brecOn` は、それまでの計算結果を参照できる再帰の仕組みだ。
+公式の実装は現在の結果と過去の情報を組にして運ぶ。型名 `PProd` は
+その組を表す。途中の式まで観察すると、前章の短い定義と公式の定義が
+どんな経路で同じ判定に到達するかを区別できる。
+
+### 環境を返す条件
+
+[checked_environment](../tools/module_replay.rb) の `roots` には調べたい
+宣言名を渡す。依存先の検査に失敗したり、宣言が欠けていたりすれば例外になる。
+公理は既定で一つも許可しない。必要なら `allowed_axioms` に名前を列挙する。
+この指定は公理の内容を証明するものではない。入力には対象の公式版から
+出力した宣言を使い、宣言名や依存情報が正しいことを前提とする。
+
+### 式全体を照合する
+
+[NatHeadProbe](../tools/nat_head_probe.rb) は 14 操作に対して
+`n`、`Nat.succ n`、0、2 を組み合わせた 9 通りの入力を試す。
+公式の `Kernel.check` と `Kernel.whnf` が返した型と弱頭正規形を
+Ruby の結果と比較する。上の表示例のように先頭だけに切り詰めず、
+束縛名や注釈まで含む木全体が一致することを要求する。

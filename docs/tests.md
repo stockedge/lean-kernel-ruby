@@ -81,6 +81,22 @@ PARAM に続く最初の二つの値は、コンストラクタのパラメー�
 
 [CompareNat.lean](../tools/CompareNat.lean) は自然数変数をラムダで束縛し、Kernel.isDefEq に二つの関数を渡す。左右の項と公式判定を一緒に出力する。Ruby 側で同じ項を型検査し、等価性を比較する。conversion の25行は等しい例17件と等しくない例8件である。[第143章](advanced.md) では変数を含む算術と比較を扱う。最後の2件では、同じ番号の変数を証明と自然数で使い分ける。
 
+## 公式の自然数演算で弱頭正規形を照合する
+
+```sh
+ruby tools/nat_head_probe.rb
+```
+
+Lean 4.37.1 の `Init.Data.Nat` から必要な宣言を取り込む。
+再実行時は同じ版の出力があれば `--reuse` で再利用できる。比較対象の型、
+弱頭正規形、等価判定は毎回 Lean で計算する。
+実測では 361 件の宣言を検査し、53 件の生成物を照合した。依存先の
+公理は `propext` と `Classical.choice` だった。
+成功時は型と弱頭正規形の組が126件、等価判定が25件と表示される。
+後者は教材用環境でも試した同じ25件である。弱頭正規形に差があれば
+`tmp/Nat.mul-nz.json` などに公式版、Ruby 版の順で両方の木を保存する。
+[第144章](advanced.md) では変数を含む掛け算を例に解説する。
+
 ## 相互定義と安全性区分
 
 `ruby tools/safety_probe.rb` で86件を比較する。[Lean 側](../tools/Safety.lean) では Environment.addDeclCore で宣言を登録し、射影には Kernel.check を使う。[Ruby 側](../tools/safety_probe.rb) でも同じ型と本体を組み立てる。射影の6件は[第139章](advanced.md)を参照。

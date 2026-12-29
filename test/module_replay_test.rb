@@ -21,6 +21,29 @@ class ModuleReplayTest < Minitest::Test
       "body" => body, "deps" => deps, "hint" => 0 }
   end
 
+  def test_checked_environment_requires_explicit_permission_for_transitive_axioms
+    metadata = { "unsafe" => false, "partial" => false, "details" => {} }
+    base = row("A", "axiom", sort(1)).merge(metadata)
+    alias_type = row("B", "definition", sort(1), const("A"), ["A"]).merge(metadata, "group" => ["B"])
+    unrelated = row("Unused", "axiom", sort(1)).merge(metadata)
+    rows = [base, alias_type, unrelated].map { |entry| ["Sample", entry] }
+    error = assert_raises(RuntimeError) { ModuleReplay.checked_environment(rows, roots: ["B"]) }
+    assert_equal "unexpected axiom: A", error.message
+    k = ModuleReplay.checked_environment(rows, roots: ["B"], allowed_axioms: ["A"])
+    assert_equal const("A"), k.kernel_whnf(const("B"))
+    assert_nil k.find_constant("Unused")
+  end
+
+  def test_checked_environment_rejects_missing_dependencies_and_invalid_proofs
+    missing = row("B", "definition", sort(1), const("A"), ["A"])
+    invalid = row("B", "theorem", sort(0))
+    [missing, invalid].each do |entry|
+      assert_raises(RuntimeError) do
+        ModuleReplay.checked_environment([["Sample", entry]], roots: ["B"])
+      end
+    end
+  end
+
   def test_auxiliary_origins_do_not_create_declarations
     k = MiniLean::Checker.new(module_names: %w[Base Extra])
     k.record_extra_origin("f._boxed", 1)

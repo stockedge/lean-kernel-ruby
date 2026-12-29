@@ -38,6 +38,23 @@ class ModuleReplay
 
   attr_reader :checker
 
+  # 選択した宣言から再帰的に環境を作る。途中まで登録できた環境は返さない。
+  # 公理を使う場合は、呼び出し元が名前を明示する。
+  def self.checked_environment(rows, roots:, allowed_axioms: [], **options)
+    replay = new(merge_modules(rows), **options)
+    results = replay.run(roots: roots, compare_metadata: true)
+    results.each do |name, (status, detail)|
+      case status
+      when "checked", "generated", "primitive" then next
+      when "assumed"
+        raise "unexpected axiom: #{name}" unless allowed_axioms.include?(name)
+      else
+        raise "#{name}: #{status} #{detail}"
+      end
+    end
+    replay.checker
+  end
+
   # 計算規則の右辺は Signature が比較する。ここでは宣言全体の付加情報を照合する。
   def verify_metadata(entry)
     name = entry.fetch("name")
