@@ -304,9 +304,20 @@ module DiagnosticProbe
     z = nat(0)
     drop = lam(n, z)
     bad = app(drop, var(0))
+    yes = const("Bool.true")
+    ignore = lam(n, yes)
+    mixed = app(const("Nat.add"), var(0), var(1))
+    free = ["fvar", :x]
     cases = { left: [bad, z], right: [z, bad], same: [bad, bad],
               missing: [app(const("Absent"), var(0)), z], let: [bind(n, var(0), z), z],
-              bound: [lam(n, bad), drop], outside: [lam(n, app(drop, var(1))), drop] }
+              bound: [lam(n, bad), drop], outside: [lam(n, app(drop, var(1))), drop],
+              reflectLoose: [app(ignore, var(0)), yes],
+              mulRight: [z, app(const("Nat.mul"), bad, z)],
+              mulLeft: [app(const("Nat.mul"), bad, z), z],
+              reflectOuter: [lam(n, app(ignore, var(1))), ignore],
+              reflectMixed: [lam(n, app(ignore, mixed)), ignore],
+              reflectFree: [app(ignore, free), yes],
+              reflectBoth: [app(ignore, app(free, var(0))), yes] }
     cases.map do |label, (a, b)|
       result = begin
         k.kernel_is_def_eq?(a, b)

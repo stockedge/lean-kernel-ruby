@@ -3050,6 +3050,48 @@ flowchart TD
 引数の中にある範囲外の番号を見逃さないためです。
 [公式版との比較試験](../tools/Diagnostics.lean) の `SCOPEEQ` で結果を追えます。
 
+### 右辺が Bool.true のときは何が変わるか
+
+先ほどの例で、関数が返す値と比較相手を両方とも `Bool.true` に替えてみます。
+通常の比較モードで右辺が `Bool.true` なら、左辺に局所変数がないときに限り、
+型を調べる前に左辺を計算できます。これは命題を計算で証明するときの近道です。
+
+```ruby
+require_relative "lib/prelude"
+include MiniLean::Terms
+k = MiniLean::Prelude.new
+yes = const("Bool.true")
+ignore = lam(const("Nat"), yes)
+left = app(ignore, var(0))
+p k.kernel_whnf(left)               # ["const", "Bool.true", []]
+p k.kernel_is_def_eq?(left, yes)    # true
+begin
+  k.kernel_check(left)
+rescue MiniLean::Error => error
+  puts error.message
+end
+```
+
+最後の行で例外になるのは、`#0` がどの変数も指していないからです。
+この番号は公式版の局所変数 `fvar` には置き換わりません。
+一方、ラムダの本体を比較するために束縛を開くと、その束縛を指す番号は
+公式版では `fvar` になります。Ruby 版は番号を残したまま対応する文脈を持ちます。
+
+```mermaid
+flowchart TD
+  A["局所文脈に変数が一つある"] --> B["部分式の中でさらにラムダを一つ通る"]
+  B --> C["#0 は内側のラムダの引数"]
+  B --> D["#1 は局所文脈の変数"]
+  B --> E["#2 以上は範囲外"]
+  D --> F["局所変数があるので通常の型推論へ"]
+```
+
+同じ部分式に `#1` と `#2` が混ざると、最大の番号だけでは `#1` を見落とします。
+[TermIndex](../lib/term_index.rb) は、範囲外の番号が混ざる場合に
+各変数の位置を調べます。内側の束縛を d 個通り、局所文脈に s 個の変数があれば、
+局所文脈を指す番号 i の条件は `d ≤ i < d + s` です。
+自然数演算を定義の展開より先に計算するかどうかも、この判定を使います。
+
 ## 90. 注釈は式の形に含め、変数は本体だけで数える
 
 公式モジュールから読み込んだ `Nat.add` の引数には `borrowed` 注釈が付く。

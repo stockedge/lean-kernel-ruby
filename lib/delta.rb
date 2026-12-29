@@ -139,7 +139,7 @@ module MiniLean
           if (x = predecessor(left)) && (y = predecessor(right))
             return NextPair.new(x, y)
           end
-          if @eager_reduce || !(@comparisons.has_local?(left) || @comparisons.has_local?(right))
+          if @eager_reduce || !(@comparisons.has_local?(left, ctx) || @comparisons.has_local?(right, ctx))
             # 計算後も同じ比較を続ける。途中の組は成功キャッシュに登録しない。
             return NextPair.new(x, right) if (x = literal_call(f, xs, ctx))
             return NextPair.new(left, y) if (y = literal_call(g, ys, ctx))

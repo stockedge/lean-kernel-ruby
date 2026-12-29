@@ -154,7 +154,7 @@ module MiniLean
       quick = quick_compare(left, right, ctx)
       return quick unless quick.nil?
 
-      if bool_true_constant?(right) && (@eager_reduce || !@comparisons.has_local?(left))
+      if bool_true_constant?(right) && (@eager_reduce || !@comparisons.has_local?(left, ctx))
         return true if bool_true_constant?(whnf(left, ctx))
       end
       proof_result = compare_proofs(left, right, ctx)

@@ -15,7 +15,10 @@ class DiagnosticTest < Minitest::Test
     assert_equal [
       "SCOPEEQ left #{loose}", "SCOPEEQ right true", "SCOPEEQ same true",
       "SCOPEEQ missing #{loose}", "SCOPEEQ let #{loose}",
-      "SCOPEEQ bound true", "SCOPEEQ outside #{loose}"
+      "SCOPEEQ bound true", "SCOPEEQ outside #{loose}",
+      "SCOPEEQ reflectLoose true", "SCOPEEQ mulRight true", "SCOPEEQ mulLeft #{loose}",
+      "SCOPEEQ reflectOuter true",
+      "SCOPEEQ reflectMixed #{loose}", "SCOPEEQ reflectFree true", "SCOPEEQ reflectBoth #{loose}"
     ], DiagnosticProbe.scope_cases
 
     n = const("Nat")

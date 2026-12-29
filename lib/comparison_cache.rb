@@ -53,7 +53,7 @@ module MiniLean
 
     def remember_closed(term, depth) = @index.remember_closed(term, depth)
     def loose_variable?(term, depth) = @index.loose_variable?(term, depth)
-    def has_local?(term) = @index.has_local?(term)
+    def has_local?(term, context) = @index.has_local?(term, context.size)
 
     def known_type(term, context)
       # 深い証明の推論では、閉じた式ごとに補助メソッドのフレームを残さない。

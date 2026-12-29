@@ -230,9 +230,19 @@ def CountOuter := CountAlias
   let wrap := fun e => mkLambda `y .default n e
   let missing := mkApp (mkConst `Absent) (mkBVar 0)
   let unused := mkLet `x n (mkBVar 0) z
+  let yes := mkConst ``Bool.true
+  let ignore := mkLambda `x .default n yes
+  let outside := mkApp ignore (mkBVar 1)
+  let mixed := mkApp ignore (mkApp2 (mkConst ``Nat.add) (mkBVar 0) (mkBVar 1))
   for (label, a, b) in [("left", bad, z), ("right", z, bad), ("same", bad, bad),
       ("missing", missing, z), ("let", unused, z), ("bound", wrap bad, drop),
-      ("outside", wrap (mkApp drop (mkBVar 1)), drop)] do
+      ("outside", wrap (mkApp drop (mkBVar 1)), drop),
+      ("reflectLoose", mkApp ignore (mkBVar 0), yes),
+      ("mulRight", z, mkApp2 (mkConst ``Nat.mul) bad z),
+      ("mulLeft", mkApp2 (mkConst ``Nat.mul) bad z, z),
+      ("reflectOuter", wrap outside, ignore), ("reflectMixed", wrap mixed, ignore),
+      ("reflectFree", mkApp ignore (mkFVar ⟨`x⟩), yes),
+      ("reflectBoth", mkApp ignore (mkApp (mkFVar ⟨`x⟩) (mkBVar 0)), yes)] do
     let result := match Kernel.isDefEq env {} a b with
       | .ok v => toString v
       | .error (.other msg) => msg

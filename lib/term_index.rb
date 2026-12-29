@@ -80,10 +80,14 @@ module MiniLean
       @contexts[context] ||= (@next_context += 1)
     end
 
-    # Ruby の束縛変数も、現在の式の外を指せば公式版の局所変数に相当する。
-    def has_local?(term)
+    # 公式版では、開いた束縛に対応する番号だけが fvar に置き換わる。
+    def has_local?(term, context_size = nil)
       index = id(term)
-      @ranges[index].positive? || @has_fvar[index]
+      return true if @has_fvar[index]
+      return false if @ranges[index].zero? || context_size == 0
+      return true if context_size.nil? || @ranges[index] <= context_size
+
+      references_context?(term, context_size)
     end
 
     def closed_at?(term, depth)
@@ -108,6 +112,28 @@ module MiniLean
     end
 
     private
+
+    # 範囲外の番号が混じる場合だけ、最大の番号以外も調べる。
+    # 内側で d 個の束縛を通ったとき、文脈を指す番号は d から d + size - 1。
+    def references_context?(root, size)
+      pending = [[root, 0]]
+      seen = {}
+      until pending.empty?
+        term, depth = pending.pop
+        index = id(term)
+        needed = @ranges[index] - depth
+        next if needed <= 0
+        return true if needed <= size
+
+        key = [index, depth]
+        next if seen[key]
+        seen[key] = true
+        Terms::VARIABLE_CHILDREN[term.first]&.each do |position, increment|
+          pending << [term[position], depth + increment]
+        end
+      end
+      false
+    end
 
     # 推論・簡約結果を共有するときに表示名を除く。let の nondep は残す。
     # 不正な引数指定を正しい式と同じキーにすると、入力検査を飛ばしてしまう。

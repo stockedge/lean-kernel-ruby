@@ -116,6 +116,19 @@ class SharingTest < Minitest::Test
     end
   end
 
+  def test_only_variables_in_scope_count_as_locals
+    index = MiniLean::TermIndex.new
+    n = const("Nat")
+    refute index.has_local?(var(0), 0)
+    assert index.has_local?(["fvar", :x], 0)
+    refute index.has_local?(lam(n, app(var(0), var(2))), 1)
+    assert index.has_local?(lam(n, app(var(1), var(2))), 1)
+    # 同じ部分式でも、束縛の内側では番号の指す先が異なる。
+    shared = app(var(0), var(3))
+    assert index.has_local?(app(shared, lam(n, shared)), 1)
+    refute index.has_local?(bind(n, var(2), shared), 1)
+  end
+
   def test_local_variables_for_eager_reduction
     index = MiniLean::TermIndex.new
     n = const("Nat")
