@@ -44,6 +44,20 @@ class ContextTest < Minitest::Test
     refute @k.equal_terms?(x, nat(0))
   end
 
+  def test_recursor_level_count_in_both_reduction_paths
+    n = const("Nat")
+    step = lam(n, lam(n, var(0)))
+    [false, true].each do |lean_nat|
+      k = MiniLean::Checker.new(lean_nat: lean_nat)
+      k.inductive({ "Nat" => [sort(1), { "Nat.zero" => n, "Nat.succ" => pi(n, n) }] })
+      [[], [1], [1, 0]].each do |levels|
+        rec = app(const("Nat.rec", *levels), lam(n, n), nat(9), step)
+        term = app(rec, nat(0))
+        assert_equal levels.size == 1 ? nat(9) : term, k.kernel_whnf(term)
+      end
+    end
+  end
+
   def test_proof_structure_eta
     truth = @k.declare("Truth", sort(0))
     box = const("ProofBox")

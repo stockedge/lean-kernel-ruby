@@ -41,6 +41,20 @@ axiom boxed : ProofBox
   let branch := mkLambda `h .default (mkConst ``True) (mkRawNatLit 9)
   let term := mkApp3 (mkConst ``ProofBox.rec [.one]) boxMotive branch (mkConst ``boxed)
   IO.println s!"MAJOR box {(Kernel.whnf env {} term).toOption == some (mkRawNatLit 9)}"
+  let z := mkRawNatLit 0
+  let nine := mkRawNatLit 9
+  let step := mkLambda `x .default n (mkLambda `r .default n (mkBVar 0))
+  for us in [[], [Level.one], [.one, .zero]] do
+    let cases := [("nat", mkApp4 (mkConst ``Nat.rec us) (mkLambda `x .default n n) nine step z),
+                  ("k", mkApp4 (mkConst ``AtZero.rec us) motive nine z (mkConst ``zeroProof)),
+                  ("eta", mkApp3 (mkConst ``ProofBox.rec us) boxMotive branch (mkConst ``boxed)),
+                  ("ctor", mkApp3 (mkConst ``ProofBox.rec us) boxMotive branch
+                    (mkApp (mkConst ``ProofBox.mk) (mkConst ``True.intro)))]
+    for (label, e) in cases do
+      let answer := match Kernel.whnf env {} e with
+        | .ok v => if v == nine then "nine" else if v == e then "stuck" else "other"
+        | .error _ => "error"
+      IO.println s!"MAJOR levels {label} {us.length} {(Kernel.check env {} e).isOk} {answer}"
 
 private def compare (env : Environment) (label : String) (a b : Expr) : IO Unit := do
   let result := match Kernel.isDefEq env {} a b with

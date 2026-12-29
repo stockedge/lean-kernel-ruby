@@ -133,6 +133,12 @@ module MiniLean
       close(prefix + branch.fields, result, "lam")
     end
 
+    # whnf は型検査を経ずに呼べる。宇宙引数がそろわない規則は適用しない。
+    def recursor_levels_match?(head)
+      name, levels = head[1], head[2]
+      @recursors.key?(name) && @schemes.fetch(name).first.size == levels.size
+    end
+
     def reduce_recursor(head, args, ctx)
       rec = @recursors.fetch(head[1])
       return unless args.size == rec.arity
@@ -140,6 +146,7 @@ module MiniLean
       subject = args.last
       type = known_type(subject, ctx)
       if rec.k && k_constructor_matches?(type, record, rec.rules.keys.first, rec.parameters, ctx)
+        return unless recursor_levels_match?(head)
         return args[rec.prefix - 1]
       end
       # 証明を展開せずに、構成子の形または構造体の η 規則を使う。
@@ -159,6 +166,7 @@ module MiniLean
       else
         return
       end
+      return unless recursor_levels_match?(head)
       arguments = args.take(rec.prefix) + fields
       body = rule.fetch(:rhs)
       arguments.size.times { body = body.fetch(2) }

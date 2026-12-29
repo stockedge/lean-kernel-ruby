@@ -196,7 +196,7 @@ module MiniLean
           if head[1] == "Nat.rec" && args.size >= 4
             fn = app(head, *args.take(3))
             n = whnf(args[3], ctx)
-            result = nat_step(fn, args[1], args[2], n)
+            result = nat_step(head, fn, args[1], args[2], n)
             # 分岐を選べないとき、調査用に展開した主引数を元の式へ書き戻さない。
             return term unless result
             term = app(result, *args.drop(4))
@@ -228,9 +228,9 @@ module MiniLean
         whnf(substitute(body, arg), ctx) # β
       in ["app", ["const", "Nat.add", []], x]
         reduce_add(x, arg, ctx)
-      in ["app", ["app", ["app", ["const", "Nat.rec", _], _], zero], step]
+      in ["app", ["app", ["app", ["const", "Nat.rec", _] => head, _], zero], step]
         n = whnf(arg, ctx)
-        result = nat_step(fn, zero, step, n)
+        result = nat_step(head, fn, zero, step, n)
         result ? whnf(result, ctx) : app(fn, arg)
       else
         term = app(fn, arg)
@@ -341,7 +341,8 @@ module MiniLean
     end
 
     # ι：自然数の再帰子に、初期値と一段分の関数を渡す。
-    def nat_step(fn, zero, step, n)
+    def nat_step(head, fn, zero, step, n)
+      return unless recursor_levels_match?(head)
       prev = predecessor(n)
       return unless prev || nat_zero?(n)
 

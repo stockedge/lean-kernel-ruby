@@ -90,6 +90,28 @@ module DefEqProbe
     boxed = k.declare("boxed", box)
     term = app(const("ProofBox.rec", 1), lam(box, n), lam(truth, nat(9)), boxed)
     rows << "MAJOR box #{k.kernel_whnf(term) == nat(9)}"
+    intro = k.declare("True.intro", truth)
+    step = lam(n, lam(n, var(0)))
+    [[], [1], [1, 0]].each do |levels|
+      box_rec = app(const("ProofBox.rec", *levels), lam(box, n), lam(truth, nat(9)))
+      terms = {
+        nat: app(const("Nat.rec", *levels), lam(n, n), nat(9), step, nat(0)),
+        k: app(const("AtZero.rec", *levels), motive, nat(9), nat(0), const("zeroProof")),
+        eta: app(box_rec, boxed), ctor: app(box_rec, app(const("ProofBox.mk"), intro))
+      }
+      terms.each do |label, expr|
+        checked = begin
+          k.infer(expr)
+          true
+        rescue MiniLean::Error
+          false
+        end
+        value = k.kernel_whnf(expr)
+        answer = value == nat(9) ? "nine" : (value == expr ? "stuck" : "other")
+        rows << "MAJOR levels #{label} #{levels.size} #{checked} #{answer}"
+      end
+    end
+    rows
   end
 
   def compare
