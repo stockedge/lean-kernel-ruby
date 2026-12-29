@@ -8111,8 +8111,8 @@ Ruby 版は [EnvExtension](../lib/extensions.rb) の登録先を `Checker.new` �
 | `:local` | する | しない | 任意 |
 | `:sync` | する | する | 不可 |
 
-この表は同期的に宣言を追加する場合の動作です。拡張を `.olean` に保存して
-再読み込みする機能は未対応です。カーネルの宣言は
+この表は同期的に宣言を追加する場合の動作です。
+[永続拡張の保存と復元](persistent_extensions.md) も参照してください。カーネルの宣言は
 [公式形式で保存して再検査](olean.md)できます。
 
 `ruby tools/extension_probe.rb` は [Lean の初期化モジュール](../tools/ExtensionSetup.lean) を

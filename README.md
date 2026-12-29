@@ -7,6 +7,7 @@ Ruby の配列とパターンマッチで、証明項を検査する仕組みを
 
 空の環境から宣言を検査する場合は `MiniLean::Checker.new` を使います。
 [Ruby で作った宣言を Lean から import する手順](docs/olean.md) では、公式形式の `.olean` への保存と再検査を試せます。
+[環境拡張の図解](docs/persistent_extensions.md) では、章番号を付けた教材を例に、公開範囲と import の関係を追います。
 教材用の `MiniLean::Prelude.new` は [Nat.rec で定義した加算](docs/advanced.md#187-加算の再帰を式として読む) を登録します。
 [公理だけの環境で証明の判定が変わる例](docs/advanced.md#186-加算の型だけでどこまで証明できるか) で違いを確認できます。
 

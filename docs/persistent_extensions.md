@@ -1,0 +1,93 @@
+# 宣言に付けたメモを別のモジュールで読む
+
+型検査に成功した宣言に、教材の章番号を付けたいとします。章番号は宣言の型に影響しません。
+このような追加情報を環境に持たせるのが環境拡張です。ここでは Ruby の Hash を
+Lean の `PersistentEnvExtension` に渡し、別のプロセスで取り出します。
+
+## 環境を分岐する
+
+リポジトリの直下から次の Ruby コードを実行します。Lean 4.37.1 を使います。
+
+```ruby
+require_relative "tools/olean"
+
+notes = MiniLean::PersistentEnvExtension.new("Guide.Chapters")
+base = MiniLean::Checker.new(extensions: [notes])
+first = notes.add_entry(base, { "chapter" => 1 })
+draft = notes.add_entry(first, { "chapter" => 2 }, visibility: :private)
+
+p notes.entries(base)  # []
+p notes.entries(first) # [{"chapter"=>1}]
+p notes.entries(draft) # [{"chapter"=>1}, {"chapter"=>2}]
+
+Dir.mktmpdir do |dir|
+  path = MiniLean::Olean.write(draft, File.join(dir, "Guide.olean"),
+                              module_name: "Guide", exports: {})
+  reader = MiniLean::PersistentEnvExtension.new("Guide.Chapters")
+  env = MiniLean::Olean.read(path, view: :exported, extensions: [reader])
+  p reader.get_module_entries(env, "Guide") # [{"chapter"=>1}]
+end
+```
+
+```mermaid
+flowchart LR
+  B["base 空"] --> F["first 第1章"]
+  F --> D["draft 第1章と第2章"]
+  F --> A["別の分岐にも第1章が残る"]
+  D --> P["公開用 第1章"]
+  D --> S["サーバー用 第1章"]
+  D --> I["内部用 第1章と第2章"]
+```
+
+`add_entry` は追加後の環境を返します。配列や Hash の中身もコピーして凍結するため、
+元の Hash を書き換えても保存内容は変わりません。同じ環境の中では拡張オブジェクトが鍵です。
+ファイルを越えるときは登録名が鍵になるので、読み手は同名の拡張を新しく登録できます。
+
+## 公開範囲を選ぶ
+
+`exports: {}` は公開する宣言がゼロの分割モジュールを作ります。
+拡張の各記録は宣言とは別に、次の表に従って振り分けます。
+
+|追加時の visibility|公開用|サーバー用|内部用|
+|---|---|---|---|
+|exported（既定）|含む|含む|含む|
+|server|含まない|含む|含む|
+|private|含まない|含まない|含む|
+
+**単一ファイルで保存すると全記録が入ります。** 公開用だけを配布するときは分割保存し、
+`.server` と `.private` を配布対象から外します。公開範囲は暗号化やアクセス制御を提供しません。
+
+## 親の記録を二度保存しない仕組み
+
+```mermaid
+flowchart TD
+  N["Notes の記録 A, B"] --> M["imported の Notes 欄"]
+  X["Child で C を追加"] --> L["local に C"]
+  M --> E["entries は A, B, C"]
+  L --> E
+  L --> W["Child.olean に C と Notes への参照を保存"]
+  W --> R["再読込後の imported"]
+  N --> R
+```
+
+`imports: ["Notes"]` を指定すると、子は自分が追加した C だけを書き出します。
+読み込み時には親と子が別々のキーに入ります。`get_module_entries` は読み込んだモジュール別に、
+`entries` は読み込んだ分と手元で追加した分を合わせて返します。
+依存先を指定せず一つにまとめて保存した場合は、親の分も新しいモジュールの記録になります。
+
+## 実装を追う順番
+
+1. [Ruby の状態管理](../lib/persistent_extension.rb) で、追加と復元が更新する欄を見比べます。
+2. [extension_rows](../tools/olean.rb) が登録名、公開範囲、値を JSON 配列の文字列にします。Hash のキーは文字列に限ります。
+3. [Lean 側の登録](../tools/RubyEntries.lean) で、各文字列を配列に追加します。
+   `addImportedFn` が空配列を返すのは、親の記録を子の出力に混ぜないためです。
+   親の記録は公式 API の `getModuleEntries` で読めます。
+4. [比較テスト](../tools/persistent_extension_probe.rb) では、Lean から公開用の記録を直接取り出し、Ruby では全範囲と親子関係を確認します。
+
+```sh
+ruby -r ./tools/persistent_extension_probe -e 'PersistentExtensionProbe.compare'
+```
+
+この形式で復元できるのは `MiniLean.RubyEntriesV1` に登録した JSON の記録です。
+任意の Lean 拡張の型や初期化処理、通常の Ruby の `EnvExtension` の状態は復元しません。
+Lean 側で型情報を消去した配列を登録名に基づいて読み戻すため、信頼できる同じ環境のファイルだけを使用してください。
