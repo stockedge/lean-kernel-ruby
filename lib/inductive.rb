@@ -67,12 +67,15 @@ module MiniLean
     # 簡約や入れ子の展開で消える出現も、元の宣言の段階で検査する。
     def check_uniform_occurrences(families, count, levels)
       raise Error, "invalid parameter count" unless count.is_a?(Integer) && count >= 0
+      raise Error, "invalid inductive datatype, number of parameters is too big" if count >= (1 << 63)
       stack = []
       names = {}
       families.each do |name, (_, constructors)|
         names[name] = true
         constructors.each { |_, type| stack << [type, 0] }
       end
+      # スタックから取り出す順序を、宣言の記述順に合わせる。
+      stack.reverse!
       seen = {}
       until stack.empty?
         term, depth = stack.pop
@@ -82,18 +85,20 @@ module MiniLean
         head, args = spine(term)
         if head.first == "const" && names.key?(head[1])
           # 先頭の共通引数は外側の束縛を順に指す。残る添字の中も調べる。
-          raise Error, "nonuniform universe levels" unless head[2] == levels
-          valid = depth >= count && args.size >= count &&
+          valid = head[2] == levels && depth >= count && args.size >= count &&
                   count.times.all? { |i| args[i] == var(depth - 1 - i) }
-          raise Error, "nonuniform parameters" unless valid
+          unless valid
+            raise Error, "invalid occurrence of datatype '#{head[1]}' being declared: " \
+                         "it must be applied to the parameters and universe levels of the mutual declaration"
+          end
           args = args.drop(count)
         end
-        args.each { |arg| stack << [arg, depth] }
+        args.reverse_each { |arg| stack << [arg, depth] }
         case head
         in ["pi" | "lam", domain, body, *]
-          stack << [domain, depth] << [body, depth + 1]
+          stack << [body, depth + 1] << [domain, depth]
         in ["let", type, value, body, *]
-          stack << [type, depth] << [value, depth] << [body, depth + 1]
+          stack << [body, depth + 1] << [value, depth] << [type, depth]
         in ["proj", _, _, body]
           stack << [body, depth]
         in ["mdata", _, body]
@@ -151,7 +156,7 @@ module MiniLean
           raise Error, "duplicate constructor name '#{name}'" if seen.key?(name)
           seen[name] = true
           check_name(name)
-          universe(type)
+          infer(type)
           family.cases << analyze_branch(group, family, params, name, type, levels)
           pending << [name, type]
         end
@@ -168,19 +173,21 @@ module MiniLean
         raise Error, "invalid empty (mutual) inductive datatype declaration, it must contain at least one inductive type."
       end
       # 入れ子の展開に使う最初の型のパラメータは、簡約前から Π である必要がある。
-      params = telescope(families.first.last.first).first.take(count)
-      unless params.size == count
+      binders = telescope(families.first.last.first).first
+      # Windows の Array#take は 63 ビットの個数を受け取れない場合がある。
+      if count > binders.size
         raise Error, "invalid inductive datatype declaration, incorrect number of parameters"
       end
+      params = binders.take(count)
       result_level = nil
       group = families.map do |name, (type, _)|
         check_name(name)
         check_name("#{name}.rec")
-        universe(type) # 相互参照はコンストラクタからのみ許す
+        infer(type) # 相互参照はコンストラクタからのみ許す
         # 型の照合時には、共通パラメータを含む各 Π を弱頭簡約で見つける。
         rest = open_params(type, params, family_header: true)
         indices, result = telescope(rest) { |part| whnf(part) }
-        raise Error, "family must end in Sort" unless result.first == "sort"
+        reject(:typeExpected, "expected a type", term: result) unless result.first == "sort"
         result_level ||= result.last
         unless Levels.equal?(result.last, result_level)
           raise Error, "mutually inductive types must live in the same universe"
@@ -191,7 +198,7 @@ module MiniLean
       [group, params]
     end
 
-    def open_params(type, params, family_header: false)
+    def open_params(type, params, family_header: false, constructor: nil, check_domains: true)
       params.each_with_index do |(x, domain), i|
         type = whnf(type) if family_header
         unless type.first == "pi"
@@ -199,12 +206,15 @@ module MiniLean
           raise Error, "invalid inductive datatype declaration, incorrect number of parameters"
         end
         # 先行引数を束縛し直すと、依存する型も通常の等価判定に渡せる。
-        unless type[1] == domain
+        if check_domains && type[1] != domain
           prefix = params.take(i)
           actual = close(prefix, type[1])
           expected = close(prefix, domain)
           unless equal_terms?(actual, expected)
             raise Error, "parameters of all inductive datatypes must match" if family_header
+            if constructor
+              raise Error, "arg ##{i + 1} of '#{constructor}' does not match inductive datatypes parameters'"
+            end
             raise Error, "parameter mismatch"
           end
         end
@@ -213,10 +223,26 @@ module MiniLean
       type
     end
 
+    # 名前の出現だけを見るので、同じ部分式は束縛の深さが違っても一度でよい。
+    # 注釈のデータや宇宙レベルは式の子ではない。
+    def each_subterm(tree)
+      stack = [tree]
+      seen = {}.compare_by_identity
+      until stack.empty?
+        term = stack.pop
+        next if seen[term]
+        seen[term] = true
+        yield term
+        children = Terms::VARIABLE_CHILDREN[term.first]
+        children&.reverse_each { |index, _| stack << term[index] }
+      end
+    end
+
     def occurs?(tree, group)
-      return false unless tree.is_a?(Array)
-      return group.any? { |f| f.name == tree[1] } if tree.first == "const"
-      tree.any? { |child| occurs?(child, group) }
+      each_subterm(tree) do |term|
+        return true if term.first == "const" && group.any? { |family| family.name == term[1] }
+      end
+      false
     end
 
     def family_use(term, group, params, levels)
@@ -228,7 +254,7 @@ module MiniLean
         next if args.size < size
         next unless app(head, *args.take(args.size - size)) == family.specialization
         indices = args.last(size)
-        return nil if occurs?(indices, group)
+        return nil if indices.any? { |index| occurs?(index, group) }
         return [family, indices]
       end
       target = group.find { |f| head == const(f.name, *levels) }
@@ -236,7 +262,7 @@ module MiniLean
       # 戻り値では型の比較と異なり、同じ変数そのものを要求する。
       return nil unless args.take(params.size) == params.map(&:first)
       indices = args.drop(params.size)
-      return nil if occurs?(indices, group)
+      return nil if indices.any? { |index| occurs?(index, group) }
       [target, indices]
     end
 
@@ -253,7 +279,7 @@ module MiniLean
 
     def analyze_branch(group, owner, params, name, type, levels)
       declared_domains = []
-      fields, result = telescope(open_params(type, params)) do |part|
+      fields, result = telescope(open_params(type, params, constructor: name)) do |part|
         declared_domains << part[1] if part.first == "pi"
         part
       end

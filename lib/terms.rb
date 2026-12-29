@@ -57,6 +57,13 @@ module MiniLean
     }.freeze
 
     def map_vars(root, depth = 0, memo = {})
+      rewrite_atoms(root, depth, memo) do |term, current|
+        term.first == "var" ? yield(term[1], current) : term
+      end
+    end
+
+    # 変数の代入と、局所変数を束縛する操作で同じ反復走査を使う。
+    private def rewrite_atoms(root, depth, memo)
       stack = [[root, depth, false]]
       until stack.empty?
         term, current, rebuild = stack.pop
@@ -67,11 +74,9 @@ module MiniLean
         children = VARIABLE_CHILDREN[term.first]
         if memo[:skip_bound] && @comparisons&.closed_at?(term, current)
           layer[term] = term
-        elsif term.first == "var"
-          result = yield term[1], current
-          layer[term] = result == term ? term : result
         elsif !children
-          layer[term] = term
+          result = yield term, current
+          layer[term] = result == term ? term : result
         elsif rebuild
           layer[term] = rebuild_children(term, children, current, memo)
           # 非ゼロの shift が何も変えなければ、外側の変数を参照していない。

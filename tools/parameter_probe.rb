@@ -19,7 +19,7 @@ module ParameterProbe
     checker.inductive({ "ProbeFamily" => [family, { "ProbeFamily.mk" => ctor }] }, parameters: 2)
     true
   rescue MiniLean::Error => e
-    raise unless e.message == "nonuniform parameters" || e.message == "parameter mismatch"
+    raise unless e.message.start_with?("invalid occurrence of datatype 'ProbeFamily'")
     false
   end
 
@@ -48,7 +48,9 @@ module ParameterProbe
                   lam(sort(:u), lam(var(0), var(1))))
     annotated = app(const("outParam", 1), pi(n, t))
     optional = app(const("optParam", 1), n, app(lam(u, nat(0)), t))
+    deep = 2048.times.reduce(t) { |body, _| ["mdata", { flag: true }, body] }
     fields = {
+      deep: [deep, t], deepNegative: [pi(deep, n), t],
       annotated: [annotated, t], optional: [optional, t],
       wrapped: [app(wrapper, t), t], negative: [pi(t, n), t], erased: [erased, t],
       negativeErased: [pi(erased, n), t], universe: [u, t], wrong: [n, n],
@@ -58,7 +60,7 @@ module ParameterProbe
       family = [u, { "FieldTree.mk" => pi(n, pi(field, result)) }]
       [false, true].map do |flag|
         prefix = "PARAM field #{label} #{flag}"
-        checked = k.add_decl_core(:inductive, families: { "FieldTree" => family }, unsafe: flag)
+        checked = k.add_decl_core(:inductive, families: { "FieldTree" => family }, unsafe: flag, max_rec_depth: 100_000)
         branch = checked.find_constant("FieldTree.rec").type[2][1]
         info = checked.find_constant("FieldTree").details
         "#{prefix} ok #{telescope(branch).first.size} #{info[:recursive]} #{info[:reflexive]}"
@@ -200,6 +202,33 @@ module ParameterProbe
     false
   end
 
+  def invalid_cases
+    n = const("Nat")
+    family = pi(n, sort(1))
+    bad, other = const("Bad"), const("Other")
+    cases = {
+      maxSmall: [(1 << 63) - 1, sort(1)], large: [1 << 63, sort(1)],
+      end: [0, n], endIndex: [0, pi(n, n)],
+      domain: [1, family, pi(const("Bool"), n)],
+      unknownBeforeDomain: [1, family, pi(const("Bool"), const("Absent"))],
+      levels: [0, sort(1), const("Bad", 0)], missing: [1, family, pi(n, bad)],
+      firstField: [1, family, pi(n, pi(bad, other)), true],
+      firstApp: [1, family, pi(n, app(bad, other)), true],
+      reserved: [0, sort(1), const("_nested.Hidden")]
+    }
+    parent = MiniLean::Prelude.new
+    cases.map do |label, (count, header, signature, mutual)|
+      constructors = signature ? { "Bad.mk" => signature } : {}
+      group = { "Bad" => [header, constructors] }
+      group["Other"] = [family, {}] if mutual
+      parent.add_decl_core(:inductive, families: group, parameters: count)
+      raise "accepted invalid declaration: #{label}"
+    rescue MiniLean::Error => e
+      result = e.kind == :other ? "other #{e.message}" : e.kind
+      "PARAM invalid #{label} #{result}"
+    end
+  end
+
   def compare
     require "open3"
     out, status = Open3.capture2e("lean", File.join(__dir__, "Parameters.lean"))
@@ -210,6 +239,7 @@ module ParameterProbe
     end
     [false, true].each { |d| expected << "PARAM mutual #{d} #{mutual?(d)}" }
     expected.concat(header_cases)
+    expected.concat(invalid_cases)
     expected.concat(field_cases)
     [%i[u], %i[u u_1], %i[result], %i[succ max imax], %i[u u]].each do |params|
       expected << "PARAM fresh #{params.join(',')} #{fresh_level(params)}"

@@ -17,7 +17,8 @@ module MiniLean
       add_container_group(container, containers) if container
       families.each do |_, (_, constructors)|
         constructors.each do |_, signature|
-          find_containers(open_params(signature, params), parents, containers)
+          # この段階では先頭の Π を開くだけ。引数型の照合は構成子の型検査後に行う。
+          find_containers(open_params(signature, params, check_domains: false), parents, containers)
         end
       end
       # Array T のコンストラクタには List T が現れる。新しく見つけた
@@ -42,12 +43,13 @@ module MiniLean
 
     # 外側から探索する。List (List T) には別々の motive が二つ要る。
     def find_containers(term, parents, found)
-      return unless term.is_a?(Array) && occurs?(term, parents)
-      head, args = spine(term)
-      if head.first == "const" && @containers.key?(head[1])
-        add_container_group(term, found) if args.size == @containers.fetch(head[1]).arity
+      each_subterm(term) do |node|
+        next unless node.first == "app"
+        head, args = spine(node)
+        next unless head.first == "const"
+        next unless @containers[head[1]]&.arity == args.size
+        add_container_group(node, found) if occurs?(node, parents)
       end
-      term.drop(1).each { |child| find_containers(child, parents, found) }
     end
 
     # 親のフィールドに OddBag しか現れなくても、EvenBag の分岐が必要になる。

@@ -26,20 +26,8 @@ module MiniLean
     end
 
     def abstract_local(term, x, depth = 0)
-      return var(depth) if term == x
-      case term
-      in ["pi" | "lam" => tag, a, b, *]
-        [tag, abstract_local(a, x, depth), abstract_local(b, x, depth + 1), *term.drop(3)]
-      in ["app", f, a]
-        app(abstract_local(f, x, depth), abstract_local(a, x, depth))
-      in ["mdata", data, body]
-        ["mdata", data, abstract_local(body, x, depth)]
-      in ["proj", name, i, t]
-        proj(name, i, abstract_local(t, x, depth))
-      in ["let", a, v, b, *]
-        bind(abstract_local(a, x, depth), abstract_local(v, x, depth),
-             abstract_local(b, x, depth + 1), name: term[4], nondep: term[5])
-      else term
+      rewrite_atoms(term, depth, {}) do |atom, current|
+        atom == x ? var(current) : atom
       end
     end
 

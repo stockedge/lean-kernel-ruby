@@ -38,7 +38,11 @@ axiom FieldWrapper : Type → Type
   let annotated := mkApp (mkConst ``outParam [.one]) (bindParam n t)
   let defaultVal := mkApp (mkLambda `a .default u (mkRawNatLit 0)) t
   let optional := mkApp2 (mkConst ``optParam [.one]) n defaultVal
+  let mut deep := t
+  for _ in [:2048] do
+    deep := .mdata ⟨[(`flag, .ofBool true)]⟩ deep
   for (label, field, result) in [("wrapped", mkApp (mkConst ``FieldWrapper) t, t),
+      ("deep", deep, t), ("deepNegative", bindParam deep n, t),
       ("annotated", annotated, t), ("optional", optional, t),
       ("negative", bindParam t n, t), ("erased", erased, t),
       ("negativeErased", bindParam erased n, t), ("universe", u, t),
@@ -46,7 +50,7 @@ axiom FieldWrapper : Type → Type
     let ctor := Constructor.mk `FieldTree.mk (bindParam n (bindParam field result))
     for flag in [false, true] do
       let decl := Declaration.inductDecl [] 0 [⟨`FieldTree, u, [ctor]⟩] flag
-      let answer := match env.addDeclCore 1000000 1000 decl none with
+      let answer := match env.addDeclCore 1000000 100000 decl none with
         | .ok checked =>
           match checked.find? `FieldTree.rec, checked.find? `FieldTree with
           | some info, some (.inductInfo family) =>
@@ -198,3 +202,35 @@ private def mutualProbe (different : Bool) : CoreM Unit := do
     let family := InductiveType.mk `BranchAt (bindParam n (mkSort .one)) [ctor]
     let decl := Declaration.inductDecl [] 0 [family] false
     IO.println s!"PARAM nestedIndex {label} {(env.addDeclCore 1000000 1000 decl none).isOk}"
+
+-- 同時に複数の誤りがある場合も、最初の診断を照合する。
+#eval show CoreM Unit from do
+  let env := (← getEnv).toKernelEnv
+  let n := mkConst ``Nat
+  let type := mkSort .one
+  let family := bindParam n type
+  let bad := mkConst `Bad
+  let other := mkConst `Other
+  let single := fun (count : Nat) (header : Expr) (ctors : List Constructor) =>
+    Declaration.inductDecl [] count [⟨`Bad, header, ctors⟩] false
+  let wrong := fun body => Constructor.mk `Bad.mk (bindParam n body)
+  let mutualBad := fun body => Declaration.inductDecl [] 1
+    [⟨`Bad, family, [wrong body]⟩, ⟨`Other, family, []⟩] false
+  let cases := [
+    ("maxSmall", single (2^63-1) type []), ("large", single (2^63) type []),
+    ("end", single 0 n []), ("endIndex", single 0 (bindParam n n) []),
+    ("domain", single 1 family [⟨`Bad.mk, bindParam (mkConst ``Bool) n⟩]),
+    ("unknownBeforeDomain", single 1 family [⟨`Bad.mk, bindParam (mkConst ``Bool) (mkConst `Absent)⟩]),
+    ("levels", single 0 type [⟨`Bad.mk, mkConst `Bad [.zero]⟩]),
+    ("missing", single 1 family [wrong bad]),
+    ("firstField", mutualBad (bindParam bad other)),
+    ("firstApp", mutualBad (mkApp bad other)),
+    ("reserved", single 0 type [⟨`Bad.mk, mkConst `_nested.Hidden⟩])]
+  for (label, decl) in cases do
+    let result := match env.addDeclCore 1000000 1000 decl none with
+      | .error (.other msg) => s!"other {msg}"
+      | .error (.typeExpected ..) => "typeExpected"
+      | .error (.unknownConstant ..) => "unknownConstant"
+      | .error _ => "unexpected"
+      | .ok _ => "accepted"
+    IO.println s!"PARAM invalid {label} {result}"

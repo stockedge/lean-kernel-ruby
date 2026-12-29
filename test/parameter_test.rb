@@ -38,8 +38,25 @@ class ParameterTest < Minitest::Test
     ctor = pi(field, const("LevelTree", :u))
     family = [sort(1), { "LevelTree.mk" => ctor }]
     error = assert_raises(MiniLean::Error) { k.inductive({ "LevelTree" => family }, levels: [:u]) }
-    assert_equal "nonuniform universe levels", error.message
+    assert_match(/invalid occurrence of datatype 'LevelTree'.*universe levels/, error.message)
     assert_raises(MiniLean::Error) { k.constant_info("LevelTree") }
+  end
+
+  def test_deep_annotations_keep_positivity_checks_and_recursive_hypotheses
+    rows = ParameterProbe.field_cases.grep(/field deep/)
+    assert_equal ["PARAM field deep false ok 3 true false",
+                  "PARAM field deep true ok 3 true false",
+                  "PARAM field deepNegative false arg #2 of 'FieldTree.mk' has a non positive occurrence of the datatypes being declared",
+                  "PARAM field deepNegative true ok 2 true true"], rows
+  end
+
+  def test_inductive_diagnostics_follow_kernel_order
+    rows = ParameterProbe.invalid_cases
+    assert_equal 11, rows.size
+    assert_includes rows, "PARAM invalid end typeExpected"
+    assert_includes rows, "PARAM invalid unknownBeforeDomain unknownConstant"
+    assert_includes rows, "PARAM invalid large other invalid inductive datatype, number of parameters is too big"
+    assert rows.grep(/invalid first/).all? { |row| row.include?("datatype 'Bad'") }
   end
 
   def test_erased_occurrences_are_checked_before_reduction
