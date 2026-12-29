@@ -82,8 +82,21 @@ module MiniLean
     def maximum?(a) = a.is_a?(Array) && a.first == :max
     def imax?(a) = a.is_a?(Array) && a.first == :imax
 
+    # パラメータは 0 にも正にもなり得るので、この二つは互いの否定ではない。
     def positive?(root)
-      return offset(root).last.positive? unless maximum?(root) || imax?(root)
+      any_level_leaf?(root) do |leaf|
+        next leaf.positive? if leaf.is_a?(Integer)
+        leaf.is_a?(Array) && leaf.first == :succ
+      end
+    end
+
+    def zero?(root)
+      !any_level_leaf?(root) { |leaf| leaf != 0 }
+    end
+
+    # max は両辺、imax は右辺だけでゼロかどうかが決まる。succ の中には入らない。
+    def any_level_leaf?(root)
+      return yield(root) unless maximum?(root) || imax?(root)
 
       seen = {}.compare_by_identity
       stack = [root]
@@ -95,7 +108,7 @@ module MiniLean
           stack.push(level[2], level[1])
         elsif imax?(level)
           stack << level[2]
-        elsif offset(level).last.positive?
+        elsif yield(level)
           return true
         end
       end

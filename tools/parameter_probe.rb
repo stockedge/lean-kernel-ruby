@@ -100,12 +100,38 @@ module ParameterProbe
     "rejected"
   end
 
+  def evidence_cases
+    n = const("Nat")
+    x = var(0)
+    cases = {
+      visible: [n, x], hidden: [n, nat(0)], computed: [n, app(const("Nat.succ"), x)],
+      beta: [n, app(lam(n, x), x)], proof: [const("True"), nat(0)]
+    }
+    cases.map do |label, (domain, index)|
+      k = MiniLean::Prelude.new
+      k.inductive({ "True" => [sort(0), { "True.intro" => const("True") }] })
+      ctor = pi(domain, app(const("Evidence"), index))
+      k.inductive({ "Evidence" => [pi(n, sort(0)), { "Evidence.mk" => ctor }] })
+      info = k.find_constant("Evidence.rec")
+      "PARAM evidence #{label} #{info.levels.size} #{info.details[:k]}"
+    end
+  end
+
   def elimination_arity(level)
     k = MiniLean::Checker.new
     levels = MiniLean::Levels.params(level)
     left = [sort(level), { "FirstP.intro" => const("FirstP", *levels) }]
-    k.inductive({ "FirstP" => left, "SecondP" => [sort(level), {}] }, levels: levels)
+    group = { "FirstP" => left, "SecondP" => [sort(level), {}] }
+    k.inductive(group, levels: levels)
     k.level_params("FirstP.rec").length
+  end
+
+  def single_recursor(level)
+    k = MiniLean::Checker.new
+    levels = MiniLean::Levels.params(level)
+    left = [sort(level), { "FirstP.intro" => const("FirstP", *levels) }]
+    k.inductive({ "FirstP" => left }, levels: levels)
+    k.find_constant("FirstP.rec")
   end
 
   def sibling_visible?
@@ -189,8 +215,12 @@ module ParameterProbe
     [%i[u], %i[u u_1], %i[result], %i[succ max imax], %i[u u]].each do |params|
       expected << "PARAM fresh #{params.join(',')} #{fresh_level(params)}"
     end
-    { prop: 0, type: 1, variable: :w }.each do |label, level|
+    expected.concat(evidence_cases)
+    { prop: 0, type: 1, variable: :w, maxOne: [:max, :w, 1], imaxLeft: [:imax, 1, :w],
+      imaxRight: [:imax, :w, 1], imaxZero: [:imax, :w, [:max, 0, 0]] }.each do |label, level|
       expected << "PARAM elimination #{label} #{elimination_arity(level)}"
+      info = single_recursor(level)
+      expected << "PARAM single #{label} #{info.levels.length} #{info.details[:k]}"
     end
     expected << "PARAM sibling #{sibling_visible?}"
     expected << "PARAM nestedIndex fixed #{nested_index?(nat(0))}"

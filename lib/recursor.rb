@@ -22,7 +22,7 @@ module MiniLean
       restricted = if group.one?
                      small_elimination?(group.first, params)
                    else
-                     !Levels.leq?(1, group.first.level)
+                     !Levels.positive?(group.first.level)
                    end
       output = restricted ? 0 : fresh_output_level(levels)
       rec_levels = restricted ? levels : [output, *levels]
@@ -52,7 +52,7 @@ module MiniLean
         result = app(family.motive, *family.indices.map(&:first), major)
         polymorphic(name, rec_levels, close(infer_implicit_inputs(inputs), result))
         branch = family.cases.first
-        k_rule = group.one? && family.cases.one? && branch.fields.empty? && Levels.equal?(family.level, 0)
+        k_rule = group.one? && family.cases.one? && branch.fields.empty? && Levels.zero?(family.level)
         cases = branches.fetch(family.name, {})
         rules = cases.to_h do |ctor, (position, alternative)|
           rhs = rule_body(prefix, position, alternative, rec_levels)

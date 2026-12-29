@@ -105,7 +105,11 @@ private def mutualProbe (different : Bool) : CoreM Unit := do
 -- 相互帰納型の除去先が Prop に限られるかを、再帰子の宇宙引数の個数で確認する。
 #eval show CoreM Unit from do
   for (label, levels, s) in [("prop", [], Level.zero), ("type", [], Level.succ .zero),
-      ("variable", [`w], Level.param `w)] do
+      ("variable", [`w], Level.param `w),
+      ("maxOne", [`w], .max (.param `w) .one),
+      ("imaxLeft", [`w], .imax .one (.param `w)),
+      ("imaxRight", [`w], .imax (.param `w) .one),
+      ("imaxZero", [`w], .imax (.param `w) (.max .zero .zero))] do
     let left := InductiveType.mk `FirstP (mkSort s) [⟨`FirstP.intro, mkConst `FirstP (levels.map Level.param)⟩]
     let right := InductiveType.mk `SecondP (mkSort s) []
     let env := (← getEnv).toKernelEnv
@@ -113,6 +117,25 @@ private def mutualProbe (different : Bool) : CoreM Unit := do
       | throwError "invalid mutual declaration {label}"
     let some info := next.find? `FirstP.rec | throwError "missing recursor"
     IO.println s!"PARAM elimination {label} {info.levelParams.length}"
+    let .ok single := env.addDeclCore 1000000 1000 (.inductDecl levels 0 [left] false) none
+      | throwError "invalid single declaration {label}"
+    let some (.recInfo recInfo) := single.find? `FirstP.rec | throwError "missing single recursor"
+    IO.println s!"PARAM single {label} {recInfo.levelParams.length} {recInfo.k}"
+
+#eval show CoreM Unit from do
+  let env ← getEnv
+  let n := mkConst ``Nat
+  let t := mkConst `Evidence
+  let x := mkBVar 0
+  let pred := bindParam n (mkSort .zero)
+  for (label, domain, index) in [("visible", n, x), ("hidden", n, mkRawNatLit 0),
+      ("computed", n, mkApp (mkConst ``Nat.succ) x),
+      ("beta", n, identityApp n x), ("proof", mkConst ``True, mkRawNatLit 0)] do
+    let ctor := Constructor.mk `Evidence.mk (bindParam domain (mkApp t index))
+    let decl := Declaration.inductDecl [] 0 [⟨`Evidence, pred, [ctor]⟩] false
+    let .ok checked := env.addDeclCore 1000000 1000 decl none | throwError "bad evidence {label}"
+    let some (.recInfo recInfo) := checked.find? `Evidence.rec | throwError "missing evidence"
+    IO.println s!"PARAM evidence {label} {recInfo.levelParams.length} {recInfo.k}"
 
 -- 同じブロックのコンストラクタ名は、型の検査がすべて終わるまで見えない。
 #eval show CoreM Unit from do

@@ -261,7 +261,7 @@ module MiniLean
       fields.each_with_index do |(_, domain), position|
         argument = "arg ##{params.size + position + 1} of '#{name}'"
         u = field_level(params + fields.take(position), domain)
-        unless Levels.equal?(owner.level, 0) || Levels.leq?(u, owner.level)
+        unless Levels.zero?(owner.level) || Levels.leq?(u, owner.level)
           raise Error, "universe level of type_of(arg ##{params.size + position + 1}) of '#{name}' " \
                        "is too big for the corresponding inductive datatype"
         end
@@ -293,12 +293,12 @@ module MiniLean
     end
 
     def small_elimination?(family, params)
-      return false if Levels.leq?(1, family.level) || family.cases.empty?
+      return false if Levels.positive?(family.level) || family.cases.empty?
       return true if family.cases.size > 1
       branch = family.cases.first
       branch.fields.each_with_index.any? do |(x, type), i|
         !branch.indices.include?(x) &&
-          !Levels.equal?(field_level(params + branch.fields.take(i), type), 0)
+          !Levels.zero?(field_level(params + branch.fields.take(i), type))
       end
     end
   end

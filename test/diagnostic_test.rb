@@ -15,6 +15,25 @@ class DiagnosticTest < Minitest::Test
     @n = const("Nat")
   end
 
+  def test_elimination_universe_and_k_are_separate_decisions
+    levels = MiniLean::Levels
+    uncertain = [:imax, 1, :w]
+    refute levels.zero?(uncertain)
+    refute levels.positive?(uncertain)
+    assert levels.positive?([:imax, :w, 1])
+    zero = [:imax, :w, [:max, 0, 0]]
+    assert levels.zero?(zero)
+    refute levels.positive?(zero)
+    [zero, uncertain].each_with_index do |level, i|
+      name = "Single#{i}"
+      family = [sort(level), { "#{name}.mk" => const(name, :w) }]
+      @k.inductive({ name => family }, levels: [:w])
+      rec = @k.find_constant("#{name}.rec")
+      assert_equal 2, rec.levels.size
+      assert_equal i.zero?, rec.details[:k]
+    end
+  end
+
   def test_mutual_headers_reduce_after_parameter_extraction
     plain = pi(@n, sort(1))
     hidden = bind(sort(2), plain, var(0))
