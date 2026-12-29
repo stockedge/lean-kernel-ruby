@@ -133,7 +133,8 @@ set_option maxHeartbeats 0 in
     for c in entries do
       let origin := (env.toKernelEnv.getModuleIdxFor? c.name).map ModuleIdx.toNat
       let entry := (exportEntry c).setObjVal! "origin" (toJson origin)
-      let visibility ← match exported.find? c.name with
+      let visibilityOf := fun (view : Environment) => show CoreM String from do
+        match view.find? c.name with
         | none => pure "hidden"
         | some p =>
           unless p.type == c.type && p.levelParams == c.levelParams do
@@ -144,7 +145,8 @@ set_option maxHeartbeats 0 in
             unless p.ctorIdx == c.ctorIdx && p.value? (allowOpaque := true) == c.value? (allowOpaque := true) do
               throwError "unexpected public declaration for {c.name}"
             pure "full"
-      let entry := entry.setObjVal! "visibility" (toJson visibility)
+      let entry := entry.setObjVal! "visibility" (toJson (← visibilityOf exported))
+      let entry := entry.setObjVal! "internal" (toJson (← visibilityOf (imported.setExporting false)))
       file.putStrLn (Json.arr #[toJson (exportName name), entry]).compress
     count := count + entries.size
   file.flush

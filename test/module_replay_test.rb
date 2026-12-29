@@ -41,6 +41,36 @@ class ModuleReplayTest < Minitest::Test
     assert_raises(MiniLean::Error) { outside.add_decl_async(:axiom, name: "A", type: sort(1)) }
   end
 
+  def test_imported_kernel_cannot_unfold_a_definition_imported_as_an_axiom
+    metadata = { "unsafe" => false, "partial" => false, "details" => {} }
+    a = row("A", "axiom", sort(1)).merge(metadata, "visibility" => "hidden", "internal" => "axiom")
+    b = row("B", "definition", sort(1), const("A"), ["A"])
+        .merge(metadata, "group" => ["B"], "visibility" => "axiom", "internal" => "axiom")
+    x = row("x", "axiom", const("A"), nil, ["A"])
+        .merge(metadata, "visibility" => "hidden", "internal" => "hidden")
+    rows = ModuleExport.new([a, b, x].map { |entry| ["Sample", entry] }, 'MODULES ["Sample"]')
+    replay = ModuleReplay.from_export(rows).checked_branch(roots: %w[B x], allowed_axioms: %w[A x])
+    replay.verify_exports
+    imported = replay.imported_environment
+    refute imported.contains_constant?("x")
+    assert_nil imported.module_name_for("x")
+    assert_raises(MiniLean::Error) { imported.infer(const("x")) }
+    assert_equal const("B"), imported.kernel_whnf(const("B"))
+    refute imported.kernel_is_def_eq?(const("B"), const("A"))
+    imported.declare("y", const("A"))
+    assert_raises(MiniLean::Error) { imported.declare("z", const("B"), const("y")) }
+    assert_equal const("A"), replay.checker.kernel_whnf(const("B"))
+    assert replay.checker.contains_constant?("x")
+    refute replay.checker.contains_constant?("y")
+    b["internal"] = "full"
+    all = ModuleReplay.from_export(rows).checked_branch(roots: %w[B x], allowed_axioms: %w[A x])
+    kernel = all.imported_environment
+    assert kernel.kernel_is_def_eq?(const("B"), const("A"))
+    kernel.declare("y", const("A"))
+    kernel.declare("z", const("B"), const("y"))
+    assert_equal :axiom, kernel.find_exported_constant("B").kind
+  end
+
   def test_visibility_belongs_to_one_branch
     parent = MiniLean::Checker.new(module_names: ["Sample"])
     parent.declare("X", sort(1))

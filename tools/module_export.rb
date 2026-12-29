@@ -70,14 +70,25 @@ class ModuleExport < Array
     expected = JSON.parse(lines.find { |line| line.start_with?("EFFECTIVE ") }.delete_prefix("EFFECTIVE ")).to_h
     raise "import graph mismatch: #{(actual.to_a - expected.to_a).first} vs #{(expected.to_a - actual.to_a).first}" unless actual == expected
     public_names = {}
+    internal_names = {}
     lines.grep(/^SURFACE /).each do |line|
       source, declarations = JSON.parse(line.delete_prefix("SURFACE "))
-      next unless @access[source]&.exported
+      access = @access[source]
+      next unless access
 
       declarations.each do |name, kind|
         # 同名の公理と本体があるときは本体を優先する。
-        public_names[name] = kind unless public_names[name] == "full"
+        public_names[name] = kind if access.exported && public_names[name] != "full"
+        internal_names[name] = kind unless internal_names[name] == "full"
       end
+    end
+    # import all で届いたモジュールだけは、公開表にない宣言や本体も取り込む。
+    each do |source, entry|
+      next unless @access[source]&.all
+
+      kind = entry.fetch("kind") == "axiom" ? (entry.fetch("unsafe") ? "unsafe_axiom" : "axiom") : "full"
+      name = entry.fetch("name")
+      internal_names[name] = kind unless internal_names[name] == "full"
     end
     each do |_, entry|
       name = entry.fetch("name")
@@ -85,6 +96,11 @@ class ModuleExport < Array
       expected = entry.fetch("visibility")
       raise "visibility mismatch for #{name}: #{computed} vs #{expected}" unless computed == expected
       entry["visibility"] = computed
+      next unless entry.key?("internal") # 旧形式には内部表の比較結果がない。
+
+      internal = internal_names.fetch(name, "hidden")
+      raise "internal mismatch for #{name}: #{internal} vs #{entry['internal']}" unless internal == entry["internal"]
+      entry["internal"] = internal
     end
   end
 

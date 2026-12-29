@@ -39,29 +39,40 @@ class ModuleReplay
 
   attr_reader :checker
 
+  # 検査に使った本体を保存したまま、利用側のカーネル環境を組み立てる。
+  def imported_environment
+    access = checker.constant_names.to_h { |name| [name, @entries.fetch(name).fetch("internal")] }
+    checker.extend_environment { |branch| branch.send(:restrict_imports, access) }
+  end
+
   # 宣言の検査を終えてから、実際の公開用検索窓口を通して照合する。
   def verify_exports
-    public_env = checker.async_environment(module_mode: true).set_exporting(true)
+    imported = @entries.values.all? { |entry| entry.key?("internal") } ? imported_environment : checker
+    verify_view(imported, "internal") unless imported.equal?(checker)
+    verify_view(imported.async_environment(module_mode: true).set_exporting(true), "visibility")
+    @entries.values.map { |entry| entry.fetch("visibility") }.tally
+  end
+
+  private def verify_view(view, field)
     @entries.each do |name, entry|
-      visibility = entry.fetch("visibility")
+      visibility = entry.fetch(field)
       visible = visibility != "hidden"
-      raise "wrong public membership: #{name}" unless public_env.contains_constant?(name) == visible
-      info = public_env.find_constant(name)
+      raise "wrong #{field} membership: #{name}" unless view.contains_constant?(name) == visible
+      info = view.find_constant(name)
       case visibility
       when "hidden"
         raise "private declaration exposed: #{name}" if info
       when "full"
-        raise "changed public declaration: #{name}" unless info == checker.find_constant(name)
+        raise "changed #{field} declaration: #{name}" unless info == checker.find_constant(name)
       when "axiom", "unsafe_axiom"
         original = checker.find_constant(name)
         safety = visibility == "unsafe_axiom" ? :unsafe : :safe
         unless info.kind == :axiom && info.safety == safety && info.value.nil? &&
                info.type == original.type && info.levels == original.levels
-          raise "wrong public axiom: #{name}"
+          raise "wrong #{field} axiom: #{name}"
         end
       end
     end
-    @entries.values.map { |entry| entry.fetch("visibility") }.tally
   end
 
   def self.from_export(rows, **options)

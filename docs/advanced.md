@@ -7410,3 +7410,43 @@ flowchart LR
 Lean から各モジュールの依存関係と個別の公開表を取得し、Ruby が合成した結果を
 公式版の `EnvironmentHeader.modules` と公開側の名前検索に照らして検査します。
 この計算の対象は宣言です。メタプログラム用の実行コードのロードは含みません。
+
+### import が定義的等価性を変える例
+
+`Lean.firstFrontendMacroScope` は `Init.Prelude` 内で値が 1 になる定義です。
+通常の import では型だけが届きます。この名前が自然数だと分かっても、
+利用側のカーネルには数値 1 まで展開するための本体がありません。
+
+```mermaid
+flowchart TD
+  R["再検査用 checker<br/>すべての本体を検査"] --> D["環境を複製"]
+  D -->|import| A["利用側では公理<br/>型は Nat"]
+  D -->|import all| B["利用側では定義<br/>本体を展開できる"]
+  A --> C["1 と定義上等しいか → false"]
+  B --> E["1 と定義上等しいか → true"]
+```
+
+リポジトリのルートで次の例を実行できます。読み込みを 2 回行うので時間がかかります。
+
+```ruby
+require_relative "tools/module_replay"
+include MiniLean::Terms
+
+name = "Lean.firstFrontendMacroScope"
+[false, true].each do |all|
+  imports = [["Init.Prelude", true, all]]
+  rows, = ModuleReplay.export("Init.Prelude", imports: imports)
+  replay = ModuleReplay.from_export(rows).checked_branch(roots: [name])
+  kernel = replay.imported_environment
+  p [kernel.find_constant(name).kind, kernel.kernel_is_def_eq?(const(name), nat(1))]
+end
+# [:axiom, false]
+# [:definition, true]
+```
+
+`replay.checker` には検査した本体を残します。`replay.imported_environment` は
+別の環境を作り、利用側に届かない名前を取り除きます。型だけが届く場合は、
+本体と一緒に、定義を展開する優先度や簡約規則も取り除きます。
+この処理には内部用の情報を含む新しい出力が必要です。
+[公式版の比較コード](../tools/ImportReduction.lean) では同じ項に対して
+`Kernel.whnf` と `Kernel.isDefEq` を呼びます。

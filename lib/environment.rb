@@ -43,6 +43,35 @@ module MiniLean
       @import_visibility[name] != :hidden && contains_constant?(name)
     end
 
+    # 再検査後の複製にだけ適用する。検索表と簡約規則を同時に切り替える。
+    private def restrict_imports(access)
+      @types.delete_if { |key, _| access[key[1]] == "hidden" }
+      @values.delete_if { |key, _| access.fetch(key[1], "full") != "full" }
+      access.each do |name, mode|
+        next if mode == "full"
+
+        [@priorities, @hidden_values, @family_details, @recursors, @records,
+         @projections, @containers, @restrictions, @declaration_groups].each { |table| table.delete(name) }
+        case mode
+        when "hidden"
+          @schemes.delete(name)
+          @declaration_kinds.delete(name)
+          @origins.delete(name)
+          @import_visibility.delete(name)
+        when "axiom", "unsafe_axiom"
+          if @schemes.key?(name)
+            levels, type, = @schemes.fetch(name)
+            @schemes[name] = [levels, type, nil]
+          end
+          @declaration_kinds[name] = :axiom
+          @restrictions[name] = :unsafe if mode == "unsafe_axiom"
+        else
+          raise Error, "invalid import mode for #{name}"
+        end
+      end
+      @quotient_initialized = false unless contains_constant?("Quot")
+    end
+
     def find_exported_constant(name)
       case @import_visibility[name]
       when :hidden then nil
