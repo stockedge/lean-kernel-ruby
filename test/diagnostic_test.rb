@@ -15,6 +15,18 @@ class DiagnosticTest < Minitest::Test
     @n = const("Nat")
   end
 
+  def test_deep_imax
+    level = 20_000.times.reduce(:v) { |right, _| [:imax, :u, right] }
+    refute MiniLean::Levels.positive?(level)
+    result = MiniLean::Levels.normal(level)
+    assert MiniLean::Levels.equal?(level, result)
+    other = 20_000.times.reduce(:w) { |right, _| [:imax, :u, right] }
+    refute MiniLean::Levels.equal?(level, other)
+    20_000.times { result = result.fetch(2) }
+    assert_equal :v, result
+    assert MiniLean::Levels.positive?([:max, level, 1])
+  end
+
   def test_deep_and_shared_universe_levels
     deep = 20_000.times.reduce(:u) { |level, _| [:succ, level] }
     assert_equal [:u], MiniLean::Levels.params(deep)

@@ -32,6 +32,14 @@ module LevelProbe
     deep = 2048.times.reduce(:u) { |level, _| [:succ, level] }
     replaced = MiniLean::Levels.replace(sort(deep), u: 1)
     abort "deep level mismatch" unless out.lines.map(&:strip).include?("DEEP true") && replaced == sort(2049)
+    nested = 2048.times.reduce(:v) { |right, _| [:imax, :u, right] }
+    normalized = MiniLean::Levels.normal(nested)
+    abort "deep structural comparison failed" unless MiniLean::Levels.same_tree?(normalized, nested)
+    2048.times do
+      abort "unexpected imax layer" unless normalized in [:imax, :u, _]
+      normalized = normalized.last
+    end
+    abort "deep imax mismatch" unless out.lines.map(&:strip).include?("IMAX true") && normalized == :v
     rows = out.lines.grep(/^LEVEL /).map do |line|
       _, data, bits = line.split
       level = Signature.new("probe", ["sort", JSON.parse(data)], %w[u v w]).type.last

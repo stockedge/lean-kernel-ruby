@@ -8,7 +8,11 @@ module MiniLean
     def succ(u) = u.is_a?(Integer) ? u + 1 : [:succ, u]
     def imax(u, v)
       return make_max(u, v) if positive?(v)
-      return v if v == 0 || u == 0 || u == 1 || u == v
+      simplify_imax(u, v)
+    end
+
+    def simplify_imax(u, v)
+      return v if v == 0 || u == 0 || u == 1 || same_tree?(u, v)
       [:imax, u, v]
     end
 
@@ -78,10 +82,24 @@ module MiniLean
     def maximum?(a) = a.is_a?(Array) && a.first == :max
     def imax?(a) = a.is_a?(Array) && a.first == :imax
 
-    def positive?(a)
-      return positive?(a[1]) || positive?(a[2]) if maximum?(a)
-      return positive?(a[2]) if imax?(a)
-      offset(a).last.positive?
+    def positive?(root)
+      return offset(root).last.positive? unless maximum?(root) || imax?(root)
+
+      seen = {}.compare_by_identity
+      stack = [root]
+      until stack.empty?
+        level = stack.pop
+        next if seen.key?(level)
+        seen[level] = true
+        if maximum?(level)
+          stack.push(level[2], level[1])
+        elsif imax?(level)
+          stack << level[2]
+        elsif offset(level).last.positive?
+          return true
+        end
+      end
+      false
     end
 
     # max(x, x) = x なので、共有された枝は最初の一回だけ展開する。
@@ -116,10 +134,10 @@ module MiniLean
     end
 
     # max は同じ基底ごとに最大の加算分を残し、外側の succ を各項に配る。
-    def normalize_max(level, extra)
+    def normalize_max(parts, extra)
       amounts = {}
-      components(level).each do |part|
-        components(normal(part)).each do |term|
+      parts.each do |part|
+        components(part).each do |term|
           base, k = offset(term)
           amounts[base] = [amounts.fetch(base, 0), k].max
         end
@@ -134,32 +152,81 @@ module MiniLean
 
     # imax から生じる max はその場で構築する。再度の並べ替えは行わない。
     def make_max(a, b)
-      return b if a == 0 || a == b || (maximum?(b) && b.drop(1).include?(a))
-      return a if b == 0 || (maximum?(a) && a.drop(1).include?(b))
+      return b if a == 0 || same_tree?(a, b) || max_contains?(b, a)
+      return a if b == 0 || max_contains?(a, b)
       x, i = offset(a)
       y, j = offset(b)
-      x == y ? (i > j ? a : b) : [:max, a, b]
+      same_tree?(x, y) ? (i > j ? a : b) : [:max, a, b]
     end
 
-    def normal(level)
-      base, k = offset(level)
-      return normalize_max(base, k) if maximum?(base)
-      return plus(base, k) unless imax?(base)
-
-      a = normal(base[1])
-      b = normal(base[2])
-      return plus(make_max(a, b), k) if positive?(b)
-      return plus(b, k) if b == 0 || a == 0 || a == 1 || a == b
-
-      plus([:imax, a, b], k)
+    def max_contains?(level, part)
+      maximum?(level) && (same_tree?(level[1], part) || same_tree?(level[2], part))
     end
 
-    def equal?(a, b) = a == b || normal(a) == normal(b)
+    def normal(root)
+      return root unless root.is_a?(Array)
+
+      results = {}.compare_by_identity
+      stack = [[root, nil]]
+      until stack.empty?
+        level, children = stack.pop
+        next if results.key?(level)
+        base, k = offset(level)
+        unless maximum?(base) || imax?(base)
+          results[level] = plus(base, k)
+          next
+        end
+
+        # 初回は子の計算を予約し、二回目にその結果を合成する。
+        unless children
+          children = maximum?(base) ? components(base) : base.drop(1)
+          stack << [level, children]
+          children.reverse_each { |child| stack << [child, nil] }
+          next
+        end
+
+        parts = children.map { |child| results.fetch(child) }
+        if maximum?(base)
+          results[level] = normalize_max(parts, k)
+        else
+          a, b = parts
+          # 正規形に imax が残るのは右辺の正値性が確定しない場合だけ。
+          value = imax?(b) ? simplify_imax(a, b) : imax(a, b)
+          results[level] = plus(value, k)
+        end
+      end
+      results.fetch(root)
+    end
+
+    # Array#== は深い配列でネイティブスタックを使い切るため、対応する節を一組ずつ比較する。
+    def same_tree?(left, right)
+      return true if left.equal?(right)
+      return left == right unless left.is_a?(Array) && right.is_a?(Array)
+
+      seen = {}
+      stack = [[left, right]]
+      until stack.empty?
+        a, b = stack.pop
+        next if a.equal?(b)
+        unless a.is_a?(Array) && b.is_a?(Array)
+          return false unless a == b
+          next
+        end
+        return false unless a.length == b.length && a.first == b.first
+        pair = [a.object_id, b.object_id]
+        next if seen[pair]
+        seen[pair] = true
+        (a.length - 1).downto(1) { |i| stack << [a[i], b[i]] }
+      end
+      true
+    end
+
+    def equal?(a, b) = same_tree?(a, b) || same_tree?(normal(a), normal(b))
 
     def leq?(left, right)
       a = normal(left)
       b = normal(right)
-      return true if a == b || a == 0
+      return true if same_tree?(a, b) || a == 0
       return leq?(a[1], b) && leq?(a[2], b) if maximum?(a)
       return true if maximum?(b) && (leq?(a, b[1]) || leq?(a, b[2]))
       return leq?(a[1], b) && leq?(a[2], b) if imax?(a)
@@ -167,7 +234,7 @@ module MiniLean
 
       x, i = offset(a)
       y, j = offset(b)
-      return i <= j if x == y || x == 0
+      return i <= j if same_tree?(x, y) || x == 0
       i == j && i.positive? && leq?(x, y)
     end
 

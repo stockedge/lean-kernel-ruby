@@ -14,6 +14,9 @@ private def acceptsField (env : Kernel.Environment) (a b : Level) : Bool := Id.r
   for _ in [:2048] do level := .succ level
   let t := (mkSort level).instantiateLevelParams [`u] [.one]
   IO.println s!"DEEP {t == mkSort (Level.ofNat 2049)}"
+  let mut nested := Level.param `v
+  for _ in [:2048] do nested := .imax (.param `u) nested
+  IO.println s!"IMAX {nested.normalize == nested}"
 
 set_option maxHeartbeats 0 in
 #eval show CoreM Unit from do
