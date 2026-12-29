@@ -8,7 +8,7 @@ class ParameterTest < Minitest::Test
 
   def test_hypotheses_keep_name_components_and_drop_field_annotations
     rows = ParameterProbe.hypothesis_cases
-    assert_equal 17, rows.size
+    assert_equal 26, rows.size
     assert rows.all? { |row| row.end_with?("true false true") }
     assert_includes rows, "PARAM ih [anonymous] => _ih true false true"
     assert_includes rows, "PARAM ih _ => __ih true false true"
@@ -18,6 +18,9 @@ class ParameterTest < Minitest::Test
     assert_includes rows, "PARAM ih child.7._@.Demo._hyg.42 => child.7._ih._@.Demo._hyg.42 true false true"
     assert_includes rows, "PARAM ih _@.Demo._hyg.42 => _ih._@.Demo._hyg.42 true false true"
     assert_includes rows, "PARAM ih «» => _ih true false true"
+    assert_includes rows, "PARAM ih «7»._@.Demo._hyg.42 => «7_ih»._@.Demo._hyg.42 true false true"
+    assert_includes rows, "PARAM ih 7._@.Demo._hyg.42 => 7._ih._@.Demo._hyg.42 true false true"
+    assert_includes rows, "PARAM ih tree._@.child._@.Demo._hyg.42 => tree._@.child_ih._@.Demo._hyg.42 true false true"
   end
 
   def test_nested_index_and_result_can_be_hidden_by_reduction

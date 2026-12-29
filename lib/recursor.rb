@@ -172,7 +172,9 @@ module MiniLean
     # «a.b» は一点を含む一成分。マクロのスコープは基底名の後ろに残す。
     def hypothesis_name(field_name)
       parts = field_name.scan(/«[^»]*»|[^.]+/)
-      scope = parts.index("_@") if parts.include?("_hyg")
+      # 元の名前にも _@ が入り得る。Lean は末尾のスコープ番号から親へ戻り、
+      # 最初に出会う _@ を境界にする。
+      scope = parts.rindex("_@") if parts.include?("_hyg")
       return "_ih" if parts.empty?
       return "_ih.#{field_name}" if scope == 0
       last = scope ? scope - 1 : parts.size - 1

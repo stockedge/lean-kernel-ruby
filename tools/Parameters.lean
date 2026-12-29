@@ -316,7 +316,12 @@ private def mutualProbe (different : Bool) : CoreM Unit := do
     .str .anonymous "a b", .str .anonymous "x?", .str .anonymous "x!",
     .str (.str `tree "_@") "child", addMacroScope `Demo `child 42,
     addMacroScope `Demo (.num `child 7) 42, .str .anonymous "x._@.y",
-    addMacroScope `Demo .anonymous 42, .str .anonymous ""]
+    addMacroScope `Demo .anonymous 42, .str .anonymous "",
+    addMacroScope `Demo (.str .anonymous "7") 42, addMacroScope `Demo (.num .anonymous 7) 42,
+    addMacroScope `Demo (.str .anonymous "x.y") 42, addMacroScope `Demo `x.y 42,
+    addMacroScope `Demo (.str .anonymous "«a.b»") 42, addMacroScope `Demo (.str .anonymous "") 42,
+    addMacroScope `Demo (.str (.str `tree "_@") "child") 42,
+    .str .anonymous "?a.b", .str (.str .anonymous "?a") "b"]
   for name in names do
     let field := mkForall name .implicit (mkApp (mkConst ``outParam [.one]) t) t
     let decl := Declaration.inductDecl [] 0 [⟨`NameTree, mkSort .one, [⟨`NameTree.node, field⟩]⟩] false
@@ -324,7 +329,7 @@ private def mutualProbe (different : Bool) : CoreM Unit := do
     let some (.recInfo info) := child.find? `NameTree.rec | throwError "missing recursor"
     let minor := info.type.bindingBody!.bindingDomain!
     let ih := minor.bindingBody!
-    IO.println s!"PARAM ih {minor.bindingName!} => {ih.bindingName!} {minor.binderInfo.isImplicit} {ih.binderInfo.isImplicit} {minor.bindingDomain! == t}"
+    IO.println s!"PARAM ih {exportName minor.bindingName!} => {exportName ih.bindingName!} {minor.binderInfo.isImplicit} {ih.binderInfo.isImplicit} {minor.bindingDomain! == t}"
 
 inductive ProbeLargeBox (α : Type) : Type 1 where
   | mk

@@ -472,9 +472,11 @@ Ruby 単独では `ruby test/parameter_test.rb -n /constructor_shape_and_nested_
 弱頭簡約で自然数7になることを表す。`mismatch` 行は、木と箱の宇宙が異なる場合の拒否理由。
 Ruby だけで確認するには `ruby test/parameter_test.rb -n /nested_index_and_result/` を実行する。
 
-### 帰納法の仮定名と引数注釈（発展編第76節）
+### 帰納法の仮定名と引数注釈（発展編第76節・第183節）
 
-`ruby tools/parameter_probe.rb` の `PARAM ih` は17通りの名前を使って再帰子を生成する。
+`ruby tools/parameter_probe.rb` の `PARAM ih` は26通りの名前を使って再帰子を生成する。
+比較用スクリプトは `Export.lean` と `Parameters.lean` を結合し、モジュール出力と同じ方法で
+名前を記録する。マクロのスコープ、点や引用符を含む名前、数値と数字の文字列を含む。
 各行の末尾の `true false true` は、元の引数が暗黙、帰納法の仮定が明示、
 元の引数の型が注釈を外した `NameTree` に一致することを表す。
 Ruby 単独では `ruby test/parameter_test.rb -n /hypotheses_keep_name_components/` を実行する。

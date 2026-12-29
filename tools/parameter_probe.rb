@@ -303,7 +303,9 @@ module ParameterProbe
     names = ["[anonymous]", "_", "child", "tree.child", "child.7", "3",
              "tree.«a.b»", "«7»", "«a b»", "x?", "x!", "tree.«_@».child",
              "child._@.Demo._hyg.42", "child.7._@.Demo._hyg.42", "«x._@.y»",
-             "_@.Demo._hyg.42", "«»"]
+             "_@.Demo._hyg.42", "«»", "«7»._@.Demo._hyg.42", "7._@.Demo._hyg.42",
+             "«x.y»._@.Demo._hyg.42", "x.y._@.Demo._hyg.42", "«~#«a.b%BB»._@.Demo._hyg.42",
+             "«»._@.Demo._hyg.42", "tree._@.child._@.Demo._hyg.42", "«?a.b»", "«?a».b"]
     names.map do |name|
       field = pi(domain, tree, name: name, info: :implicit)
       group = { "NameTree" => [sort(1), { "NameTree.node" => field }] }
@@ -424,7 +426,14 @@ module ParameterProbe
 
   def compare
     require "open3"
-    out, status = Open3.capture2e("lean", File.join(__dir__, "Parameters.lean"))
+    require "tempfile"
+    out, status = Tempfile.create(["parameters", ".lean"]) do |script|
+      source = File.read(File.join(__dir__, "Parameters.lean"), encoding: "UTF-8")
+      export = File.read(File.join(__dir__, "Export.lean"), encoding: "UTF-8")
+      script.write(source.sub("open Lean") { export })
+      script.flush
+      Open3.capture2e("lean", script.path)
+    end
     abort out unless status.success?
     results = out.lines.grep(/^PARAM /).map(&:strip)
     expected = [false, true].product([false, true]).map do |domain, argument|

@@ -35,12 +35,17 @@ private def protectName : Name → Name
     .str (protectName parent) text
 
 private def exportName (name : Name) : String :=
-  let text := name.toString
-  if text.contains '»' || text.contains "~#" then (protectName name).toString else text
+  -- 通常の表示はマクロスコープ付きの名前や ? で始まる名前の引用を省略する。
+  -- 成分ごとに引用し、既存の出力との互換性のためスコープの印だけ元に戻す。
+  let text := Name.toStringWithSep "." true (protectName name)
+  if name.hasMacroScopes then text.replace "«_@»" "_@" else text
 
 #guard exportName (.str .anonymous "a.b") == "«a.b»"
 #guard exportName (.str .anonymous "«a.b»") == "«~#«a.b%BB»"
 #guard exportName (.str .anonymous "~#«a.b%BB") == "«~#~#«a.b%25BB»"
+#guard exportName (addMacroScope `Demo (.str .anonymous "7") 42) == "«7»._@.Demo._hyg.42"
+#guard exportName (addMacroScope `Demo (.num .anonymous 7) 42) == "7._@.Demo._hyg.42"
+#guard exportName (.str .anonymous "?a.b") != exportName (.str (.str .anonymous "?a") "b")
 
 private def node (tag : String) (xs : List Json) : Json :=
   Json.arr ((toJson tag :: xs).toArray)
