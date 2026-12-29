@@ -202,11 +202,13 @@ module MiniLean
       check_name(name)
       validate_parameters(params)
       with_levels(params) do
-        validate_closed(name, type)
-        universe(type)
-        unless body.nil?
-          validate_closed(name, body)
-          check(body, type, mismatch_kind: :declTypeMismatch)
+        with_comparisons do
+          validate_closed(name, type)
+          universe(type)
+          unless body.nil?
+            validate_closed(name, body)
+            check(body, type, mismatch_kind: :declTypeMismatch)
+          end
         end
       end
       register_hint(name, hint) if body && !opaque

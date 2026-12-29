@@ -33,6 +33,8 @@ module LimitProbe
     succ = app(const("Nat.succ"), z)
     twice = ->(a) { app(const("combine"), a, a) }
     fn, id = pi(n, n), lam(n, x)
+    tag = ->(term) { ["mdata", { flag: true }, term] }
+    tagged = tag.call(tag.call(succ))
     cases = {
       lambda: [fn, id], apply: [n, app(id, z)], let: [n, bind(n, succ, x)],
       shared: [n, twice.call(succ)], nested: [n, twice.call(twice.call(succ))],
@@ -40,7 +42,11 @@ module LimitProbe
       body: [fn, lam(n, twice.call(app(const("Nat.succ"), x)))],
       shadow: [n, bind(n, succ, bind(n, succ, x))],
       dependent: [pi(sort(1), pi(x, var(1))), lam(sort(1), lam(x, x))],
-      borrowed: [n, app(const("Nat.add"), succ, succ)]
+      borrowed: [n, app(const("Nat.add"), succ, succ)],
+      innerFirst: [n, app(const("combine"), tagged, tag.call(tagged))],
+      outerFirst: [n, app(const("combine"), tag.call(tagged), tagged)],
+      sameTag: [n, twice.call(tagged)],
+      taggedType: [pi(tag.call(n), n), lam(tag.call(n), x)]
     }
     cases.map do |label, (type, value)|
       Thread.new do

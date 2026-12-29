@@ -128,11 +128,31 @@ module MiniLean
 
     private
 
+    # 注釈の列を反復で降り、型が確定してから途中の各式にも記録する。
+    def infer_metadata(body, context)
+      depth = @budget&.depth
+      pending = []
+      while body in ["mdata", _, _]
+        @budget&.enter
+        cached = @comparisons&.cached_type(body, context)
+        break if cached
+        pending << body
+        body = body[2]
+      end
+      result = cached || infer(body, context)
+      pending.reverse_each do |node|
+        @comparisons&.inferred_type(node, context) { result }
+      end
+      result
+    ensure
+      @budget.restore(depth) if depth
+    end
+
     def infer_core(term, context)
       case term
       in ["fvar", _] then local_entry(term).first
       in ["mvar", _] then raise Error, "kernel type checker does not support meta variables"
-      in ["mdata", _, body] then under_metadata(body) { |inner| infer(inner, context) }
+      in ["mdata", _, body] then infer_metadata(body, context)
       in ["sort", u]
         validate_level(u)
         sort(Levels.succ(u))

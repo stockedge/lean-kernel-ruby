@@ -21,13 +21,20 @@ axiom combine : Nat → Nat → Nat
   let letx := fun a b => mkLet `x n a b
   let depType := mkForall `a .default (mkSort .one) (mkForall `x .default x (mkBVar 1))
   let depId := mkLambda `a .default (mkSort .one) (mkLambda `x .default x x)
+  let tag := fun e => Expr.mdata ⟨[(`flag, .ofBool true)]⟩ e
+  let combinePair := fun a b => mkApp2 (mkConst ``combine) a b
+  let tagged := tag (tag succ)
   let cases := [
     ("lambda", fn, id), ("apply", n, mkApp id z), ("let", n, letx succ x),
     ("shared", n, twice succ), ("nested", n, twice (twice succ)),
     ("letShared", n, letx succ (twice succ)),
     ("body", fn, mkLambda `x .default n (twice (mkApp (mkConst ``Nat.succ) x))),
     ("shadow", n, letx succ (letx succ x)), ("dependent", depType, depId),
-    ("borrowed", n, mkApp2 (mkConst ``Nat.add) succ succ)]
+    ("borrowed", n, mkApp2 (mkConst ``Nat.add) succ succ),
+    ("innerFirst", n, combinePair tagged (tag tagged)),
+    ("outerFirst", n, combinePair (tag tagged) tagged),
+    ("sameTag", n, twice tagged),
+    ("taggedType", mkForall `x .default (tag n) n, mkLambda `x .default (tag n) x)]
   for (label, type, value) in cases do
     let decl := Declaration.defnDecl {
       name := `beatProbe, levelParams := [], type, value,
