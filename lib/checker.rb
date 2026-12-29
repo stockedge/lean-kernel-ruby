@@ -225,61 +225,69 @@ module MiniLean
       @eager_reduce = previous
     end
 
-    # f (g (... x)) の途中に射影があっても、同じ配列で戻り先を管理する。
+    # ((f x) y) も f (g x) も、Ruby の呼び出しを増やさず左から検査する。
+    # 待っている処理は「関数の型を確認」「引数を照合」「射影の型を取得」の三つ。
     def infer_application(application, context)
       initial = @budget&.depth
-      pending = []
+      pending = [[:function, application]]
+      child = application[1]
       actual = nil
       loop do
-        arg = application.last
-        if application.first == "proj"
-          pending << [nil, application]
-        else
-          fn = application[1]
-          type = infer(fn, context)
-          type = whnf(type, context) unless type.first == "pi"
-          unless type.first == "pi"
-            reject(:funExpected, "expected a function", term: fn, application: application)
+        unless actual
+          if child in ["app", _, _] | ["proj", _, _, _]
+            # infer を通らない子でも、キャッシュを引く前に深さと計算量を確認する。
+            @budget&.enter
+            actual = @comparisons&.cached_type(child, context)
+            unless actual
+              if child.first == "app"
+                pending << [:function, child]
+                child = child[1]
+              else
+                pending << [:projection, child]
+                child = child[3]
+              end
+              next
+            end
+          else
+            actual = infer(child, context)
           end
-          pending << [type, application]
         end
-        break unless arg in ["app", _, _] | ["proj", _, _, _]
-        # 右側の適用は反復処理で降りるため、infer の入口を通らない。
-        # 公式の infer_type_core はキャッシュを読む前に深さと計算量を確認する。
-        @budget&.enter
-        actual = @comparisons&.cached_type(arg, context)
-        if actual
-          @budget&.restore(initial + pending.size - 1)
-          break
-        end
-        application = arg
-      end
 
-      actual ||= infer(application.last, context)
-      until pending.empty?
-        type, application = pending.pop
-        value = application.last
-        if application.first == "proj"
-          _, name, index, _ = application
-          # infer を直接呼ぶ教材用の経路でも、射影の型を調べる間はキャッシュを用意する。
+        action, term, function_type = pending.pop
+        @budget&.restore(initial + pending.size)
+        case action
+        when :function
+          type = actual.first == "pi" ? actual : whnf(actual, context)
+          unless type.first == "pi"
+            reject(:funExpected, "expected a function", term: term[1], application: term)
+          end
+          pending << [:argument, term, type]
+          child = term[2]
+          actual = nil
+          next
+        when :argument
+          actual = application_result(term, function_type, actual, context)
+        when :projection
+          _, name, index, value = term
           actual = with_comparisons do
             projected_field_type(name, index, value, whnf(actual, context), context)
           end
-        else
-          _, domain, result = type
-          unless argument_matches?(value, actual, domain, context)
-            mismatch(:appTypeMismatch, value, domain, actual, application: application, fun_type: type)
-          end
-          actual = substitute(result, value)
         end
-        unless pending.empty?
-          @comparisons&.inferred_type(application, context) { actual }
-        end
-        @budget&.restore(initial + pending.size - 1) unless pending.empty?
+        return actual if pending.empty?
+
+        @comparisons&.remember_type(term, context, actual)
       end
-      actual
     ensure
       @budget&.restore(initial)
+    end
+
+    def application_result(application, function_type, actual, context)
+      _, domain, result = function_type
+      value = application[2]
+      unless argument_matches?(value, actual, domain, context)
+        mismatch(:appTypeMismatch, value, domain, actual, application: application, fun_type: function_type)
+      end
+      substitute(result, value)
     end
   end
 end

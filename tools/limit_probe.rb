@@ -492,6 +492,23 @@ module LimitProbe
     end
   end
 
+  def left_depths
+    k = MiniLean::Prelude.new
+    n = const("Nat")
+    [15, 16, 31, 32, 1024].flat_map do |count|
+      signature = count.times.reduce(n) { |type, _| pi(n, type) }
+      checked = k.add_decl_core(:axiom, name: "manyArgs", type: signature)
+      call = app(const("manyArgs"), *Array.new(count, nat(0)))
+      [1, 2, 128].map do |depth|
+        status = outcome do
+          checked.add_decl_core(:definition, name: "manyResult", type: n,
+                                value: call, hint: :opaque, max_rec_depth: depth)
+        end
+        "LEFT #{count} #{depth} #{status}"
+      end
+    end
+  end
+
   def offset_depths
     k = MiniLean::Prelude.new
     k.polymorphic("ProbeAt", [:u], pi(const("Nat"), sort(MiniLean::Levels.succ(:u))))
@@ -515,6 +532,10 @@ module LimitProbe
     parts = ["import Lean.CoreM", "open Lean", generator, File.read("tools/Limits.lean", encoding: "UTF-8")]
     File.write("tmp/RunLimits.lean", parts.join("\n"), encoding: "UTF-8")
     lines = run("tmp/RunLimits.lean").lines
+    left = lines.grep(/^LEFT /).map(&:strip)
+    actual = left_depths
+    abort "left depth Lean #{left - actual} Ruby #{actual - left}" unless left == actual
+    puts left
     offsets = lines.grep(/^OFFSET /).map(&:strip)
     actual = offset_depths
     abort "offset depth Lean #{offsets - actual} Ruby #{actual - offsets}" unless offsets == actual

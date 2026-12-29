@@ -349,6 +349,20 @@ axiom probeBox : ProbeBox
         value := mkConst `projectionWitness, hints := .opaque, safety := .safe }
       for depth in [12, 128] do
         IO.println s!"PROJECTED {useFn} {target} {depth} {outcome (checked.addDeclCore 0 depth decl none)}"
+  -- 左結合の適用列。関数の宣言だけ先に十分な予算で登録する。
+  for count in [15, 16, 31, 32, 1024] do
+    let mut signature := n
+    let mut call := mkConst `manyArgs
+    for _ in [:count] do
+      signature := mkForall .anonymous .default n signature
+      call := mkApp call (mkRawNatLit 0)
+    let fn := Declaration.axiomDecl ⟨⟨`manyArgs, [], signature⟩, false⟩
+    let .ok checked := env.addDeclCore 0 100000 fn none | throwError "missing manyArgs"
+    let decl := Declaration.defnDecl {
+      name := `manyResult, levelParams := [], type := n, value := call,
+      hints := .opaque, safety := .safe }
+    for depth in [1, 2, 128] do
+      IO.println s!"LEFT {count} {depth} {outcome (checked.addDeclCore 0 depth decl none)}"
   for count in [15, 16, 31, 32, 8000] do
     let decl := Declaration.defnDecl {
       name := `deep, levelParams := [], type := mkConst ``Nat, value := mkDeepNat count,

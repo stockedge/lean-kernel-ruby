@@ -14,6 +14,7 @@ ruby tools/upstream.rb
 | ファイル | 使う箇所 | Ruby が確認すること |
 |---|---|---|
 | kernelMaxRecDepth.lean | mkDeepNat の定義 | 推論の深さ20件、自然数の比較の深さ52件、ハートビートの両端2件と境界10件 |
+| Limits.lean | 左結合の関数適用 | 引数15～1,024個と深さ上限3種類の15件 |
 | Limits.lean | 射影を挟む自然数の比較 | 1,024段の深さ超過・一致・型不一致を8件で照合 |
 | kernelInterrupt.lean | ファイル全体を Lean で実行 | 中断済みの宣言を拒否 |
 | inductive1.lean | L1 と L2 と各コンストラクタ | Ruby が生成した再帰子2個の型と公式の型を比較 |

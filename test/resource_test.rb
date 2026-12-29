@@ -33,6 +33,21 @@ class ResourceTest < Minitest::Test
     end
   end
 
+  def test_left_associated_applications_use_kernel_depth
+    expected = [15, 16, 31, 32, 1024].product([1, 2, 128]).map do |count, depth|
+      "LEFT #{count} #{depth} #{count < 16 * depth ? 'ok' : 'depth'}"
+    end
+    assert_equal expected, LimitProbe.left_depths
+  end
+
+  def test_left_associated_failure_reports_first_bad_application
+    invalid = app(nat(3), const("Missing"))
+    term = app(invalid, *Array.new(1024, nat(0)))
+    error = assert_raises(MiniLean::Error) { @k.kernel_check(term) }
+    assert_equal :funExpected, error.kind
+    assert_equal invalid, error.details.fetch(:application)
+  end
+
   def test_projected_successors_distinguish_depth_from_mismatch
     expected = [true, false].flat_map do |use_fn|
       ["PROJECTED #{use_fn} 1024 12 depth", "PROJECTED #{use_fn} 1024 128 ok",
