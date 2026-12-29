@@ -11,7 +11,7 @@ module MiniLean
     include NumericClasses
 
     def initialize(nat_max_bytes: NatSize.configured_bytes)
-      # 教材では Nat.add の本体を省き、開いた式の計算を NatReduction で示す。
+      # 通常の whnf では巨大な加算も一段で表示できるようにする。
       super(lean_nat: false, nat_max_bytes: nat_max_bytes)
       # 公式のインポート済み Prelude に相当する固定の宣言だけを標準上限で構築する。
       # Char.ofNat のゼロの証明もここで検査し、利用者の式には指定上限を適用する。
@@ -19,7 +19,7 @@ module MiniLean
       n = const("Nat")
       constructors = { "Nat.zero" => n, "Nat.succ" => pi(n, n) }
       inductive({ "Nat" => [sort(1), constructors] })
-      declare("Nat.add", pi(n, pi(n, n)))
+      install_addition(n)
       install_equality(:u)
       polymorphic("eagerReduce", [:u], pi(sort(:u), pi(var(0), var(1))),
                   lam(sort(:u), lam(var(0), var(0))))
@@ -32,6 +32,18 @@ module MiniLean
     end
 
     private
+
+    # add x 0 = x、add x (succ y) = succ (add x y)。
+    # Nat.rec の分岐には直前の数と、その数までの計算結果が渡される。
+    def install_addition(n)
+      body = lambda_of(n) do |x|
+        lambda_of(n) do |y|
+          iterate_nat(n, y, x) { |_, sum| app(const("Nat.succ"), sum) }
+        end
+      end
+      polymorphic("Nat.add", [], pi(n, pi(n, n)), body, hint: 1)
+      @textbook_add = true
+    end
 
     def install_strings
       list = const("List", :u)

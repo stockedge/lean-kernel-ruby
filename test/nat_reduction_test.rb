@@ -16,6 +16,31 @@ class NatReductionTest < Minitest::Test
   def add(a, b) = app(const("Nat.add"), a, b)
   def succ(a) = app(const("Nat.succ"), a)
 
+  def test_kernel_unfolds_checked_addition_and_restores_the_teaching_view
+    info = @k.constant_info("Nat.add")
+    assert_equal :definition, info.kind
+    assert @k.check(info.value, info.type)
+    assert_equal "lam", @k.kernel_whnf(app(const("Nat.add"), @x)).first
+    term = add(@x, nat(2))
+    assert_equal succ(add(@x, nat(1))), @k.whnf(term)
+    head, args = spine(@k.kernel_whnf(term))
+    assert_equal const("Nat.succ"), head
+    assert_equal const("Nat.rec", 1), spine(args.first).first
+    assert_equal succ(add(@x, nat(1))), @k.whnf(term)
+    assert @k.kernel_is_def_eq?(term, succ(succ(@x)))
+  end
+
+  def test_without_a_checked_definition_no_offset_rule_is_available
+    k = MiniLean::Checker.new(lean_nat: false)
+    k.declare("Nat", sort(1))
+    k.declare("Nat.add", pi(@n, pi(@n, @n)))
+    k.declare("Nat.succ", pi(@n, @n))
+    x = k.declare("x", @n)
+    assert_equal add(x, nat(0)), k.whnf(add(x, nat(0)))
+    refute k.equal_terms?(add(x, nat(1)), succ(x))
+    refute k.kernel_is_def_eq?(add(x, nat(1)), succ(x))
+  end
+
   def test_only_right_argument_controls_reduction
     assert_equal @x, @k.whnf(add(@x, nat(0)))
     refute @k.equal_terms?(add(nat(0), @x), @x)

@@ -4,6 +4,22 @@ module MiniLean
   module NatReduction
     private
 
+    # 教材の省略表示をカーネル照会や宣言検査の結果に混ぜない。
+    def with_kernel_arithmetic
+      previous = @lean_nat
+      comparisons = @comparisons
+      @comparisons = nil unless previous
+      @lean_nat = true
+      yield
+    ensure
+      @lean_nat = previous
+      @comparisons = comparisons
+    end
+
+    def textbook_addition?
+      @textbook_add && !@lean_nat
+    end
+
     def nat_zero?(term)
       case term
       in ["nat", 0] | ["const", "Nat.zero", []] then true

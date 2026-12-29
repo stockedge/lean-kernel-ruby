@@ -35,7 +35,9 @@ module MiniLean
       app(substitute_many(body, args.take(consumed)), *args.drop(consumed))
     end
 
-    def priority(head)
+    def priority(head, args)
+      # 教材の完全適用だけは reduce_add で一段ずつ観察する。部分適用は定義を開く。
+      return if textbook_addition? && head == const("Nat.add") && args.size == 2
       return unless head.first == "const" && @priorities.key?(head[1])
       scheme = @schemes[head[1]]
       return @priorities[head[1]] if scheme && scheme.last && scheme.first.size == head[2].size
@@ -132,8 +134,8 @@ module MiniLean
             return NextPair.new(left, y) if (y = literal_call(g, ys, ctx))
           end
         end
-        a = priority(f)
-        b = priority(g)
+        a = priority(f, xs)
+        b = priority(g, ys)
         return [left, right] unless a || b
 
         if a && !b && (projected = projected_call(right, g, ctx))

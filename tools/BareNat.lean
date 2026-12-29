@@ -51,6 +51,34 @@ open Lean
       | .error _ => throw <| IO.userError "unexpected claim error"
     IO.println s!"CLAIM {label} {result}"
 
+-- 教材の Nat.rec による加算を空の環境で検査し、開いた式の停止位置を調べる。
+#eval show IO Unit from do
+  let env ← mkEmptyEnvironment
+  let n := mkConst ``Nat
+  let arrow := fun t => mkForall `x .default n t
+  let ctors := [Constructor.mk ``Nat.zero n, Constructor.mk ``Nat.succ (arrow n)]
+  let decl := Declaration.inductDecl [] 0 [⟨``Nat, mkSort .one, ctors⟩] false
+  let .ok env := env.addDeclCore 0 10000 decl none | throw <| IO.userError "Nat"
+  let lam := fun body => mkLambda `x .default n body
+  let succ := mkApp (mkConst ``Nat.succ)
+  let step := lam (lam (succ (mkBVar 0)))
+  let iter := fun x y => mkApp4 (mkConst ``Nat.rec [.one]) (lam n) x step y
+  let body := lam (lam (iter (mkBVar 1) (mkBVar 0)))
+  let add := Declaration.defnDecl {
+    name := ``Nat.add, levelParams := [], type := arrow (arrow n), value := body,
+    hints := .regular 1, safety := .safe, all := [``Nat.add] }
+  let .ok env := env.addDeclCore 0 10000 add none | throw <| IO.userError "Nat.add"
+  let ax := Declaration.axiomDecl { name := `x, levelParams := [], type := n, isUnsafe := false }
+  let .ok env := env.addDeclCore 0 10000 ax none | throw <| IO.userError "x"
+  let x := mkConst `x
+  let plus := mkApp (mkConst ``Nat.add) x
+  for (label, term, expected) in [
+      ("partial", plus, lam (iter x (mkBVar 0))), ("zero", mkApp plus (mkRawNatLit 0), x),
+      ("two", mkApp plus (mkRawNatLit 2), succ (iter x (mkRawNatLit 1))),
+      ("open", mkApp plus x, iter x x)] do
+    let .ok result := Kernel.whnf env {} term | throw <| IO.userError label
+    IO.println s!"ADDREC {label} {result == expected}"
+
 -- Nat.zero は公理、唯一のコンストラクタは Nat.unit として登録する。
 #eval show IO Unit from do
   let env ← mkEmptyEnvironment

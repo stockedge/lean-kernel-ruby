@@ -21,6 +21,10 @@ module MiniLean
     private
 
     def check_declaration(kind, data)
+      with_kernel_arithmetic { dispatch_declaration(kind, data) }
+    end
+
+    def dispatch_declaration(kind, data)
       case kind
       when :inductive
         inductive(data.fetch(:families), **data.except(:families))

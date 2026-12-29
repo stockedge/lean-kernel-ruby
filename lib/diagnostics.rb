@@ -138,9 +138,11 @@ module MiniLean
 
     # 単独の式を扱う三つの入口だけで、外へ伝わる例外に環境を添える。
     def kernel_query(context, &query)
-      return with_levels(nil, &query) if @budget
+      with_kernel_arithmetic do
+        return with_levels(nil, &query) if @budget
 
-      with_limits(counter: Budget.kernel_counter) { with_levels(nil, &query) }
+        with_limits(counter: Budget.kernel_counter) { with_levels(nil, &query) }
+      end
     rescue Error => error
       error.capture_context(context, @locals)
       error.capture_environment(self)

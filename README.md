@@ -6,7 +6,7 @@ Ruby の配列とパターンマッチで、証明項を検査する仕組みを
 証明の検査には `theorem` または [add_decl_core(:theorem, ...)](lib/declaration.rb) を使ってください。[検査を省略する API](lib/trusted_import.rb) は入力を信頼するため、誤った証明も登録できます。
 
 空の環境から宣言を検査する場合は `MiniLean::Checker.new` を使います。
-教材用の `MiniLean::Prelude.new` は加算の再帰規則を Ruby で補います。
+教材用の `MiniLean::Prelude.new` は [Nat.rec で定義した加算](docs/advanced.md#187-加算の再帰を式として読む) を登録します。
 [公理だけの環境で証明の判定が変わる例](docs/advanced.md#186-加算の型だけでどこまで証明できるか) で違いを確認できます。
 
 **[図解入門](docs/guide.md)** ・ **[帰納型と商型の図解](docs/advanced.md)** ・ [実装と検査の対応表](docs/coverage.md) ・ [公式テストの再現手順](docs/tests.md) ・ [Lean 公式の型理論解説](https://lean-lang.org/doc/reference/latest/The-Type-System/)

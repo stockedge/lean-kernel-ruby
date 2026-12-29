@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require "open3"
-require_relative "../lib/checker"
+require_relative "../lib/prelude"
 
 module BareNatProbe
   extend MiniLean::Terms
@@ -60,6 +60,21 @@ module BareNatProbe
     end
   end
 
+  def defined_addition_rows
+    kernel = MiniLean::Prelude.new
+    n = const("Nat")
+    x = kernel.declare("x", n)
+    plus = app(const("Nat.add"), x)
+    succ = const("Nat.succ")
+    step = lam(n, lam(n, app(succ, var(0))))
+    iter = app(const("Nat.rec", 1), lam(n, n), x, step)
+    cases = { partial: [plus, lam(n, app(iter, var(0)))], zero: [app(plus, nat(0)), x],
+              two: [app(plus, nat(2)), app(succ, app(iter, nat(1)))], open: [app(plus, x), app(iter, x)] }
+    cases.map do |label, (term, expected)|
+      "ADDREC #{label} #{kernel.kernel_whnf(term) == expected}"
+    end
+  end
+
   def recursor_rows
     kernel = MiniLean::Checker.new
     n = const("Nat")
@@ -76,9 +91,10 @@ module BareNatProbe
   def compare
     out, status = Open3.capture2e("lean", "tools/BareNat.lean")
     abort out unless status.success?
-    expected = out.lines.grep(/^(HEAD|AXIOM|CLAIM|NATREC) /).map(&:strip)
-    actual = bare_rows + axiom_rows + claim_rows + recursor_rows
-    abort "expected 40 Lean results" unless expected.size == 40
+    expected = out.lines.grep(/^(HEAD|AXIOM|CLAIM|ADDREC|NATREC) /).map(&:strip)
+    actual = bare_rows + axiom_rows + claim_rows + defined_addition_rows + recursor_rows
+    abort "expected 44 Lean results" unless expected.size == 44
+    abort "unexpected addition head" unless expected.grep(/^ADDREC /).all? { |row| row.end_with?(" true") }
     expected.zip(actual).each { |lean, ruby| abort "#{lean} vs #{ruby}" unless lean == ruby }
     puts "Nat heads: #{actual.size} cases"
   end

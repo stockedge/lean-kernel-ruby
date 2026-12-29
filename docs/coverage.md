@@ -4,7 +4,7 @@
 
 比較対象は Lean 4.37.1 の [src/kernel](https://github.com/leanprover/lean4/tree/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel)。この表の単位は学習する規則。関数ごとの互換性や公式テストの網羅率を示すものではない。
 
-[全宣言の再検査](../tools/module_replay.rb) では指定した Init または Std モジュールと依存先の定義を取り込む。`Checker.new` の既定値は `lean_nat: true`。両引数が数値になる加算には組み込み演算を使い、それ以外の加算は登録された定義に従う。教材用 Prelude は `lean_nat: false` を明示し、加算の再帰規則を Ruby で補う。
+[全宣言の再検査](../tools/module_replay.rb) では指定した Init または Std モジュールと依存先の定義を取り込む。`Checker.new` の既定値は `lean_nat: true`。両引数が数値になる加算には組み込み演算を使い、それ以外の加算は登録された定義に従う。教材用 Prelude の加算は `Nat.rec` を使い、標準ライブラリの `Nat.brecOn` を使う定義とは展開後の形が異なる。教材の `whnf` と `equal_terms?` では加算を短く表示・比較するための処理を使う。
 
 | 規則 | Ruby 側の入口 | 確認例 |
 |---|---|---|

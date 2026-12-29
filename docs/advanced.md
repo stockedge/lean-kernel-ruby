@@ -5177,8 +5177,8 @@ flowchart TD
 
 Ruby では `MiniLean::Checker.new` がこの挙動を再現します（既定値は `lean_nat: true`）。
 公式の定義を読み込むと、[通常の定義展開](../lib/kernel_reduction.rb) が使えます。
-教材用の `MiniLean::Prelude` では、加算の本体を省いた分を
-[`reduce_add`](../lib/nat_reduction.rb) で補っています。
+教材用の `MiniLean::Prelude` は加算の定義を登録します。
+[`reduce_add`](../lib/nat_reduction.rb) で途中の式を短く保つ仕組みは第187節で説明します。
 
 ### 実験
 
@@ -6803,6 +6803,42 @@ Ruby の [claim_rows](../tools/bare_nat_probe.rb) で `given` が証明の型、
 `app(predicate, target)` が宣言の型です。定理の登録まで試すと、
 加算の簡約で一段進みすぎた場合に、どの証明が通ってしまうかが分かります。
 
-以前の既定値で教材用の計算に依存していた場合は、`MiniLean::Prelude.new` または
-`MiniLean::Checker.new(lean_nat: false)` でその動作を選べます。
+教材用の加算を試すには `MiniLean::Prelude.new` を使います。
+`MiniLean::Checker.new(lean_nat: false)` だけでは加算の再帰規則は加わりません。
 古い環境で受理された定理は、既定値を変更しても自動的には再検査されません。
+
+## 187. 加算の再帰を式として読む
+
+教材用 Prelude の [install_addition](../lib/prelude.rb) は次の関数を組み立て、
+型が `Nat → Nat → Nat` であることを検査してから `Nat.add` として登録します。
+
+```lean
+fun (x y : Nat) => Nat.rec (motive := fun _ => Nat) x (fun _ sum => Nat.succ sum) y
+```
+
+最後の `y` が再帰の対象です。ゼロの分岐では最初の値 `x` を返します。
+後者の分岐で渡される二つの引数のうち、直前の自然数は使いません。
+直前までの合計 `sum` だけを受け取り、一つ増やします。
+
+```mermaid
+flowchart TD
+  A["Nat.add x 2"] --> B{"どの入口で観察する？"}
+  B -->|kernel_whnf| C["Nat.rec を含む定義を展開"]
+  C --> D["Nat.succ (Nat.rec motive x step 1)"]
+  B -->|教材の whnf| E["右引数を一つ減らす"]
+  E --> F["Nat.succ (Nat.add x 1)"]
+  D --> G["どちらも succ (succ x) と定義的に等しい"]
+  F --> G
+```
+
+Ruby で `k.constant_info("Nat.add").value` を読むと、検査済みのラムダ式が見えます。
+教材では非常に大きな数を足す例も扱うため、`whnf` は再帰呼び出しを短い形で残します。
+この処理を使えるのは、教材の定義を登録した環境で両引数を与えたときです。
+
+[`with_kernel_arithmetic`](../lib/nat_reduction.rb) は `kernel_whnf`、
+`kernel_is_def_eq?`、`kernel_check`、`add_decl_core` の間、教材の省略処理を止めます。
+この間は教材用の比較キャッシュも退避し、例外が発生しても `ensure` で元に戻します。
+
+Lean 4.37.1 の標準ライブラリは加算に `Nat.brecOn` を使います。
+その定義での停止位置を調べる場合は、[モジュール再検査](../tools/module_replay.rb) で
+標準ライブラリの宣言を読み込んでください。

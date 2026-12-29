@@ -17,9 +17,9 @@ module MiniLean
                   primitive(head[1], args, ctx)
                 end
         return value if value
-        unless priority(head)
-          # 最小の教材用環境では加算の再帰定義がない。
-          return reduce_add(*args, ctx) if !@lean_nat && head == const("Nat.add") && args.size == 2
+        unless priority(head, args)
+          # 教材用の表示では、再帰呼び出しを Nat.add の形で残す。
+          return reduce_add(*args, ctx) if textbook_addition? && head == const("Nat.add") && args.size == 2
           return term
         end
         if args.empty? || (@restrictions.key?(head[1]) && !@remaining_delta)
