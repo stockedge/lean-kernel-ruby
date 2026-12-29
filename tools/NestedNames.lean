@@ -59,3 +59,25 @@ private def arrow (a b : Expr) := mkForall `x .default a b
     for (stage, env) in [("ok", child), ("collision", snap)] do
       let some (.inductInfo info) := env.find? `FlagTree | throwError "missing tree"
       IO.println s!"NESTNAME flags {label} {stage} {info.isRec} {info.isReflexive}"
+
+-- 構築子がない場合、宇宙引数や安全性の誤りは復元後の再検査で初めて見える。
+#eval show CoreM Unit from do
+  let base := (← getEnv).toKernelEnv
+  let t := mkSort .one
+  let tree := mkConst `NLTree
+  for (name, unsafeFlag) in [(``List, false), (`GhostBag, false), (`UnsafeBag, true)] do
+    let mut env := base
+    if name != ``List then
+      let family := Declaration.inductDecl [`u] 1 [⟨name, arrow t t, []⟩] unsafeFlag
+      let .ok child := base.addDeclCore 0 10000 family none | throwError "container {name}"
+      env := child
+    for (label, us) in [("good", [Level.zero]), ("missing", []), ("extra", [.zero,.one]),
+                        ("unknown", [.param `v])] do
+      for (mode, arg) in [("plain", tree), ("negative", arrow tree tree)] do
+        let node := arrow (mkApp (mkConst name us) arg) tree
+        let decl := Declaration.inductDecl [] 0 [⟨`NLTree, t, [⟨`NLTree.node,node⟩]⟩] false
+        let result := match env.addDeclCore 0 10000 decl none with
+          | .ok _ => "ok"
+          | .error (.other msg) => msg
+          | .error _ => "unexpected"
+        IO.println s!"NESTNAME levels {name} {label} {mode} {result}"

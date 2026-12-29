@@ -88,11 +88,36 @@ module NestedNamesProbe
     end
   end
 
+  def level_rows
+    env = MiniLean::Prelude.new
+    t = sort(1)
+    tree = const("NLTree")
+    levels = { good: [0], missing: [], extra: [0, 1], unknown: [:v] }
+    %w[List GhostBag UnsafeBag].flat_map do |name|
+      unless name == "List"
+        env.inductive({ name => [pi(t, t), {}] }, parameters: 1, levels: [:u], unsafe: name == "UnsafeBag")
+      end
+      levels.flat_map do |label, us|
+        { plain: tree, negative: pi(tree, tree) }.map do |mode, arg|
+          node = pi(app(const(name, *us), arg), tree)
+          result = begin
+            env.add_decl_core(:inductive, families: { "NLTree" => [t, { "NLTree.node" => node }] })
+            "ok"
+          rescue MiniLean::Error => error
+            raise unless error.kind == :other
+            error.message
+          end
+          "NESTNAME levels #{name} #{label} #{mode} #{result}"
+        end
+      end
+    end
+  end
+
   def compare
     output, status = Open3.capture2e("lean", File.join(__dir__, "NestedNames.lean"))
     abort output unless status.success?
     expected = output.lines.grep(/^NESTNAME /).map(&:strip)
-    actual = rows + snapshot_rows + flag_rows
+    actual = rows + snapshot_rows + flag_rows + level_rows
     abort "Lean #{expected} Ruby #{actual}" unless expected == actual
     puts actual
   end

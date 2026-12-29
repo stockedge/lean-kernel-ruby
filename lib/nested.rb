@@ -189,7 +189,12 @@ module MiniLean
     end
 
     def specialize_signature(name, head, actuals)
-      signature = lookup(const(name, *head[2]))
+      # この段階は既存の型の特殊化だけを行う。元の適用の宇宙引数の
+      # 個数と安全性は、補助型を取り除いた後に infer(aux.instance) で検査する。
+      levels, signature = @schemes.fetch(name)
+      supplied = head[2]
+      mapping = Levels.substitution(levels.take(supplied.size), supplied, @params)
+      signature = Levels.replace(signature, mapping)
       # instantiate_pi_params は簡約前の Π を数え、最後に一括で代入する。
       actuals.size.times do
         unless signature.first == "pi"

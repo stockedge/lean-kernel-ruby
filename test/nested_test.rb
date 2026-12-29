@@ -12,6 +12,33 @@ class NestedTest < Minitest::Test
     @n = const("Nat")
   end
 
+  def test_nested_universe_checks_run_in_the_right_environment
+    rows = NestedNamesProbe.level_rows
+    assert_equal 24, rows.size
+    assert_equal 3, rows.count { |row| row.end_with?(" ok") }
+    assert_includes rows, "NESTNAME levels List missing plain invalid reference to undefined universe level parameter 'u'"
+    assert_includes rows, "NESTNAME levels List extra plain invalid return type for '_nested.List_1.nil'"
+    assert_includes rows, "NESTNAME levels GhostBag missing plain incorrect number of universe levels parameters for 'GhostBag', #1 expected, #0 provided"
+    assert_includes rows, "NESTNAME levels UnsafeBag good plain invalid declaration, it uses unsafe declaration 'UnsafeBag'"
+  end
+
+  def test_failed_final_check_removes_the_restored_family_and_recursors
+    t = sort(1)
+    @k.inductive({ "GhostBag" => [pi(t, t), {}] }, parameters: 1, levels: [:u])
+    tree = const("NLTree")
+    register = lambda do |*levels|
+      node = pi(app(const("GhostBag", *levels), tree), tree)
+      @k.inductive({ "NLTree" => [t, { "NLTree.node" => node }] })
+    end
+    error = assert_raises(MiniLean::Error) { register.call }
+    assert_match(/incorrect number of universe/, error.message)
+    %w[NLTree NLTree.node NLTree.rec NLTree.rec_1 _nested.GhostBag_1].each do |name|
+      refute @k.find_constant(name)
+    end
+    register.call(0)
+    assert @k.find_constant("NLTree.rec_1")
+  end
+
   def test_function_inside_list_is_reflexive_even_when_publication_fails
     assert_equal [
       "NESTNAME flags plain ok true false",
