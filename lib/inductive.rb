@@ -304,7 +304,7 @@ module MiniLean
         term = stack.pop
         next if seen[term]
         seen[term] = true
-        yield term
+        next if yield(term) == :prune
         children = Terms::VARIABLE_CHILDREN[term.first]
         children&.reverse_each { |index, _| stack << term[index] }
       end

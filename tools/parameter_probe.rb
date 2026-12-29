@@ -190,13 +190,17 @@ module ParameterProbe
     false
   end
 
-  def nested_index?(index)
+  def register_nested_index(index)
     t = const("BranchAt")
     n = const("Nat")
     children = app(const("List", 0), app(t, index))
     ctor = pi(n, pi(children, app(t, var(1))))
     family = [pi(n, sort(1)), { "BranchAt.mk" => ctor }]
     MiniLean::Prelude.new.inductive({ "BranchAt" => family })
+  end
+
+  def nested_index?(index)
+    register_nested_index(index)
     true
   rescue MiniLean::Error
     false
@@ -269,6 +273,41 @@ module ParameterProbe
     end
   end
 
+  def queue_cases(occupied: false)
+    parent = MiniLean::Prelude.new
+    header = pi(sort(1), sort(1))
+    phantom, box = const("ProbePhantom"), const("ProbeBox")
+    parent.inductive({ "ProbePhantom" => [header, {
+      "ProbePhantom.mk" => pi(sort(1), app(phantom, var(0)))
+    }] }, parameters: 1)
+    parent.inductive({ "ProbeBox" => [header, {
+      "ProbeBox.mk" => pi(sort(1), pi(var(0), app(box, var(1))))
+    }] }, parameters: 1)
+    tree = const("QueueTree")
+    parent.declare("QueueTree.rec_2", sort(1)) if occupied
+    list = app(const("List", 0), tree)
+    boxed = app(box, list)
+    cases = { unused: [app(phantom, list)], used: [boxed],
+              siblings: [boxed, app(phantom, tree)], shared: [boxed, list] }
+    cases.map do |label, fields|
+      ctor = fields.reverse_each.reduce(tree) { |result, field| pi(field, result) }
+      group = { "QueueTree" => [sort(1), { "QueueTree.mk" => ctor }] }
+      child = parent.add_decl_core(:inductive, families: group)
+      next "PARAM occupied #{label} ok" if occupied
+      nested = child.constant_info("QueueTree").details[:nested]
+      main = child.constant_info("QueueTree.rec").details
+      order = (1..3).flat_map do |i|
+        aux = child.find_constant("QueueTree.rec_#{i}")
+        aux ? aux.details[:rules].map { |rule| rule[:constructor] } : []
+      end
+      "PARAM queue #{label} #{nested} #{main[:motives]} #{main[:minors]} #{order.join(' ')}"
+    rescue MiniLean::Error => e
+      raise unless occupied && e.kind == :alreadyDeclared
+      env, name = e.kernel_arguments
+      "PARAM occupied #{label} #{name} #{env.contains_constant?('QueueTree.rec_1')}"
+    end
+  end
+
   def container_cases
     parent = MiniLean::Prelude.new
     tree = const("BranchTree")
@@ -310,6 +349,14 @@ module ParameterProbe
     expected.concat(invalid_cases)
     expected.concat(priority_cases)
     expected.concat(snapshot_cases)
+    expected.concat(queue_cases)
+    expected.concat(queue_cases(occupied: true))
+    begin
+      register_nested_index(var(0))
+    rescue MiniLean::Error => e
+      raise unless e.kind == :other
+      expected << "PARAM nestedError local #{e.message}"
+    end
     expected.concat(container_cases)
     expected.concat(field_cases)
     [%i[u], %i[u u_1], %i[result], %i[succ max imax], %i[u u]].each do |params|

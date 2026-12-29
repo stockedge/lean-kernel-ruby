@@ -446,3 +446,11 @@ Ruby 単独では `ruby test/parameter_test.rb -n /common_parameters_are_extract
 一つ目と二つ目の再帰子の名前衝突を試す。各行の末尾6列は順に
 `SnapA`、`SnapB`、`SnapA.mk`、`SnapB.mk`、`SnapA.rec`、`SnapB.rec` の種類。
 `-` は例外の環境に未登録であることを示す。元の環境に6件が残らないことも両言語で確認する。
+
+### 入れ子の探索順と名前の衝突（発展編第176節）
+
+`ruby tools/parameter_probe.rb` の `PARAM queue` では、補助型・動機・分岐の個数と、
+各補助再帰子の計算規則に現れる構成子名の順序を比較する。`PARAM occupied` は同じ4例で
+`QueueTree.rec_2` を先に公理として登録し、受理または衝突した名前と例外内の
+`QueueTree.rec_1` の有無を照合する。`PARAM nestedError` は共通引数に
+構成子の局所変数を持ち出した場合のエラー本文を照合する。

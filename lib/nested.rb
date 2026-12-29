@@ -47,8 +47,14 @@ module MiniLean
         next unless node.first == "app"
         head, args = spine(node)
         next unless head.first == "const"
-        next unless @containers[head[1]]&.arity == args.size
-        add_container_group(node, found) if occurs?(node, parents)
+        template = @containers[head[1]]
+        next unless template && args.size >= template.arity
+        # 添字を除いた共通引数だけで容器を選ぶ。公式の replace_if_nested と同じく、
+        # 置き換えた部分の内側は、後で容器の構成子に現れたときに探索する。
+        instance = app(head, *args.take(template.arity))
+        next unless occurs?(instance, parents)
+        add_container_group(instance, found)
+        :prune
       end
     end
 
@@ -62,7 +68,10 @@ module MiniLean
       # コンストラクタ固有の変数なので、独立した補助型に持ち出せない。
       args.each do |argument|
         map_vars(argument) do |i, depth|
-          raise Error, "local variable in nested parameter" if i >= depth
+          if i >= depth
+            raise Error, "invalid nested inductive datatype '#{head[1]}', " \
+                         "nested inductive datatypes parameters cannot contain local variables."
+          end
           var(i)
         end
       end

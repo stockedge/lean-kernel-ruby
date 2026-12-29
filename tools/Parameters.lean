@@ -201,7 +201,10 @@ private def mutualProbe (different : Bool) : CoreM Unit := do
     let ctor := Constructor.mk `BranchAt.mk (bindParam n (bindParam children (mkApp t (mkBVar 1))))
     let family := InductiveType.mk `BranchAt (bindParam n (mkSort .one)) [ctor]
     let decl := Declaration.inductDecl [] 0 [family] false
-    IO.println s!"PARAM nestedIndex {label} {(env.addDeclCore 1000000 1000 decl none).isOk}"
+    let result := env.addDeclCore 1000000 1000 decl none
+    IO.println s!"PARAM nestedIndex {label} {result.isOk}"
+    if let .error (.other msg) := result then
+      IO.println s!"PARAM nestedError {label} {msg}"
 
 -- 同時に複数の誤りがある場合も、最初の診断を照合する。
 #eval show CoreM Unit from do
@@ -280,6 +283,40 @@ private def mutualProbe (different : Bool) : CoreM Unit := do
       | _ => "other"
     IO.println s!"PARAM snapshot {label} {culprit} {String.intercalate " " kinds}"
     unless names.all (fun n => (original.find? n).isNone) do throwError "changed input"
+
+inductive ProbePhantom (α : Type) where
+  | mk
+
+inductive ProbeBox (α : Type) where
+  | mk (value : α)
+
+#eval show CoreM Unit from do
+  let env := (← getEnv).toKernelEnv
+  let tree := mkConst `QueueTree
+  let list := mkApp (mkConst ``List [.zero])
+  let box := mkApp (mkConst ``ProbeBox)
+  let phantom := mkApp (mkConst ``ProbePhantom)
+  let reserved := Declaration.axiomDecl ⟨⟨`QueueTree.rec_2, [], mkSort .one⟩, false⟩
+  let .ok occupied := env.addDeclCore 1000000 10000 reserved none | throwError "cannot reserve name"
+  for (label, fields) in [("unused", [phantom (list tree)]),
+                          ("used", [box (list tree)]),
+                          ("siblings", [box (list tree), phantom tree]),
+                          ("shared", [box (list tree), list tree])] do
+    let ctor := Constructor.mk `QueueTree.mk (fields.foldr bindParam tree)
+    let decl := Declaration.inductDecl [] 0 [⟨`QueueTree, mkSort .one, [ctor]⟩] false
+    let .ok child := env.addDeclCore 1000000 10000 decl none | throwError "failed {label}"
+    let some (.inductInfo info) := child.find? `QueueTree | throwError "missing family"
+    let some (.recInfo main) := child.find? `QueueTree.rec | throwError "missing recursor"
+    let mut order := []
+    for name in [`QueueTree.rec_1, `QueueTree.rec_2, `QueueTree.rec_3] do
+      if let some (.recInfo aux) := child.find? name then
+        order := order ++ aux.rules.map (fun r => toString r.ctor)
+    IO.println s!"PARAM queue {label} {info.numNested} {main.numMotives} {main.numMinors} {String.intercalate " " order}"
+    let result := match occupied.addDeclCore 1000000 10000 decl none with
+      | .ok _ => "ok"
+      | .error (.alreadyDeclared e n) => s!"{n} {(e.find? `QueueTree.rec_1).isSome}"
+      | _ => "unexpected"
+    IO.println s!"PARAM occupied {label} {result}"
 
 -- 二つの List に対して同じ補助再帰子を使えるか。
 #eval show CoreM Unit from do

@@ -6,6 +6,15 @@ require_relative "../tools/parameter_probe"
 class ParameterTest < Minitest::Test
   include MiniLean::Terms
 
+  def test_nested_parameters_are_discovered_through_constructor_fields
+    assert_equal [
+      "PARAM queue unused 1 2 2 ProbePhantom.mk",
+      "PARAM queue used 2 3 4 ProbeBox.mk List.nil List.cons",
+      "PARAM queue siblings 3 4 5 ProbeBox.mk ProbePhantom.mk List.nil List.cons",
+      "PARAM queue shared 2 3 4 ProbeBox.mk List.nil List.cons"
+    ], ParameterProbe.queue_cases
+  end
+
   def test_exception_records_only_installed_members
     assert_equal [
       "PARAM snapshot unknown MissingSnap inductive inductive - - - -",
@@ -42,6 +51,15 @@ class ParameterTest < Minitest::Test
       "PARAM containers beta 2 3 5 true x/false x/false",
       "PARAM containers different 2 3 5 true x/false x/false"
     ], ParameterProbe.container_cases
+  end
+
+  def test_unused_nested_parameter_needs_no_second_recursor
+    assert_equal [
+      "PARAM occupied unused ok",
+      "PARAM occupied used QueueTree.rec_2 true",
+      "PARAM occupied siblings QueueTree.rec_2 true",
+      "PARAM occupied shared QueueTree.rec_2 true"
+    ], ParameterProbe.queue_cases(occupied: true)
   end
 
   def test_nested_parameter_cannot_capture_a_constructor_field

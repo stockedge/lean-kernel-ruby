@@ -6282,3 +6282,63 @@ flowchart TD
 
 例外の種類ごとに渡される情報は [kernel_arguments](../lib/diagnostics.rb) で確認できます。
 たとえば `alreadyDeclared` は環境と名前を持ち、`other` はメッセージだけを持ちます。
+
+## 176. 入れ子の型に補助再帰子はいくつ必要か
+
+次の二つの型はどちらも型引数を一つ取ります。`ProbeBox.mk` はその型の値を一つ受け取り、
+`ProbePhantom.mk` は値を受け取りません。
+
+```lean
+inductive ProbePhantom (α : Type) where
+  | mk
+
+inductive ProbeBox (α : Type) where
+  | mk (value : α)
+```
+
+木のコンストラクタが `ProbePhantom (List QueueTree)` を受け取るとします。
+木を再帰的に処理するとき、`ProbePhantom.mk` を開いても子のリストは出てきません。
+そこで必要な補助再帰子は `ProbePhantom` 用の一つです。同じ場所に
+`ProbeBox (List QueueTree)` を使うと、今度は値としてリストが現れるので
+`List` 用の補助再帰子も必要です。
+
+### 二つのフィールドを左から調べる
+
+Lean 4.37.1 では、この例で `sizeOf` の定理の自動生成が失敗します。
+再帰子を調べるため、この宣言に限って定理の生成を止めます。
+
+```lean
+set_option genSizeOfSpec false in
+inductive QueueTree where
+  | mk (children : ProbeBox (List QueueTree)) (marker : ProbePhantom QueueTree)
+
+#check QueueTree.rec_1
+#check QueueTree.rec_2
+#check QueueTree.rec_3
+```
+
+```mermaid
+flowchart TD
+  A["QueueTree.mk の引数を左から読む"] --> B["1. ProbeBox を列に加える"]
+  B --> C["2. ProbePhantom を列に加える"]
+  C --> D["ProbeBox.mk の value は List QueueTree"]
+  D --> E["3. List を列の末尾に加える"]
+  E --> F["ProbePhantom.mk にはフィールドがない"]
+  F --> G["List.cons の末尾は既に見た List QueueTree"]
+  G --> H["補助再帰子は3個で確定"]
+```
+
+| 生成順 | 名前 | 計算規則を持つコンストラクタ |
+| --- | --- | --- |
+| 1 | `QueueTree.rec_1` | `ProbeBox.mk` |
+| 2 | `QueueTree.rec_2` | `ProbePhantom.mk` |
+| 3 | `QueueTree.rec_3` | `List.nil`、`List.cons` |
+
+[find_containers](../lib/nested.rb) の `:prune` は、その部分式の子を今は調べないという指示です。
+Ruby の `Array#each` は、同じ配列の末尾に追加した要素にも順番に進みます。
+`nested_families` の `containers.each` がこの性質を使い、見つけた順に容器の構成子を調べます。
+すでに列にある型を追加しないので、`List.cons` の末尾を何度もたどることはありません。
+
+この個数は宣言の受理にも影響します。`QueueTree.rec_2` が既に使われている環境では、
+フィールドが `ProbePhantom (List QueueTree)` 一つだけなら登録できます。
+`ProbeBox (List QueueTree)` 一つの場合は二つ目の名前が衝突し、登録に失敗します。
