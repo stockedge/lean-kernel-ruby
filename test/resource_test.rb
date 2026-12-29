@@ -84,6 +84,7 @@ class ResourceTest < Minitest::Test
                  bareFn: 12, taggedFn: 13, doubleTaggedFn: 14,
                  lambda: 7, apply: 8, let: 10, shared: 12, nested: 18, letShared: 16,
                  body: 16, distinctLocals: 31, outerReuse: 21, renamed: 17,
+                 implicitBinder: 17, renamedLet: 19, nondepLet: 26, changedLet: 26,
                  shadow: 13, dependent: 9, borrowed: 17,
                  innerFirst: 15, outerFirst: 15, sameTag: 14, twoDomains: 17, taggedType: 15,
                  opaqueId: 8, proofId: 10, taggedProof: 12,

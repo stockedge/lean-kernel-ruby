@@ -95,6 +95,10 @@ def concretePair : ProbeTypes := ⟨Nat, Nat⟩
     ("outerReuse", fn, mkLambda `x .default n
       (combinePair next (useLocal (mkApp (mkConst ``Nat.succ) (mkBVar 1))))),
     ("renamed", n, combinePair (useLocal next) (mkApp (mkLambda `y .default n next) z)),
+    ("implicitBinder", n, combinePair (useLocal next) (mkApp (mkLambda `x .implicit n next) z)),
+    ("renamedLet", n, combinePair (letx succ next) (mkLet `y n succ next)),
+    ("nondepLet", n, combinePair (letx succ next) (mkLet `x n succ next true)),
+    ("changedLet", n, combinePair (letx succ next) (mkLet `y n z next)),
     ("shadow", n, letx succ (letx succ x)), ("dependent", depType, depId),
     ("borrowed", n, mkApp2 (mkConst ``Nat.add) succ succ),
     ("innerFirst", n, combinePair tagged (tag tagged)),

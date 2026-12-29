@@ -35,10 +35,7 @@ module MiniLean
         end
         next unless stack.last.equal?(current)
 
-        if @ignore_binder_names && %w[lam pi].include?(children.first) && children.size == 5 &&
-           children[3].is_a?(String) && Terms::BINDER_INFO.include?(children[4])
-          children = children.take(3)
-        end
+        children = inference_parts(children) if @ignore_binder_names
         key = [current.class]
         children.each { |child| key << shape_component(child) }
         @by_object[current] = @by_shape[key] ||= @by_shape.length
@@ -97,6 +94,20 @@ module MiniLean
     end
 
     private
+
+    # 推論結果を共有するときだけ表示名を除く。let の nondep は残す。
+    # 不正な引数指定を正しい式と同じキーにすると、入力検査を飛ばしてしまう。
+    def inference_parts(parts)
+      case parts
+      in ["lam" | "pi", _, _, String, info] if Terms::BINDER_INFO.include?(info)
+        parts.take(3)
+      in ["let", _, _, _, String]
+        parts.take(4)
+      in ["let", _, _, _, String, true]
+        [*parts.take(4), "_", true]
+      else parts
+      end
+    end
 
     # 子の番号はそのまま使い、項に直接書かれた整数だけに印を付ける。
     def shape_component(child)

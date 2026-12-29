@@ -48,6 +48,23 @@ class ComparisonCacheTest < Minitest::Test
     assert_nil cache.cached_type(var(0), sibling)
   end
 
+  def test_let_names_share_types_without_hiding_invalid_input
+    cache = MiniLean::ComparisonCache.new
+    n = const("Nat")
+    ordinary = bind(n, nat(1), var(0), name: "x")
+    renamed = bind(n, nat(1), var(0), name: "y")
+    cache.inferred_type(ordinary, []) { n }
+    assert_equal n, cache.cached_type(renamed, [])
+    assert_equal n, cache.cached_type(bind(n, nat(1), var(0)), [])
+    refute cache.same_syntax?(ordinary, renamed)
+    assert_nil cache.cached_type(bind(n, nat(2), var(0)), [])
+    assert_nil cache.cached_type([*ordinary, false], [])
+    assert_nil cache.cached_type([*ordinary.take(4), 42], [])
+    assert_nil cache.cached_type([*ordinary, true], [])
+    cache.inferred_type([*ordinary, true], []) { n }
+    assert_equal n, cache.cached_type([*renamed, true], [])
+  end
+
   def test_success_lookup_never_records_a_guess
     cache = MiniLean::ComparisonCache.new
     a, b = var(0), nat(0)
