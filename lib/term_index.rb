@@ -34,9 +34,16 @@ module MiniLean
         @by_object[current] = @by_shape[key] ||= @by_shape.length
         index = @by_object[current]
         unless @ranges[index]
-          @ranges[index] = loose_range(children)
-          @has_fvar[index] = children.first == "fvar" || children.any? do |child|
-            composite?(child) && @has_fvar.fetch(@by_object[child])
+          if children.first == "mdata" && composite?(children[2])
+            # 注釈の内容は形の識別にだけ使い、変数の情報は本体から受け継ぐ。
+            body = @by_object[children[2]]
+            @ranges[index] = @ranges.fetch(body)
+            @has_fvar[index] = @has_fvar.fetch(body)
+          else
+            @ranges[index] = loose_range(children)
+            @has_fvar[index] = children.first == "fvar" || children.any? do |child|
+              composite?(child) && @has_fvar.fetch(@by_object[child])
+            end
           end
         end
         stack.pop

@@ -13,7 +13,8 @@ private partial def internTerm (e : Expr) : StateM TermTable Json := do
     | .forallE n a b i => pure (node "pi" [← internTerm a, ← internTerm b, toJson n.toString, encodeBinder i])
     | .letE n a v b d => pure (encodeLet n (← internTerm a) (← internTerm v) (← internTerm b) d)
     | .proj n i x => pure (node "proj" [toJson n.toString, toJson i, ← internTerm x])
-    | .mdata _ x => return ← internTerm x
+    -- 注釈は式ではない。キーの順序と値の型を含む Lean の表示を保存する。
+    | .mdata data x => pure (node "mdata" [toJson (reprStr data.entries), ← internTerm x])
     | _ => pure (encodeTerm e)
   let i := (← get).nodes.size
   modify fun t => { ids := t.ids.insert e i, nodes := t.nodes.push row }
@@ -32,3 +33,12 @@ private def checkBinderSharing : StateM TermTable Bool := do
   return x != y && x != implicitX && y != implicitX && x == again && ordinary != nondep
 
 #guard (checkBinderSharing.run {}).1
+
+private def checkMetadataSharing : StateM TermTable Bool := do
+  let n := mkConst ``Nat
+  let plain ← internTerm n
+  let tagged ← internTerm (.mdata ⟨[(`borrowed, .ofBool true)]⟩ n)
+  let other ← internTerm (.mdata ⟨[(`borrowed, .ofBool false)]⟩ n)
+  return plain != tagged && tagged != other
+
+#guard (checkMetadataSharing.run {}).1

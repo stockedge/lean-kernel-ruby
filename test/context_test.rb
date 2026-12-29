@@ -10,6 +10,16 @@ class ContextTest < Minitest::Test
     @k = MiniLean::Prelude.new
   end
 
+  def test_metadata_is_not_a_binding_or_a_reference
+    annotation = [var(5), ["fvar", :marker]]
+    term = ["mdata", annotation, nat(1)]
+    assert_equal const("Nat"), @k.kernel_check(term)
+    index = MiniLean::TermIndex.new
+    refute index.has_local?(term)
+    refute_equal index.id(term), index.id(["mdata", [], nat(1)])
+    assert_raises(MiniLean::Error) { @k.kernel_check(["mdata", annotation, var(0)]) }
+  end
+
   def test_scoped_locals
     escaped = @k.assuming(sort(1)) do |a|
       @k.assuming(a) do |x|

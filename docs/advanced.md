@@ -2790,3 +2790,25 @@ flowchart TD
 
 `ruby tools/diagnostic_probe.rb` の ORDER 行で [公式版](../tools/Diagnostics.lean)
 と照合できる。`unknownConstant` は種類と名前を、`other` は文字列全体を比較する。
+
+## 90. 注釈は式の形に含め、変数は本体だけで数える
+
+公式モジュールから読み込んだ `Nat.add` の引数には `borrowed` 注釈が付く。
+[TermTable](../tools/TermTable.lean) は注釈付きの型と素の型に別々の番号を振る。
+Ruby では `["mdata", 注釈, 本体]` という配列で表す。
+
+```mermaid
+flowchart TD
+  A["注釈付きの Nat"] --> B["注釈 borrowed = true"]
+  A --> C["本体 Nat"]
+  B --> D["配列の形を識別する"]
+  C --> D
+  C --> E["必要な束縛数と自由変数の有無を調べる"]
+  C --> F["型を推論する"]
+```
+
+[TermIndex](../lib/term_index.rb) は、注釈に変数のような配列が入っていても
+それを変数として数えない。本体に束縛されていない変数がある場合は検査を拒否する。
+[テスト](../test/context_test.rb) ではこの二つを同じ注釈で確かめる。
+モジュールの取り込みでは注釈を Lean の `reprStr` による文字列で保持する。
+元の Lean の値を復元する機能はない。単独の式の簡易出力 `encodeTerm` は注釈を省く。
