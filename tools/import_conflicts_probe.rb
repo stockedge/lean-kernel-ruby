@@ -51,7 +51,7 @@ module ImportConflictsProbe
       File.write(File.join(dir, "#{name}.lean"), "module\nprelude\n#{header}public #{body}\n")
       lean(dir, "-o", "#{name}.olean", "#{name}.lean")
     end
-    parts = %w[Export TermTable Module].map { |n| File.read(File.join(__dir__, "#{n}.lean"), encoding: "UTF-8") }
+    parts = %w[Export TermTable ModuleEntry Module].map { |n| File.read(File.join(__dir__, "#{n}.lean"), encoding: "UTF-8") }
     script = ["import Lean.CoreM", "import Visible", "import LocalProof", *parts].join("\n")
     File.write(File.join(dir, "Views.lean"), script)
     FileUtils.mkdir_p(File.join(dir, "tmp/Visible"))

@@ -156,9 +156,10 @@ class ModuleReplay
   end
 
   def initialize(entries, steps: DEFAULT_STEPS, module_names: [], origins: {}, extra_origins: {}, import_header: nil,
-                 nat_max_bytes: MiniLean::NatSize.configured_bytes)
+                 nat_max_bytes: MiniLean::NatSize.configured_bytes, preserve_levels: false)
     raise ArgumentError, "expected a positive step limit" unless steps.is_a?(Integer) && steps.positive?
     @steps = steps
+    @preserve_levels = preserve_levels
     @atoms = {}
     @entries = entries.to_h { |e| [e.fetch("name"), e] }
     raise "duplicate declaration" unless @entries.size == entries.size
@@ -215,7 +216,7 @@ class ModuleReplay
     nodes = entry["nodes"]
     nodes = nodes.read_from(@files) if @files && nodes.is_a?(ModuleNodes)
     Signature.new(entry["name"], entry["type"], entry["levels"], entry["body"],
-                  nodes: nodes, atoms: @atoms)
+                  nodes: nodes, atoms: @atoms, preserve_levels: @preserve_levels)
   end
 
   def visit(name)
@@ -352,7 +353,7 @@ def ModuleReplay.export(target, imports: nil)
   raise ArgumentError unless ModuleReplay::TARGET.match?(target)
   directory = "tmp/#{target}"
   FileUtils.mkdir_p(directory)
-  parts = %w[Export TermTable Module].map { |file| File.read("tools/#{file}.lean", encoding: "UTF-8") }
+  parts = %w[Export TermTable ModuleEntry Module].map { |file| File.read("tools/#{file}.lean", encoding: "UTF-8") }
   script = "#{directory}/Module.lean"
   path = "#{directory}/modules.jsonl"
   roots = imports&.map do |name, public_edge, all_edge, meta_edge|

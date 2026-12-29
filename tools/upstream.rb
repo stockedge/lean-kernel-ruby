@@ -209,3 +209,6 @@ RegularProbe.compare
 
 require_relative "trusted_import_probe"
 TrustedImportProbe.compare
+
+require_relative "olean_probe"
+OleanProbe.compare

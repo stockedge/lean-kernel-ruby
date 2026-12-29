@@ -6,9 +6,9 @@ require_relative "../lib/levels"
 class Signature
   attr_reader :name, :type, :params, :proof
 
-  def initialize(name, type, names, proof = nil, nodes: nil, atoms: nil)
+  def initialize(name, type, names, proof = nil, nodes: nil, atoms: nil, preserve_levels: false)
     @name = name
-    @params = names.each_index.map { |i| :"level#{i}" }
+    @params = preserve_levels ? names.map(&:to_sym) : names.each_index.map { |i| :"level#{i}" }
     @mapping = names.zip(params).to_h
     @parameter_nodes = {}
     @nodes = []
