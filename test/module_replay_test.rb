@@ -8,10 +8,11 @@ class ModuleReplayTest < Minitest::Test
   include MiniLean::Terms
 
   def test_replay_targets_are_single_library_module_names
-    %w[Init Init.Prelude Std Std.Data.HashMap.Basic].each do |name|
+    %w[Init Init.Prelude Std Std.Data.HashMap.Basic Lean Lean.Expr Lean.Data.Name].each do |name|
       assert_match ModuleReplay::TARGET, name
     end
-    ["Std.", "Std..Data", "Std/../Init", "Std\nimport Lean", "StdExtra"].each do |name|
+    ["Std.", "Std..Data", "Std/../Init", "Std\nimport Lean", "StdExtra",
+     "LeanExtra", "Lean..Expr", "Lean.Expr\nimport Std"].each do |name|
       assert_raises(ArgumentError) { ModuleReplay.export(name) }
     end
   end

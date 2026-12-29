@@ -11,7 +11,7 @@ require_relative "module_export"
 # 公式モジュールの宣言を空の環境から再構築する。依存先を飛ばして公理化しない。
 class ModuleReplay
   # 名前は import 文と出力先の両方に使う。空要素や改行、パス区切りは許可しない。
-  TARGET = /\A(?:Init|Std)(?:\.[A-Za-z0-9_]+)*\z/
+  TARGET = /\A(?:Init|Std|Lean)(?:\.[A-Za-z0-9_]+)*\z/
   # 同じ命題に複数の証明が付く場合は、登録前にすべての証明を検査する。
   def self.merge_modules(rows)
     names = {}
@@ -312,7 +312,7 @@ if $PROGRAM_NAME == __FILE__
   warn "Ruby step limit per declaration: #{steps}"
   targets = ARGV
   target = targets.first || "Init.Prelude"
-  abort "expected one Init or Std module" unless targets.size <= 1 && ModuleReplay::TARGET.match?(target)
+  abort "expected one Init, Std or Lean module" unless targets.size <= 1 && ModuleReplay::TARGET.match?(target)
   directory = "tmp/#{target}"
   rows, = ModuleReplay.export(target)
   entries = ModuleReplay.merge_modules(rows)

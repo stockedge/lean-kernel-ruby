@@ -328,6 +328,43 @@ ruby tools/module_replay.rb Init.Data.Char.Ordinal --steps=2000000 --only=_priva
 再帰子331個の計算規則434件も一致した。第69節の付加情報の比較は
 この実行の後に加えた。現在は件数がこの内訳と異なる場合にも失敗する。
 
+### Lean 自身の式を Ruby で調べる
+
+`ruby tools/expression_probe.rb` は Lean 4.37.1 の `Lean.Expr` モジュールを
+出力し、式の種類を調べる関数を Ruby カーネルで計算する。初回は依存先も含めて
+約 362 MB の宣言ファイルを作る。再実行時は `ruby tools/expression_probe.rb --reuse` で
+保存済みの宣言を利用できる。公式カーネルの計算結果は毎回取得する。
+
+最初の入力は `Expr.bvar 0` だ。ここには二つの読み方がある。
+
+| Ruby での表現 | カーネルが調べるもの |
+|---|---|
+| `var(0)` | 一番近い束縛子が導入した変数。空の文脈では型を決められない |
+| `app(const("Lean.Expr.bvar"), nat(0))` | その変数を表すデータ。空の文脈でも型は `Lean.Expr` |
+
+このテストでは下の行の表現を使う。`Expr.isBVar` も Lean が定義した普通の関数なので、
+Ruby に式の種類ごとの判定コードを追加せず、帰納型の計算規則で答えを得られる。
+
+```mermaid
+flowchart TD
+  A["Lean.Expr.bvar 0 を表す閉じた項"] --> B["Lean.Expr.isBVar を適用"]
+  B --> C["公式 Kernel.check と Kernel.whnf"]
+  B --> D["Ruby kernel_check と kernel_whnf"]
+  E["公式の宣言表"] --> F["依存先を空の環境から再検査"]
+  F --> D
+  C --> G["型 Bool と値 Bool.true を照合"]
+  D --> G
+```
+
+[公式側の入力](../tools/Expression.lean) は 12 種類の構築子から一例ずつ作り、
+各例に 12 個の判定関数を適用する。[Ruby 側](../tools/expression_probe.rb) は
+構築子の一覧も照合する。各行の 1 は真、0 は偽を表す。
+例えば `Lean.Expr.app 000001000000` では、6 番目の `isApp` だけが真になる。
+
+実測では 144 通りの型と値が一致した。依存先は検査した宣言 464 件と生成物 91 件、
+公理 `Classical.choice` と `propext` の計 557 件だった。公理の一覧が変わると検査は停止する。
+対象はこれらの関数と依存先であり、モジュール全体の再検査ではない。
+
 ### 帰納型とその生成物を選ぶ
 
 `ruby tools/module_replay.rb Init.Core --inductives` は帰納型、構築子、
@@ -335,6 +372,13 @@ ruby tools/module_replay.rb Init.Data.Char.Ordinal --steps=2000000 --only=_priva
 Nat.rec が現れない。Nat だけを選ぶと、生成した Nat.rec の計算規則を
 公式版と照合する機会を逃すため、三種類をまとめて選ぶ。
 結果は `tmp/Init.Core/selected.json` に保存する。
+
+`Init`、`Std`、`Lean` の各モジュールを指定できる。
+次の例では式・宇宙レベル・リテラルの再帰子を選び、270 宣言と 73 件の生成物を検査した。
+
+```sh
+ruby tools/module_replay.rb Lean.Expr --only=Lean.Level.rec --only=Lean.Expr.rec --only=Lean.Literal.rec --steps=2000000
+```
 
 Lean 4.37.1 の Init 全体から同じ条件で選ぶと、帰納型614件と
 構築子・再帰子1,456件になる。保存済みの公式出力を使って
