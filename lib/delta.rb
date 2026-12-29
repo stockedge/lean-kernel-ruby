@@ -75,9 +75,7 @@ module MiniLean
 
       # 射影の対象は、まず定義の展開だけを一段ずつ試す。
       subjects = unfold_pair(x, y, ctx, projection: true)
-      # 射影の比較は真偽値を返す。注釈の中身が不一致なら射影自体の簡約も試す。
-      return equal_terms?(subjects.left, subjects.right, ctx) if subjects.is_a?(MetadataPair)
-      return subjects unless subjects.is_a?(Array)
+      return true if subjects == true
 
       a, b = subjects
       # 左から取り出せなければ対象同士を比較する。ここで右の文字列を
@@ -115,13 +113,27 @@ module MiniLean
       unfold_pair(left, right, ctx, projection: false)
     end
 
+    def compare_after_unfolding(left, right, ctx, projection)
+      return true if @comparisons.known_equal?(left, right, ctx)
+      result = quick_compare(left, right, ctx)
+      return result unless projection
+
+      # 対象が異なっても、取り出したフィールドは等しいことがある。
+      result = equal_terms?(result.left, result.right, ctx) if result.is_a?(MetadataPair)
+      result == false ? [left, right] : result
+    end
+
     def unfold_pair(left, right, ctx, projection:)
       seen = nil
+      # 射影の対象だけは、初回の簡易比較より先に δ 簡約を試す。
+      # 展開できなければ、対象の比較は compare_projection_parts が一段深い位置で行う。
+      compare_now = !projection
       loop do
-        # β 簡約や定義の展開で、両辺が同じ種類の束縛式になることがある。
-        return true if @comparisons.known_equal?(left, right, ctx)
-        quick = quick_compare(left, right, ctx)
-        return quick unless quick.nil?
+        if compare_now
+          quick = compare_after_unfolding(left, right, ctx, projection)
+          return quick unless quick.nil?
+        end
+        compare_now = true
         f, xs = spine(left)
         g, ys = spine(right)
         unless projection

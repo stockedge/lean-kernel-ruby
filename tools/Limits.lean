@@ -61,6 +61,8 @@ noncomputable def pairAlias := probePair
 def concretePair : ProbeTypes := ⟨Nat, Nat⟩
 def namedPair : ProbeTypes := ⟨ProbeNat, ProbeNat⟩
 def mixedPair : ProbeTypes := ⟨ProbeNat, Nat⟩
+def differentTail : ProbeTypes := ⟨Nat, Nat → Nat⟩
+def differentHead : ProbeTypes := ⟨Nat → Nat, Nat⟩
 
 inductive ProbeK : Nat → Prop where
   | intro : ProbeK Nat.zero
@@ -139,6 +141,9 @@ axiom UnitIndex : UnitAlias → Type
   let item := mkProj ``ProbeHolder 0 (mkApp (mkConst ``ProbeHolder.mk) types)
   let field := fun i term => mkProj ``ProbeTypes i term
   let pair := mkConst ``probePair
+  let taggedField := fun label a b =>
+    (label, mkForall `x .default (field 0 (tag (mkConst a))) n,
+      mkLambda `x .default (field 0 (tag (mkConst b))) z)
   let rebuild := mkApp2 (mkConst ``ProbeTypes.mk) (field 0 pair) (field 1 pair)
   let indexed := fun arg => mkApp (mkConst ``IndexedByPair) arg
   let shared := mkForall `a .default (field 0 item) (field 1 item)
@@ -219,6 +224,11 @@ axiom UnitIndex : UnitAlias → Type
     ("pairAlias", indexed (mkConst ``pairAlias), mkConst ``pairWitness),
     ("fieldAlias", field 0 (mkConst ``pairAlias), mkConst ``firstWitness),
     ("fieldNat", field 0 (mkConst ``concretePair), z),
+    taggedField "taggedAlias" ``pairAlias ``probePair,
+    taggedField "taggedOther" ``otherPair ``probePair,
+    taggedField "taggedMixed" ``namedPair ``mixedPair,
+    taggedField "taggedDifferentTail" ``differentTail ``concretePair,
+    taggedField "taggedDifferentHead" ``differentHead ``concretePair,
     comparePair "pairRepeat" ``namedPair (second ``namedPair) (second ``concretePair),
     comparePair "pairMixed" ``mixedPair (second ``mixedPair) (second ``concretePair),
     comparePair "fieldThenDirect" ``namedPair (mkConst ``ProbeNat) n,

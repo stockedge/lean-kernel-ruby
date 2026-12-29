@@ -394,6 +394,8 @@ module LimitProbe
     named = const("ProbeNat")
     k.definition("namedPair", pair, app(const("ProbeTypes.mk"), named, named))
     k.definition("mixedPair", pair, app(const("ProbeTypes.mk"), named, n))
+    k.definition("differentTail", pair, app(const("ProbeTypes.mk"), n, pi(n, n)))
+    k.definition("differentHead", pair, app(const("ProbeTypes.mk"), pi(n, n), n))
     arrow = lambda do |name, result|
       pi(proj("ProbeTypes", 0, const(name)), result || proj("ProbeTypes", 1, const(name)))
     end
@@ -404,10 +406,17 @@ module LimitProbe
     k.definition("ProbeTypes.first", pi(pair, sort(1)), lam(pair, proj("ProbeTypes", 0, var(0))))
     k.polymorphic("firstWitness", [], app(const("ProbeTypes.first"), value))
     rebuilt = app(const("ProbeTypes.mk"), first, proj("ProbeTypes", 1, value))
+    tagged = ->(name) { proj("ProbeTypes", 0, ["mdata", { flag: true }, const(name)]) }
+    tagged_field = ->(a, b) { [pi(tagged.call(a), n), lam(tagged.call(b), nat(0))] }
     cases = { pairEta: [app(index, rebuilt), const("pairWitness")],
               pairAlias: [app(index, const("pairAlias")), const("pairWitness")],
               fieldAlias: [proj("ProbeTypes", 0, const("pairAlias")), const("firstWitness")],
               fieldNat: [proj("ProbeTypes", 0, const("concretePair")), nat(0)],
+              taggedAlias: tagged_field.call("pairAlias", "probePair"),
+              taggedOther: tagged_field.call("otherPair", "probePair"),
+              taggedMixed: tagged_field.call("namedPair", "mixedPair"),
+              taggedDifferentTail: tagged_field.call("differentTail", "concretePair"),
+              taggedDifferentHead: tagged_field.call("differentHead", "concretePair"),
               pairRepeat: compare_pair.call("namedPair"),
               pairMixed: compare_pair.call("mixedPair"),
               fieldThenDirect: compare_pair.call("namedPair", named, n),

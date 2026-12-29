@@ -278,6 +278,7 @@ class ResourceTest < Minitest::Test
                  kCtor: 52, kProof: 52, kUnused: 36, boxEta: 47, boxCtor: 50,
                  projFirst: 26, projLet: 50, projTagged: 27, projNested: 35, projShared: 29,
                  pairEta: 44, pairAlias: 24, fieldAlias: 21, fieldNat: 18,
+                 taggedAlias: 34, taggedMixed: 49, taggedDifferentTail: 119,
                  pairRepeat: 60, pairMixed: 55, fieldThenDirect: 43,
                  unitForward: 50, unitReverse: 49, unitSame: 22, unitBothAliases: 55,
                  deltaOne: 18, deltaTwo: 22, deltaAlias: 24, deltaConstant: 19,
@@ -292,7 +293,8 @@ class ResourceTest < Minitest::Test
     negative = "arg #1 of 'BeatTree.mk' has a non positive occurrence of the datatypes being declared"
     rows << "COST negativeChild 9 #{negative}"
     rows << "COST doubleNegative 13 #{negative}"
-    rejected = { otherPair: 33, otherField: 24, unknownFieldType: 15,
+    rejected = { taggedOther: 40, taggedDifferentHead: 104,
+                 otherPair: 33, otherField: 24, unknownFieldType: 15,
                  differentLevel: 10, differentAt: 28, differentLiteral: 28, differentNumeral: 28 }
     rows.concat(rejected.map { |name, beats| "COST #{name} #{beats} mismatch" })
     assert_equal rows.sort, LimitProbe.expression_costs.sort
