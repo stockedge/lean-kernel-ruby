@@ -41,4 +41,38 @@ class ImportGraphTest < Minitest::Test
     assert_empty @graph.resolve([])
     assert_raises(KeyError) { @graph.resolve([["Missing", false, false]]) }
   end
+
+  def test_meta_import_reserves_an_index_without_exposing_declarations
+    plan = @graph.plan([["Base", true, false, true]])
+    assert_equal %w[Types API Internal Base], plan.names
+    refute plan.access.key?("Internal")
+    promoted = @graph.plan([["Base", true, false, true], ["Internal", true, false]])
+    assert_equal plan.names, promoted.names
+    assert promoted.access.fetch("Internal").exported
+  end
+
+  def test_later_import_all_does_not_renumber_existing_modules
+    roots = [["Base", true, false], ["Base", false, true]]
+    assert_equal %w[Types API Base Internal], @graph.plan(roots).names
+    assert_equal %w[Types API Internal Base], @graph.plan(roots.reverse).names
+  end
+
+  def test_deep_dependency_order_uses_an_explicit_stack
+    edges = 4096.times.to_h { |i| [i, i.zero? ? [] : [[i - 1, true, false]]] }
+    plan = MiniLean::ImportGraph.new(edges).plan([[4095, true, false]])
+    assert_equal (0...4096).to_a, plan.names
+  end
+
+  def test_module_indices_are_computed_before_comparing_the_header
+    header = <<~DATA
+      MODULES ["Base","Top"]
+      ROOTS [["Top",[true,[false,false]]]]
+      EDGES ["Top",[["Base",[true,[false,false]]]]]
+      EDGES ["Base",[]]
+      EFFECTIVE [["Base",[true,false]],["Top",[true,false]]]
+      IMODULES ["Top","Base"]
+    DATA
+    error = assert_raises(RuntimeError) { ModuleExport.new([], header) }
+    assert_match(/module order mismatch at 0/, error.message)
+  end
 end

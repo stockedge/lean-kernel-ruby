@@ -355,9 +355,9 @@ def ModuleReplay.export(target, imports: nil)
   parts = %w[Export TermTable Module].map { |file| File.read("tools/#{file}.lean", encoding: "UTF-8") }
   script = "#{directory}/Module.lean"
   path = "#{directory}/modules.jsonl"
-  roots = imports&.map do |name, public_edge, all_edge|
+  roots = imports&.map do |name, public_edge, all_edge, meta_edge|
     raise ArgumentError unless ModuleReplay::TARGET.match?(name)
-    [name, [public_edge, all_edge]]
+    [name, [public_edge, [all_edge, meta_edge || false]]]
   end
   env = { "REPLAY_MODULE" => target, "REPLAY_IMPORTS" => roots && JSON.generate(roots) }
   modules = ["Lean.CoreM", target, *roots&.map(&:first)].uniq

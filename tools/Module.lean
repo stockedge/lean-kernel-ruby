@@ -79,8 +79,12 @@ set_option maxHeartbeats 0 in
     | none => pure #[{module := target, isExported := true : Import}]
     | some raw =>
       let .ok json := Json.parse raw | throwError "invalid imports"
-      let .ok rows := fromJson? (α := Array (String × Bool × Bool)) json | throwError "invalid imports"
-      pure (rows.map fun (n, pub, all) => {module := n.toName, isExported := pub, importAll := all : Import})
+      if let .ok rows := fromJson? (α := Array (String × Bool × Bool × Bool)) json then
+        pure (rows.map fun (n, pub, all, isMeta) =>
+          {module := n.toName, isExported := pub, importAll := all, isMeta : Import})
+      else
+        let .ok rows := fromJson? (α := Array (String × Bool × Bool)) json | throwError "invalid imports"
+        pure (rows.map fun (n, pub, all) => {module := n.toName, isExported := pub, importAll := all : Import})
   let imported ← importModules roots {} (level := .exported)
   let exported := imported.setExporting true
   -- モジュールは依存先が先に並ぶ。逆順にたどると必要な集合が一度で決まる。
@@ -92,7 +96,8 @@ set_option maxHeartbeats 0 in
       for dep in env.header.moduleData[idx]!.imports do
         needed := needed.insert dep.module
   let edge := fun (i : Import) => (exportName i.module, i.isExported, i.importAll)
-  IO.println ("ROOTS " ++ (toJson (roots.map edge)).compress)
+  let inputEdge := fun (i : Import) => (exportName i.module, i.isExported, i.importAll, i.isMeta)
+  IO.println ("ROOTS " ++ (toJson (roots.map inputEdge)).compress)
   IO.println ("IMODULES " ++ (toJson (imported.header.moduleNames.map exportName)).compress)
   let effective := imported.header.modules.filter (·.hasData)
   IO.println ("EFFECTIVE " ++ (toJson (effective.map fun m => edge m.toImport)).compress)
@@ -134,7 +139,7 @@ set_option maxHeartbeats 0 in
   let mut count := 0
   for name in env.header.moduleNames, data in env.header.moduleData do
     unless needed.contains name do continue
-    IO.println ("EDGES " ++ (Json.arr #[toJson (exportName name), toJson (data.imports.map edge)]).compress)
+    IO.println ("EDGES " ++ (Json.arr #[toJson (exportName name), toJson (data.imports.map inputEdge)]).compress)
     let entries := data.constants
     for c in entries do
       let origin := (env.toKernelEnv.getModuleIdxFor? c.name).map ModuleIdx.toNat

@@ -61,11 +61,17 @@ class ModuleExport < Array
 
   private
 
-  def read_import_header(lines, roots)
+  def read_import_header(lines, roots, names)
     header = lines.find { |line| line.start_with?("IMODULES ") }
     return unless header
 
-    names = JSON.parse(header.delete_prefix("IMODULES "))
+    expected = JSON.parse(header.delete_prefix("IMODULES "))
+    # 旧ヘッダーには meta import の記録がないため、その版の番号を引き継ぐ。
+    names = expected if roots.any? && !roots.first.last.last.is_a?(Array)
+    unless names == expected
+      i = (0...[names.size, expected.size].max).find { |index| names[index] != expected[index] }
+      raise "module order mismatch at #{i}: Ruby #{names[i].inspect}, Lean #{expected[i].inspect}"
+    end
     extras = {}
     expected = {}
     lines.grep(/^IEXTRA /).each do |line|
@@ -77,9 +83,12 @@ class ModuleExport < Array
     names.each_with_index.to_h
   end
 
-  # Lean の三つ組は JSON 上では [名前, [public, all]] になる。
+  # 旧形式は [名前, [public, all]]。新形式は末尾に meta の指定も持つ。
   def decode_edges(edges)
-    edges.map { |name, (public_edge, all_edge)| [name, public_edge, all_edge] }
+    edges.map do |name, (public_edge, flags)|
+      all, meta = flags
+      [name, public_edge, all, meta || false]
+    end
   end
 
   def resolve_visibility(lines)
@@ -88,13 +97,14 @@ class ModuleExport < Array
       name, edges = JSON.parse(line.delete_prefix("EDGES "))
       [name, decode_edges(edges)]
     end
-    @access = MiniLean::ImportGraph.new(dependencies).resolve(decode_edges(roots))
+    plan = MiniLean::ImportGraph.new(dependencies).plan(decode_edges(roots))
+    @access = plan.access
     actual = @access.transform_values { |state| [state.exported, state.all] }
     expected = JSON.parse(lines.find { |line| line.start_with?("EFFECTIVE ") }.delete_prefix("EFFECTIVE ")).to_h
     raise "import graph mismatch: #{(actual.to_a - expected.to_a).first} vs #{(expected.to_a - actual.to_a).first}" unless actual == expected
     public_names = {}
     internal_names = {}
-    indices = read_import_header(lines, roots)
+    indices = read_import_header(lines, roots, plan.names)
     candidates = {}
     each { |_, entry| candidates[entry["name"]] = true if %w[theorem axiom].include?(entry["kind"]) }
     @proof_sources = {}

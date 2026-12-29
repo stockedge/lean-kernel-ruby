@@ -269,6 +269,10 @@ QUOT の15件では Lean の空の環境を作り、Kernel.Environment.addDeclCo
 
 ## 配列の補助定理を検査する
 
+`ruby tools/import_graph_probe.rb` の `IMPORTMETA` は `Init.SizeOf` の
+モジュール番号が通常の読み込みで 3、`meta import` で 4 になることを照合する。
+どちらも宣言を読めるモジュールは四つである。[読み込み順の図解](advanced.md#meta-import-でモジュール番号が一つずれる理由)を参照。
+
 `ruby tools/import_conflicts_probe.rb` は一時ディレクトリで共通の述語を用意し、
 同名の宣言を持つ12個のモジュールを Lean でコンパイルする。各モジュールを
 単独で読み込んで Ruby への入力を作り、二つずつ読み込んだ公式環境を正解とする。

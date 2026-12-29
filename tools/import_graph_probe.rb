@@ -18,8 +18,22 @@ module ImportGraphProbe
     raise "import order changed visibility" unless results.first == results.last
     access, names = results.first
     puts "IMPORTGRAPH #{access.size} modules, #{names.size} names in both orders"
+    compare_meta_order
     compare_reduction
     compare_theorem_views
+  end
+
+  # Init.SizeOf は Init.Tactics を非公開で読み込む。meta のときだけ
+  # その実行用コードが必要になり、宣言を公開しないまま番号を一つ使う。
+  def compare_meta_order
+    [false, true].each do |meta|
+      target = "Init.SizeOf"
+      rows, = ModuleReplay.export(target, imports: [[target, true, false, meta]])
+      names = rows.environment_options.fetch(:import_header).names
+      raise "wrong IR dependency" unless names.include?("Init.Tactics") == meta
+      raise "private declarations leaked" if rows.access.key?("Init.Tactics")
+      puts "IMPORTMETA #{meta} #{target} #{names.index(target)} #{rows.access.size} declaration tables"
+    end
   end
 
   # 両方のモジュールが同じ命題を別々に証明する。公開するのは片方だけ。

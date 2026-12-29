@@ -8294,6 +8294,31 @@ flowchart LR
 `ruby tools/module_replay.rb Init.Core --steps=2000000` で、宣言の再検査に続いて
 利用側の宣言名と補助名の出所を公式版の `getModuleIdxFor?` と照合できます。
 
+### meta import でモジュール番号が一つずれる理由
+
+`Init.SizeOf` は `Init.Tactics` を非公開で読み込みます。
+利用側から `Init.SizeOf` を通常の方法で読み込むと、宣言の表は四つです。
+`meta import` に変えても見える宣言の表は四つですが、コンパイル時の実行に
+`Init.Tactics` の中間表現（IR）が必要になるため、モジュール番号は五つ使います。
+
+```mermaid
+flowchart LR
+  P["0 Init.Prelude"] --> C["1 Init.Coe"] --> N["2 Init.Notation"]
+  N -->|通常| S["3 Init.SizeOf"]
+  N -->|meta| T["3 Init.Tactics の IR"] --> M["4 Init.SizeOf"]
+```
+
+矢印は番号を割り当てる順です。[ImportGraph#plan](../lib/import_graph.rb) は
+依存先を先に処理するため、スタックに「親の名前を記録する」という作業を残します。
+Ruby の配列では `pop` が末尾を取り出すので、依存先を逆順に積むと、先に書かれた
+依存先から処理できます。後から `import all` で読める範囲が広がる場合は
+依存先を再訪し、登録済みの名前は元の番号に残します。
+
+`plan.names` は IR だけのモジュールも含む配列で、`plan.access` は宣言を読める
+モジュールだけのハッシュです。新形式では Ruby が計算した配列を Lean の
+`IMODULES` と照合します。古い保存データは `meta` の指定を含まないため、
+当時の配列をそのまま使います。
+
 ### 空のモジュールを読み込むと商型の簡約が有効になる
 
 Lean 4.37.1 の `finalizeImport` は、通常は `Init.Prelude` が商型を初期化すると想定し、
