@@ -85,6 +85,20 @@ class ModuleReplay
     @files = nil
   end
 
+  # 部分検査では依存先を訪れて初めて対象が分かる。全宣言数を分母にしない。
+  def run_logged(path, target, roots: nil)
+    selection = roots ? { roots: roots } : {}
+    File.open(path, "w") do |log|
+      log.sync = true
+      run(**selection, compare_metadata: true) do |done, total, name, result|
+        log.puts JSON.generate([name, *result])
+        count = roots ? "#{done} visited" : "#{done}/#{total}"
+        warn "#{target} #{count}" if (done % 100).zero?
+        warn "failed #{name} #{result.last[0, 80]}" if result.first == "failed"
+      end
+    end
+  end
+
   private
 
   def signature(entry)
@@ -292,7 +306,8 @@ if $PROGRAM_NAME == __FILE__
   if roots.any?
     unknown = roots - entries.map { |entry| entry.fetch("name") }
     abort "unknown declarations: #{unknown.join(', ')}" if unknown.any?
-    results = ModuleReplay.new(entries, **options).run(roots: roots, compare_metadata: true)
+    replay = ModuleReplay.new(entries, **options)
+    results = replay.run_logged("#{directory}/selected-progress.jsonl", target, roots: roots)
     File.write("#{directory}/selected.json", JSON.pretty_generate(results.sort.to_h))
     puts "PARTIAL #{roots.size} selected declarations and dependencies"
     p results.values.map(&:first).tally
@@ -312,14 +327,7 @@ if $PROGRAM_NAME == __FILE__
   end
 
   replay = ModuleReplay.new(entries, **options)
-  results = File.open("#{directory}/progress.jsonl", "w") do |log|
-    log.sync = true
-    replay.run(compare_metadata: true) do |done, total, name, result|
-      log.puts JSON.generate([name, *result])
-      warn "#{target} #{done}/#{total}" if (done % 100).zero?
-      warn "failed #{name} #{result.last[0, 80]}" if result.first == "failed"
-    end
-  end
+  results = replay.run_logged("#{directory}/progress.jsonl", target)
   File.write("#{directory}/replay.json", JSON.pretty_generate(results.sort.to_h))
   counts = results.values.map(&:first).tally
   p counts

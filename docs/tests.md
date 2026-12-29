@@ -118,6 +118,26 @@ Ruby 版は制限なしで同じ宣言を検査して累計と比較する。第
 
 `ruby tools/diagnostic_probe.rb` では [Diagnostics.lean](../tools/Diagnostics.lean) が Environment.addDeclCore に渡した25件を Ruby でも検査する。正常例5件と拒否例20件について、DIAG の末尾に受理結果または例外種別を出力する。比較するのは例外の分類であり、引数や表示文言は含めない。other は束縛外変数や宇宙引数の個数違いなど、専用の例外種別がない場合に使う。
 
+## Std.HashMap の挿入後に検索する定理を検査する
+
+```sh
+ruby tools/module_replay.rb Std.Data.HashMap.Lemmas --only=Std.HashMap.get?_insert --only=Std.HashMap.getElem?_insert_self --steps=2000000
+```
+
+前者は挿入したキーと検索キーが一致すれば新しい値を返し、異なれば元の表を
+検索した結果を返すという定理。後者は同じキーで検索する場合を扱う。
+どちらもキーの比較が同値関係であり、同値なキーのハッシュ値が等しいと仮定する。
+
+進捗は `tmp/Std.Data.HashMap.Lemmas/selected-progress.jsonl` に検査順で残る。
+`failed` はその宣言の失敗、`blocked` は必要な宣言を利用できないことを示す。
+`visited` は訪問済みの件数で、成功数とは限らない。終了コードが 0 であることと、
+同じディレクトリの `selected.json` で両方の定理が `checked` になったことを確認する。
+
+Lean 4.37.1 の実測では、両定理を含む 3,199 件が `checked`、210 件が
+`generated`、3 件が `primitive`、3 件が `assumed` だった。公理は
+`Classical.choice`、`Quot.sound`、`propext`。第138章の操作の定義と
+依存先が重なるので、二つの試験の件数は合算しない。
+
 ## Init.Prelude の全宣言を検査する
 
 Lean 4.37.1 を使い、リポジトリ直下で実行する。

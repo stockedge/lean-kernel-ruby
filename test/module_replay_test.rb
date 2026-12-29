@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "minitest/autorun"
+require "tmpdir"
 require_relative "../tools/module_replay"
 
 class ModuleReplayTest < Minitest::Test
@@ -86,6 +87,20 @@ class ModuleReplayTest < Minitest::Test
     assert_raises(RuntimeError) { replay.verify_metadata(rec.merge("levels" => [])) }
     assert_raises(RuntimeError) { replay.verify_metadata(node.merge("unsafe" => true)) }
     assert_raises(RuntimeError) { replay.verify_metadata(family.merge("group" => ["Other"])) }
+  end
+
+  def test_partial_log_distinguishes_a_bad_proof_from_its_dependents
+    gap = row("gap", "theorem", sort(0))
+    child = row("child", "theorem", sort(0), const("gap"), ["gap"])
+    unused = row("unrelated", "theorem", sort(0))
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "progress.jsonl")
+      replay = ModuleReplay.new([unused, child, gap])
+      _, errors = capture_io { replay.run_logged(path, "Sample", roots: ["child"]) }
+      assert_includes errors, "failed gap"
+      assert_equal [["gap", "failed", "missing body"], ["child", "blocked", "gap", "failed"]],
+                   File.readlines(path).map { |line| JSON.parse(line) }
+    end
   end
 
   def test_dependency_order_and_invalid_body
