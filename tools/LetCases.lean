@@ -12,6 +12,8 @@ private def letCase (label : String) (term : Expr) : CoreM Unit := do
   let x := mkBVar 0
   let ident := mkLambda `y .default x x
   letCase "simple" (mkLet `x n z x)
+  let tagged := Expr.mdata ⟨[(`borrowed, .ofBool true)]⟩ n
+  letCase "metadata" (mkLet `x tagged z (mkLambda `y .default tagged x))
   letCase "dependent" (mkLet `A u n ident)
   letCase "unused" (mkLet `x n z n)
   letCase "unused-bad" (mkLet `x n n z)

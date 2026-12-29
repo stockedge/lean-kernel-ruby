@@ -2811,7 +2811,7 @@ flowchart TD
 それを変数として数えない。本体に束縛されていない変数がある場合は検査を拒否する。
 [テスト](../test/context_test.rb) ではこの二つを同じ注釈で確かめる。
 モジュールの取り込みでは注釈を第91節の形式で保持する。
-単独の式の簡易出力 `encodeTerm` は注釈を省く。
+単独の式の出力 `encodeTerm` も同じ形式で注釈を残す。
 
 ## 91. 注釈を読み戻せる形で記録する
 
@@ -2832,7 +2832,24 @@ flowchart LR
 区別できる。文字列、真偽値、名前、構文木にもそれぞれ固有のキーが付く。
 名前の末尾が数値の 42 なら `num`、文字列の「42」なら `str` になる。
 
-[TermTable.lean](../tools/TermTable.lean) の `roundTrip` は6種類の値を
+[Export.lean](../tools/Export.lean) の `roundTrip` は6種類の値を
 JSON 文字列に変換し、読み戻した値と再出力した JSON の両方を比較する。
 [Ruby のテスト](../test/sharing_test.rb) は重複キー、負の整数、80ビットを超える
 自然数を含む注釈を取り込み、本体の型が変わらないことを確かめる。
+
+### 単独の式で注釈を追う
+
+[LetCases.lean](../tools/LetCases.lean) の metadata では、注釈付きの Nat を
+T として `let x : T := 0; fun y : T => y` を検査する。
+
+```mermaid
+flowchart LR
+  A["x の型 T"] --> B["値 0 の型と比較"]
+  B --> C["注釈の内側は Nat なので一致"]
+  D["y の型 T"] --> E["恒等関数の型を推論"]
+  E --> F["T → T の両方に注釈が残る"]
+```
+
+[比較試験](../tools/upstream.rb) では入力と推論結果の両方で
+`borrowed` が真であることを調べる。出力時に両方から注釈が消えてしまうと、
+型だけを比較するテストではその欠落に気付けないためである。

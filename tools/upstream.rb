@@ -27,24 +27,29 @@ def fetch_source(name, hash)
 end
 
 # 型クラス辞書のうち、この入力で現れる Nat 専用の形だけを翻訳する。
+def nat_type?(term)
+  term = term.last while term.first == "mdata"
+  term == ["const", "Nat", []]
+end
+
 def translate(tree)
   case tree
+  in ["mdata", data, body] then ["mdata", data, translate(body)]
   in ["app", ["app", ["app", ["app", ["const", "HPow.hPow", [0, 0, 0]],
       ["const", "Nat", []]], ["const", "Nat", []]], ["const", "Nat", []]],
       ["app", ["app", ["app", ["const", "instHPow", [0, 0]], ["const", "Nat", []]],
       ["const", "Nat", []]], ["app", ["app", ["const", "instPowNat", [0]],
       ["const", "Nat", []]], ["const", "instNatPowNat", []]]]]
     ["const", "Nat.pow", []]
-  in ["app", ["app", ["app", ["const", "OfNat.ofNat", [0]], ["const", "Nat", []]], n],
-      ["app", ["const", "instOfNatNat", []], ^n]]
+  in ["app", ["app", ["app", ["const", "OfNat.ofNat", [0]], type], n],
+      ["app", ["const", "instOfNatNat", []], ^n]] if nat_type?(type)
     translate(n)
   in ["app", ["app", ["const", "Add.add", [0]], ["const", "Nat", []]],
       ["const", "instAddNat", []]]
     ["const", "Nat.add", []]
-  in ["app", ["app", ["app", ["app", ["const", "HAdd.hAdd", [0, 0, 0]],
-      ["const", "Nat", []]], ["const", "Nat", []]], ["const", "Nat", []]],
-      ["app", ["app", ["const", "instHAdd", [0]], ["const", "Nat", []]],
-      ["const", "instAddNat", []]]]
+  in ["app", ["app", ["app", ["app", ["const", "HAdd.hAdd", [0, 0, 0]], a], b], c],
+      ["app", ["app", ["const", "instHAdd", [0]], d],
+      ["const", "instAddNat", []]]] if [a, b, c, d].all? { |type| nat_type?(type) }
     ["const", "Nat.add", []]
   in Array then tree.map { |child| translate(child) }
   in nil then raise "unsupported expression"
@@ -101,9 +106,15 @@ abort "unexpected declarations" unless rows.map(&:first) == names + %w[ex ex] + 
 
 checker = MiniLean::Prelude.new
 lets = out.lines.grep(/^LET /)
-abort "missing let cases" unless lets.size == 13
+abort "missing let cases" unless lets.size == 14
 lets.each do |line|
   label, term, expected = JSON.parse(line.delete_prefix("LET "))
+  if label == "metadata"
+    key = { "str" => { "pre" => "anonymous", "str" => "borrowed" } }
+    data = [[key, { "ofBool" => { "v" => true } }]]
+    tagged = ["mdata", data, checker.const("Nat")]
+    abort "metadata lost" unless term[1] == tagged && expected[1..2] == [tagged, tagged]
+  end
   begin
     actual = checker.infer(term)
   rescue MiniLean::Error

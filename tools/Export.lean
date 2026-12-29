@@ -1,5 +1,28 @@
 open Lean
 
+-- 注釈の名前は表示用の文字列にせず、数値と文字列の区別を残す。
+namespace ReplayMetadata
+deriving instance ToJson, FromJson for Name, String.Pos.Raw, Substring.Raw,
+  Syntax.Preresolved, SourceInfo, Syntax, DataValue
+
+def encode (data : MData) : Json := toJson data.entries
+
+def decode (json : Json) : Except String MData := do
+  return ⟨← fromJson? json⟩
+
+private def roundTrip : Bool := Id.run do
+  let name := Name.num (.str .anonymous "a.b") 42
+  let syntaxValue := Syntax.node (.synthetic ⟨1⟩ ⟨4⟩ true) name #[mkIdent name, .atom .none "茶"]
+  let data : MData := ⟨[
+    (`tag, .ofString "ref"), (`tag, .ofBool false), (name, .ofName name),
+    (`count, .ofNat (2^80)), (`offset, .ofInt (-3)), (`tree, .ofSyntax syntaxValue)]⟩
+  let .ok json := Json.parse (encode data).compress | return false
+  let .ok restored := decode json | return false
+  return restored.entries == data.entries && encode restored == encode data
+
+#guard roundTrip
+end ReplayMetadata
+
 private def node (tag : String) (xs : List Json) : Json :=
   Json.arr ((toJson tag :: xs).toArray)
 
@@ -32,7 +55,7 @@ private partial def encodeTerm : Expr → Json
   | .lit (.natVal n) => node "nat" [toJson n]
   | .lit (.strVal s) => node "str" [toJson s]
   | .proj n i e => node "proj" [toJson n.toString, toJson i, encodeTerm e]
-  | .mdata _ e => encodeTerm e
+  | .mdata data e => node "mdata" [ReplayMetadata.encode data, encodeTerm e]
   | _ => Json.null
 
 private def dumpDecl (name : Name) (u : Nat) : CoreM Unit := do
