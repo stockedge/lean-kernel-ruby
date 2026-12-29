@@ -17,7 +17,8 @@ module MiniLean
       while term in ["mdata", _, body]
         term = body
       end
-      return term if %w[sort pi nat str].include?(term.first)
+      # 束縛を開いた教材用の local も、値を持たない局所変数。
+      return term if %w[sort pi nat str local].include?(term.first)
       return term if term.first == "var" && !ctx[term[1]].is_a?(Context::LocalDefinition)
       return term if term.first == "fvar" && !@locals[term]&.at(1)
 

@@ -226,7 +226,20 @@ axiom probeBox : ProbeBox
   let tree := mkConst `BeatTree
   let induct := fun (type : Expr) (ctors : List Constructor) =>
     Declaration.inductDecl [] 0 [⟨`BeatTree, type, ctors⟩] false
+  let bindType := fun body => mkForall `α .default (mkSort .one) body
+  let header := bindType (mkSort .one)
+  let paramFamily := fun (ctors : List Constructor) =>
+    Declaration.inductDecl [] 1 [⟨`BeatTree, header, ctors⟩] false
+  let leaf := bindType (mkApp tree (mkBVar 0))
+  let box := bindType (mkForall `x .default (mkBVar 0) (mkApp tree (mkBVar 1)))
+  let node := bindType (mkForall `x .default (mkApp tree (mkBVar 0)) (mkApp tree (mkBVar 1)))
   let families := [
+    ("paramEmpty", paramFamily []),
+    ("paramLeaf", paramFamily [⟨`BeatTree.leaf, leaf⟩]),
+    ("paramBox", paramFamily [⟨`BeatTree.box, box⟩]),
+    ("paramNode", paramFamily [⟨`BeatTree.node, node⟩]),
+    ("paramMutual", Declaration.inductDecl [] 1
+      [⟨`BeatTree, header, []⟩, ⟨`BeatForest, header, []⟩] false),
     ("indField", induct (mkSort .one) [⟨`BeatTree.mk, mkForall .anonymous .default n tree⟩]),
     ("indRec", induct (mkSort .one) [⟨`BeatTree.mk, mkForall .anonymous .default tree tree⟩]),
     ("indEmpty", induct (mkSort .one) []),

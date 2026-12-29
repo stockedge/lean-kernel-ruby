@@ -147,7 +147,26 @@ module LimitProbe
     }
     cases.map do |label, family|
       measure_cost(k, label, :inductive, { families: { "BeatTree" => family } })
+    end + parameter_costs(k, tree)
+  end
+
+  def parameter_costs(k, tree)
+    header = pi(sort(1), sort(1))
+    leaf = pi(sort(1), app(tree, var(0)))
+    box = pi(sort(1), pi(var(0), app(tree, var(1))))
+    node = pi(sort(1), pi(app(tree, var(0)), app(tree, var(1))))
+    cases = {
+      "paramEmpty" => {},
+      "paramLeaf" => { "BeatTree.leaf" => leaf },
+      "paramBox" => { "BeatTree.box" => box },
+      "paramNode" => { "BeatTree.node" => node }
+    }
+    rows = cases.map do |label, constructors|
+      families = { "BeatTree" => [header, constructors] }
+      measure_cost(k, label, :inductive, { parameters: 1, families: families })
     end
+    mutual = { "BeatTree" => [header, {}], "BeatForest" => [header, {}] }
+    rows << measure_cost(k, "paramMutual", :inductive, { parameters: 1, families: mutual })
   end
 
   # Lean ソースの 0 は OfNat.ofNat と辞書を含む。比較相手には生のリテラルを使う。

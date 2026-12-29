@@ -157,7 +157,8 @@ module MiniLean
           raise Error, "duplicate constructor name '#{name}'" if seen.key?(name)
           seen[name] = true
           check_name(name)
-          infer(type)
+          # 同じコンストラクタ内では、引数と戻り値に現れる T α の検査結果を共有する。
+          with_comparisons { infer(type) }
           type = restore_containers(type, group, params)
           family.cases << analyze_branch(group, family, params, name, type, levels)
           pending << [name, type]
@@ -182,12 +183,13 @@ module MiniLean
       end
       params = binders.take(count)
       result_level = nil
-      group = families.map do |name, (type, _)|
+      group = families.each_with_index.map do |(name, (type, _)), index|
         check_name(name)
         check_name("#{name}.rec")
-        infer(type) # 相互参照はコンストラクタからのみ許す
+        with_comparisons { infer(type) } # 相互参照はコンストラクタからのみ許す
         # 型の照合時には、共通パラメータを含む各 Π を弱頭簡約で見つける。
-        rest = open_params(type, params, family_header: true)
+        # 最初の型がパラメータの基準を定める。二つ目からその基準と比較する。
+        rest = open_params(type, params, family_header: true, check_domains: index.positive?)
         indices, result = telescope(rest) { |part| whnf(part) }
         reject(:typeExpected, "expected a type", term: result) unless result.first == "sort"
         result_level ||= result.last
@@ -214,7 +216,7 @@ module MiniLean
           raise Error, "invalid inductive datatype declaration, incorrect number of parameters"
         end
         # 先行引数を束縛し直すと、依存する型も通常の等価判定に渡せる。
-        if check_domains && type[1] != domain
+        if check_domains
           prefix = params.take(i)
           actual = close(prefix, type[1])
           expected = close(prefix, domain)
@@ -318,7 +320,8 @@ module MiniLean
         ctx.unshift(term[1])
         term = term[2]
       end
-      universe(term, ctx)
+      # コンストラクタ全体は検査済み。ここでは引数の型が属する宇宙だけを求める。
+      with_comparisons { known_sort(term, ctx) }
     end
 
     def small_elimination?(family, params)

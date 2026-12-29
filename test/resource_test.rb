@@ -91,6 +91,7 @@ class ResourceTest < Minitest::Test
                  shadow: 13, dependent: 9, borrowed: 17,
                  innerFirst: 15, outerFirst: 15, sameTag: 14, twoDomains: 17, taggedType: 15,
                  opaqueId: 8, proofId: 10, taggedProof: 12,
+                 paramEmpty: 16, paramLeaf: 45, paramBox: 54, paramNode: 71, paramMutual: 45,
                  indField: 42, indRec: 50,
                  indEmpty: 10, indEmptyProp: 10, indEmptyIndex: 23,
                  indUnit: 27, indTrue: 30, indBool: 44,
