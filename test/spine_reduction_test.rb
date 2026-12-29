@@ -15,6 +15,26 @@ class SpineReductionTest < Minitest::Test
     @kernel.polymorphic("Nat.add", [], @binary)
   end
 
+  def test_distinct_recursors_share_a_branch_but_only_identical_calls_reuse_whnf
+    bit = const("Bit")
+    on = const("on")
+    @kernel.inductive({ "Bit" => [sort(1), { "off" => bit, "on" => bit }] })
+    @kernel.definition("aliasOn", bit, on)
+    @kernel.definition("inner", pi(@nat, @nat), lam(@nat, var(0)))
+    branch = app(const("inner"), nat(3))
+    choose = app(const("Bit.rec", 1), lam(bit, @nat), nat(0), branch)
+
+    @kernel.enable_diagnostics
+    @kernel.send(:collect_unfolds) do
+      @kernel.send(:with_comparisons) do
+        [on, const("aliasOn"), on].each do |major|
+          assert_equal nat(3), @kernel.whnf(app(choose, major))
+        end
+      end
+    end
+    assert_equal({ "Bit.rec" => 2, "inner" => 2, "aliasOn" => 1 }, @kernel.unfold_counts)
+  end
+
   def test_large_offset_on_an_open_term
     amount = 2**32 + 32
     @kernel.assuming(@nat) do |x|

@@ -9,6 +9,7 @@ module MiniLean
       @types = {}
       @known = {}
       @heads = {}
+      @core_heads = {}
       @unfolded = {}
       @active_heads = {}
       @success = {}
@@ -45,12 +46,25 @@ module MiniLean
       @unfolded[@index.id(constant)] ||= yield
     end
 
+    # δ 簡約の手前まで進めた結果だけを保存する。
+    def core_head(term, context)
+      @core_heads[term_key(term, context)] ||= yield
+    end
+
     # 深い再帰では親の呼び出し位置を残し、別の Ruby スタックで子を解く。
-    HEAD_BATCH = 12
+    HEAD_BATCH = 6
 
     def reduced_head(term, context)
       key = term_key(term, context)
       return @heads[key] if @heads.key?(key)
+      @heads[key] = with_head_frame(key) { yield }
+    end
+
+    def core_frame(term, context, &compute)
+      with_head_frame([:core, *term_key(term, context)], &compute)
+    end
+
+    private def with_head_frame(key)
       raise DepthExceeded, "cyclic head reduction" if @active_heads.key?(key)
 
       depth = @active_heads.size
@@ -58,7 +72,7 @@ module MiniLean
       begin
         # 同じスレッドで実行するので、予算も局所文脈も親から引き継ぐ。
         split = depth.positive? && (depth % HEAD_BATCH).zero?
-        @heads[key] = split ? Fiber.new { yield }.resume : yield
+        split ? Fiber.new { yield }.resume : yield
       ensure
         @active_heads.delete(key)
       end

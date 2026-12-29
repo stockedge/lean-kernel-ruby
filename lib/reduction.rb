@@ -3,11 +3,13 @@
 require_relative "nat_reduction"
 require_relative "delta"
 require_relative "comparison_cache"
+require_relative "kernel_reduction"
 
 module MiniLean
   module Reduction
     include NatReduction
     include Delta
+    include KernelReduction
 
     # 弱頭正規形。λ の内側には入らず、関数の形が見えたら止まる。
     def whnf(term, ctx = [])
@@ -19,75 +21,9 @@ module MiniLean
       return term if term.first == "var" && !ctx[term[1]].is_a?(Context::LocalDefinition)
       return term if term.first == "fvar" && !@locals[term]&.at(1)
 
-      return whnf_core(term, ctx) unless %w[app proj let].include?(term.first) ||
-                                         (term.first == "const" && @comparisons)
-
       with_comparisons do |cache|
         cache.reduced_head(term, ctx) { whnf_core(term, ctx) }
       end
-    end
-
-    private def whnf_core(term, ctx)
-      projections = nil
-      # 代入後は whnf_core の中で処理を続ける。結果が Π でも一段分を数える。
-      loop do
-        case term.first
-        when "let"
-          term = expand_lets(term)
-        when "mdata"
-          @budget&.enter
-          term = term[2]
-        when "proj"
-          # unsafe の定義でフィールドが元の射影に戻る場合もある。
-          projections ||= {}
-          check_unfold_cycle(projections, @comparisons.syntax_id(term))
-          field = reduce_projection(*term.drop(1), ctx)
-          return term unless field
-          # 射影で得た式は whnf_core 内で続けて調べる。
-          @budget&.enter
-          term = field
-        when "app"
-          return reduce_spine(term, ctx) if @lean_nat
-          head, args = spine(term)
-          return reduce_spine(term, ctx) if head.first == "const" && @recursors.key?(head[1])
-          break unless head.first == "lam"
-          whnf_core(head, ctx)
-          @budget&.enter
-          term = beta_apply(head, args)
-        else
-          break
-        end
-      end
-      case term
-      in ["var", i] if ctx[i].is_a?(Context::LocalDefinition)
-        whnf(shift(ctx[i].value, i + 1), ctx)
-      in ["fvar", _]
-        value = @locals[term]&.at(1)
-        value ? whnf(value, ctx) : term
-      in ["const", _, _]
-        unfold_constants(term, ctx)
-      in ["app", fn, arg]
-        reduce_call(whnf(fn, ctx), arg, ctx)
-      else term
-      end
-    end
-
-    # 別名を一段たどる操作では再帰の深さを増やさず、計算量と中断だけを確認する。
-    private def unfold_constants(term, ctx)
-      seen = nil
-      while term.first == "const"
-        body = lookup(term, body: true)
-        return term unless body
-        if body.first == "const"
-          # 検査を省略した入力では、別名が自分に戻ることもある。
-          seen ||= {}
-          raise DepthExceeded, "cyclic alias: #{term[1]}" if seen.key?(term[1])
-          seen[term[1]] = true
-        end
-        @budget&.tick
-        term = body
-      end
-      whnf(term, ctx)
     end
 
     # 単独の式では宇宙パラメータの宣言を要求しない。例外は呼び出し側で扱える。
@@ -234,77 +170,6 @@ module MiniLean
       equal_terms?(left, right, ctx)
     end
 
-    # f x y を左から部分適用すると、y が届く前に f の再帰定義を
-    # 展開してしまう。引数を保持したまま先頭だけを簡約する。
-    def reduce_spine(term, ctx)
-      seen = nil
-      loop do
-        term, head, args = expose_head(term)
-        # β 簡約で定数が現れた時点で、その段の whnf_core はすでに数えた。
-        return unfold_constants(head, ctx) if args.empty? && head.first == "const"
-        return whnf(term, ctx) if args.empty?
-        if head.first == "const"
-          # 主引数より後の引数を計算規則の右辺に渡す。
-          # 中途半端な適用を先に簡約すると、返された関数の展開順が変わる。
-          if (rec = @recursors[head[1]])
-            return term if args.size < rec.arity
-            result = reduce_recursor(head, args.take(rec.arity), ctx)
-            return term unless result
-            record_unfold(head[1])
-            return whnf(app(result, *args.drop(rec.arity)), ctx)
-          end
-          value = literal_call(head, args, ctx)
-          return value if value
-          # 数値化できない構成子適用はすでに弱頭正規形。
-          return term if @declaration_kinds[head[1]] == :constructor
-          if priority(head)
-            if @restrictions.key?(head[1]) && !@remaining_delta
-              seen ||= {}
-              check_unfold_cycle(seen, @comparisons.syntax_id(term))
-            end
-            term = app(lookup(head, body: true), *args)
-            # 定義を開いた後の適用全体を再検査する。前の段から深さは増えない。
-            @budget&.tick
-            next
-          end
-        end
-        if (projected = projected_call(head, args, ctx))
-          term = projected
-          next
-        end
-        fn = whnf(head, ctx)
-        if fn != head
-          term = app(fn, *args)
-          next
-        end
-        return args.reduce(fn) { |f, arg| reduce_call(f, arg, ctx) }
-      end
-    end
-
-    def reduce_call(fn, arg, ctx)
-      case fn
-      in ["lam", _, body, *]
-        whnf_core(substitute(body, arg), ctx) # β の結果も簡約器の内部で調べる
-      in ["app", ["const", "Nat.add", []], x]
-        reduce_add(x, arg, ctx)
-      else
-        term = app(fn, arg)
-        head, args = spine(term)
-        return term unless head.first == "const"
-        name = head[1]
-        result = if @recursors.key?(name)
-                   reduce_recursor(head, args, ctx)
-                 elsif %w[Quot.lift Quot.ind].include?(name)
-                   reduce_quotient(name, args, ctx)
-                 else
-                   primitive(name, args, ctx)
-                 end
-        record_unfold(name) if result && (@recursors.key?(name) || %w[Quot.lift Quot.ind].include?(name))
-        result ? whnf(result, ctx) : term
-      end
-    end
-
-    # 比較する項は既に検査済み。f x の型を知るために x の証明を
     # 検査し直す必要はない。公開の infer とはキャッシュを共有しない。
     def known_type(term, ctx)
       @comparisons.known_type(term, ctx) { known_type_core(term, ctx) }
