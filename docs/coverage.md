@@ -17,6 +17,7 @@
 | OLean round-trip の宇宙パラメータ名と metadata 照合 | [Signature](../tools/signature.rb)、[ModuleReplay](../tools/module_replay.rb) | [同数の名前変更を拒否](../test/module_replay_test.rb)、[公式 OLean round-trip](../test/olean_test.rb)、[図解](olean.md#宇宙パラメータ名を保って往復する) |
 | 公理・定義・定理・不透明定義・多相宣言 | [Environment](../lib/environment.rb) | [不透明性](../test/extended_test.rb) |
 | `addDeclCore` の unsafe / partial 再帰と mutual 安全性 | [Declaration](../lib/declaration.rb)、[Environment](../lib/environment.rb) | [Lean 4.37.1 比較probe](../tools/declaration_core_audit_probe.rb)、[Ruby回帰](../test/declaration_core_audit_test.rb)、[図解](declaration_core_audit.md) |
+| 宣言登録の heartbeat 境界とキャンセル順序 | [Declaration](../lib/declaration.rb)、[Budget](../lib/resources.rb) | [300行の Lean 4.37.1 直接比較](../tools/declaration_add_probe.rb)、[Ruby回帰](../test/declaration_add_placement_test.rb)、[説明](declaration_add_heartbeat.md) |
 | infer-only 型推論、λ/Π/let の構文・検査境界 | [kernel_infer_type](../lib/checker.rb)、[known_type](../lib/reduction.rb) | [infer-only の比較と入力例](infer_only.md)、[回帰テスト](../test/infer_only_test.rb) |
 | partial・unsafe 相互定義の隔離 | [mutual](../lib/environment.rb) | [安全な宣言からの参照拒否](../test/boundary_test.rb) |
 | 資源制限の深さ・メモリ・キャンセル・heartbeat順 | [Budget](../lib/resources.rb) | [低閾値の公式比較](../tools/resource_memory_probe.rb)、[注入計測器の単体テスト](../test/resource_memory_test.rb) |
