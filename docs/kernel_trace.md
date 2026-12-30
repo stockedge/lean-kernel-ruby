@@ -9,7 +9,7 @@ Lean 4.37.1 の `kernel/trace.cpp` は、トレースクラスごとに Boolean 
 trace.kernel.defeq = false (既定値)
     │ with_options が有効な Options をこのスレッドに設定
     ├─ false ──▶ メッセージ生成を呼ばない
-    └─ true  ──▶ [kernel.defeq] + 本文を stderr に出す
+    └─ true  ──▶ [kernel.defeq] + 本文を標準エラー出力に出す
                   finally/RAII で元の Options に戻す
 ```
 
@@ -34,5 +34,7 @@ end
 ruby tools/trace_parity_probe.rb
 ruby -Itest test/trace_test.rb
 ```
+
+`trace_parity_probe.rb` は有効判定を Lean と照合します。Ruby 回帰テストでは接頭辞、本文の遅延生成、例外時の出力を確認します。さらに [trace_native_probe.rb](trace_native.md) は Lean C++ の `scope_trace_env`、`lean_trace`、`tout` を実行し、標準エラー出力を Ruby と直接照合します。無効時に本文を実行しないこと、有効時の出力、例外時に書き出し済みの内容が残ること、入れ子のオプション復元を検証します。
 
 `src/kernel/trace.h` と `trace.cpp` は仕組みを定義していますが、Lean 4.37.1 の `src/kernel` 内には `lean_trace` 呼び出しがありません。呼び出し箇所は IR インタープリターです。そのため Ruby のカーネル処理には新しいトレース点を追加せず、この機能を明示的に使う側が `MiniLean::Trace.emit` を呼びます。

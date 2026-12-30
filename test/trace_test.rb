@@ -41,6 +41,18 @@ class TraceTest < Minitest::Test
     end
     assert_equal 1, count
     assert_equal "[rubyKernelProbe] first second\n", output.string
+
+    stderr = StringIO.new
+    previous_stderr = $stderr
+    begin
+      $stderr = stderr
+      MiniLean::Trace.with_options("trace.rubyKernelProbe" => true) do
+        MiniLean::Trace.emit("rubyKernelProbe") { |stream| stream << "stderr\n" }
+      end
+    ensure
+      $stderr = previous_stderr
+    end
+    assert_equal "[rubyKernelProbe] stderr\n", stderr.string
   end
 
   def test_partial_message_is_flushed_with_prefix_when_formatter_raises
