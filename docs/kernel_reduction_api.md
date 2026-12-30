@@ -1,6 +1,6 @@
 # WHNF core と定義の展開
 
-Lean 4.37.1 の `type_checker.h` は `whnf_core(e, cheap_rec, cheap_proj)` と `unfold_definition(e)` を公開します。`whnf_core` は δ 展開をせず、β・ζ・再帰子・射影などの head reduction を行います。`cheap_rec` は再帰子の主引数、`cheap_proj` は射影対象を正規化するときに、通常の WHNF を使わず core reduction だけで止めます。通常の `whnf` は core reduction の後で定義を展開し、再び簡約します。[型検査器の宣言](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel/type_checker.h#L156-L168)、[`whnf_core` と再帰子・射影の実装](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel/type_checker.cpp#L381-L537)
+Lean 4.37.1 の `type_checker.h` は `whnf_core(e, cheap_rec, cheap_proj)` と `unfold_definition(e)` を公開します。`whnf_core` は δ 展開をせず、β・ζ・再帰子・射影などの head reduction を行います。`cheap_rec` は再帰子の主引数、`cheap_proj` は射影対象を正規化するときに、通常の WHNF を使わず core reduction だけで止めます。通常の `whnf` は core reduction の後で定義を展開し、再び簡約します。[型検査器の宣言](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel/type_checker.h#L164-L168)、[`whnf_core` と再帰子・射影の実装](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel/type_checker.cpp#L381-L537)
 
 ```mermaid
 flowchart TD
