@@ -1,6 +1,6 @@
 # 実装と検査の対応表
 
-[入門](guide.md) ｜ [応用](advanced.md) ｜ [検査経路](replay_path.md) ｜ [局所文脈](local_context_parity.md) ｜ [δ/η](delta_eta_parity.md) ｜ [例外情報](exception_payload_parity.md) ｜ [組み込み宣言](builtin_type_metadata.md) ｜ [再現手順](tests.md)
+[入門](guide.md) ｜ [応用](advanced.md) ｜ [カーネル機能群の監査](kernel_parity_audit.md) ｜ [検査経路](replay_path.md) ｜ [局所文脈](local_context_parity.md) ｜ [δ/η](delta_eta_parity.md) ｜ [例外情報](exception_payload_parity.md) ｜ [組み込み宣言](builtin_type_metadata.md) ｜ [再現手順](tests.md)
 
 比較対象は Lean 4.37.1 の [src/kernel](https://github.com/leanprover/lean4/tree/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel)。この表の単位は学習する規則。関数ごとの互換性や公式テストの網羅率を示すものではない。[検査の流れ](replay_path.md) では Ruby の宣言登録と公式モジュール replay の位置関係を図示する。
 

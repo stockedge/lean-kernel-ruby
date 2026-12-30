@@ -32,7 +32,7 @@ Ruby の配列とパターンマッチで、証明項を検査する仕組みを
 教材用の `MiniLean::Prelude.new` は [Nat.rec で定義した加算](docs/advanced.md#187-加算の再帰を式として読む) を登録します。
 [公理だけの環境で証明の判定が変わる例](docs/advanced.md#186-加算の型だけでどこまで証明できるか) で違いを確認できます。
 
-**[図解入門](docs/guide.md)** ・ **[帰納型と商型の図解](docs/advanced.md)** ・ [実装と検査の対応表](docs/coverage.md) ・ [公式テストの再現手順](docs/tests.md) ・ [Lean 公式の型理論解説](https://lean-lang.org/doc/reference/latest/The-Type-System/)
+**[図解入門](docs/guide.md)** ・ **[帰納型と商型の図解](docs/advanced.md)** ・ [実装と検査の対応表](docs/coverage.md) ・ [カーネル機能群の監査](docs/kernel_parity_audit.md) ・ [公式テストの再現手順](docs/tests.md) ・ [Lean 公式の型理論解説](https://lean-lang.org/doc/reference/latest/The-Type-System/)
 
 ```mermaid
 flowchart LR
