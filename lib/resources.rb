@@ -86,6 +86,13 @@ module MiniLean
         thread.thread_variable_set(:mini_lean_heartbeats, Counter.new(0))
     end
 
+    # Expr comparison charges Lean's alloc.cpp TLS counter, separate from interrupt.cpp g_heartbeat.
+    def self.explicit_counter
+      thread = Thread.current
+      thread.thread_variable_get(:mini_lean_explicit_heartbeats) ||
+        thread.thread_variable_set(:mini_lean_explicit_heartbeats, Counter.new(0))
+    end
+
     def self.kernel_memory_counter
       thread = Thread.current
       thread.thread_variable_get(:mini_lean_memory_checks) ||
@@ -97,7 +104,7 @@ module MiniLean
     def self.add_heartbeats(count, counter: nil)
       return if count <= 0
 
-      target = counter || kernel_counter
+      target = counter || explicit_counter
       target.total = (target.total + count) & USIZE_MAX
     end
 
@@ -204,8 +211,13 @@ module MiniLean
     end
 
     # 検査済みの式でも infer_type_core に入る深さと回数は同じ。
-    private def known_type(...)
+    private def known_type(term, ctx, ...)
       return super unless @budget
+      # Lean infer_type_core は loose bvar を調べてから scope_rec_depth / check_system に入る。
+      # 先に拒否される項ではheartbeatもcancel tokenも観測しない。
+      if @comparisons && term.is_a?(Array) && @comparisons.loose_variable?(term, ctx.size)
+        return super
+      end
       @budget.frame { super }
     end
   end

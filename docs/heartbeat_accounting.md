@@ -1,23 +1,27 @@
 # 明示的 heartbeat 加算
 
-Lean 4.37.1 の `check_heartbeat` はスレッドの累計値を先に 1 増やし、その後で上限を検査します。式の構文比較は別経路で、`expr_eq_fn` と `budgeted_expr_eq_fn` が比較中に仕事量を数え、終了時に `add_heartbeats` で累計へ加えます。budgeted 比較では、結果が不一致または予算切れでも、実際に消費した予算だけが加算されます。予算切れを試みただけで残量を減らさなかった単位は加算されません。
+Lean 4.37.1 の runtime には別々の heartbeat カウンタがあります。`interrupt.cpp` の `g_heartbeat` は `reset_heartbeat` で初期化され、`check_heartbeat` がこの値を 1 増やしてから上限を検査します。`alloc.cpp` の `lean_g_tls.heartbeat` は `set_heartbeats` で設定され、式の構文比較などの仕事量計測に使われます。native fixture は両方を個別に初期化しています。Ruby も `kernel_counter` と `explicit_counter` を分け、カーネル検査の tick が式比較の遅延加算を誤って消費しないようにします。
+
+式の構文比較は `g_num_heartbeats` 側の経路で、`expr_eq_fn` と `budgeted_expr_eq_fn` が比較中に仕事量を数え、終了時に `add_heartbeats` で累計へ加えます。budgeted 比較では、結果が不一致または予算切れでも、実際に消費した予算だけが加算されます。予算切れを試みただけで残量を減らさなかった単位は加算されません。
 
 ```mermaid
 flowchart TD
-    A[式のbudgeted比較] --> B[比較単位を消費]
-    B --> C{比較終了}
-    C --> D[初期予算から残量を引く]
-    D --> E[スレッドheartbeatへ加算]
-    E --> F{次のcheck_heartbeat}
-    F -->|呼び出し| G[heartbeatを1増やす]
-    G --> H{累計が上限を超えたか}
-    H -->|はい| I[deterministicTimeout]
-    H -->|いいえ| J[処理を続ける]
+    subgraph alloc.cpp の lean_g_tls.heartbeat
+      A[式のbudgeted比較] --> B[比較単位を消費]
+      B --> C{比較終了}
+      C --> D[実際の消費分を加算]
+    end
+    subgraph interrupt.cpp の g_heartbeat
+      E[check_heartbeat 呼び出し] --> F[累計を1増やす]
+      F --> G{累計が上限を超えたか}
+      G -->|はい| H[deterministicTimeout]
+      G -->|いいえ| I[処理を続ける]
+    end
 ```
 
-Ruby は `Budget.add_heartbeats` でこの遅延加算を表します。加算時点では上限例外を出さず、後続の `Budget#tick` が検査します。budgeted 比較は消費した予算を加算し、通常の `Terms.expr_eqv?` / `Terms.expr_equal?` はハッシュ確認後に実際に訪れる複合ノードの数を反復処理で数えます。比較APIはスレッド単位のカウンターに加算し、テストでは独立した `Counter` を注入できます。
+Ruby は `Budget.add_heartbeats` で alloc.cpp 側の遅延加算を表します。加算時点では上限例外を出さず、カーネル検査の `Budget#tick` は別の `kernel_counter` を進めます。budgeted 比較は消費した予算を `explicit_counter` に加算し、通常の `Terms.expr_eqv?` / `Terms.expr_equal?` はハッシュ確認後に実際に訪れる複合ノードの数を反復処理で数えます。比較APIはスレッド単位のカウンターに加算し、テストでは独立した `Counter` を注入できます。
 
-`ruby tools/heartbeat_accounting_probe.rb` は native C++ wrapper を使い、項を構築した後に比較関数の前後だけで `get_num_heartbeats` を読みます。Lean と Ruby の結果と heartbeat 差分を同じラベルで比較し、不一致や行の欠落があれば失敗します。現行の7ケースは binder 不一致、ネストした適用、予算切れ、ハッシュ不一致を含み、結果と差分が一致します。生成物がない場合は Lean 4.37.1 と libc++ headers を指定して `tools/build_heartbeat_accounting_native.ps1` を実行します。Ruby の加算規則は `ruby test/heartbeat_accounting_test.rb` で固定ケースと深い式を確認します。
+`ruby tools/heartbeat_accounting_probe.rb` は native C++ wrapper を使い、項を構築した後に比較関数の前後だけで alloc.cpp 側の `get_num_heartbeats` を読みます。Lean と Ruby の結果と heartbeat 差分を同じラベルで比較し、不一致や行の欠落があれば失敗します。現行の7ケースは binder 不一致、ネストした適用、予算切れ、ハッシュ不一致を含み、結果と差分が一致します。`ruby tools/check_system_placement_probe.rb` は native `check_system` 経路を loose variable、キャンセル、sort、累積2回目の timeout、上限到達後のキャンセルで照合します。ここでは status が check の順序と例外を検証し、`official_alloc_delta` は `get_num_heartbeats` による割当側の計測値です。Ruby の `ruby_check_delta` は `g_heartbeat` 相当の検査回数なので、両者の数値一致は判定しません。生成物がない場合は Lean 4.37.1 と libc++ headers を指定して `tools/build_heartbeat_accounting_native.ps1` を実行します。Ruby の加算規則は `ruby test/heartbeat_accounting_test.rb` で固定ケースと深い式を確認します。
 
 ## 残る差
 

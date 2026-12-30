@@ -31,9 +31,9 @@ module HeartbeatAccountingProbe
                             ["app", ["const", "f", []], ["const", "B", []]]]
       }
       pairs.to_h do |label, (left, right)|
-        before = MiniLean::Budget.kernel_counter.total
+        before = MiniLean::Budget.explicit_counter.total
         equal = MiniLean::Terms.expr_equal?(left, right)
-        after = MiniLean::Budget.kernel_counter.total
+        after = MiniLean::Budget.explicit_counter.total
         [label, [equal ? "true" : "false", (after - before) & MiniLean::Budget::USIZE_MAX]]
       end
     end.value

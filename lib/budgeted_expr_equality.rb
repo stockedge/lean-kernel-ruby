@@ -13,7 +13,7 @@ module MiniLean
       @remaining = budget
       @initial_budget = budget
       @charged_heartbeats = 0
-      @heartbeat_counter = heartbeat_counter || Budget.kernel_counter
+      @heartbeat_counter = heartbeat_counter || Budget.explicit_counter
       @compare_binder_info = compare_binder_info
       @pairs = {}.compare_by_identity
       @hashes = {}.compare_by_identity

@@ -32,25 +32,28 @@ class HeartbeatAccountingTest < Minitest::Test
     assert_equal 4, counter.total
   end
 
-  def test_added_equality_heartbeats_are_checked_by_the_next_kernel_tick
-    counter = MiniLean::Budget::Counter.new(0)
+  def test_expr_heartbeat_counter_is_independent_from_check_heartbeat_counter
+    expr_counter = MiniLean::Budget::Counter.new(0)
+    kernel_counter = MiniLean::Budget::Counter.new(0)
     left = ["lam", ["sort", 0], ["var", 0], "x", "default"]
     right = ["lam", ["sort", 0], ["var", 0], "y", "default"]
     MiniLean::BudgetedExprEquality.new(1, compare_binder_info: true,
-                                       heartbeat_counter: counter).compare(left, right)
+                                       heartbeat_counter: expr_counter).compare(left, right)
 
-    assert_equal 1, counter.total
-    budget = MiniLean::Budget.new(0, 1, nil, counter: counter)
-    assert_raises(MiniLean::HeartbeatExceeded) { budget.tick }
+    assert_equal 1, expr_counter.total
+    budget = MiniLean::Budget.new(0, 1, nil, counter: kernel_counter)
+    budget.tick
+    assert_equal 1, kernel_counter.total
+    assert_equal 1, expr_counter.total
   end
 
   def test_public_budgeted_equality_updates_the_thread_counter
     count = Thread.new do
       left = ["lam", ["sort", 0], ["var", 0], "x", "default"]
       right = ["lam", ["sort", 0], ["var", 0], "y", "default"]
-      before = MiniLean::Budget.kernel_counter.total
+      before = MiniLean::Budget.explicit_counter.total
       MiniLean::Terms.expr_equal_budgeted(left, right, 1)
-      MiniLean::Budget.kernel_counter.total - before
+      MiniLean::Budget.explicit_counter.total - before
     end.value
 
     assert_equal 1, count
@@ -60,17 +63,17 @@ class HeartbeatAccountingTest < Minitest::Test
     observed = Thread.new do
       left = ["lam", ["sort", 0], ["var", 0], "x", "default"]
       right = ["lam", ["sort", 0], ["var", 0], "y", "default"]
-      before = MiniLean::Budget.kernel_counter.total
+      before = MiniLean::Budget.explicit_counter.total
       refute MiniLean::Terms.expr_equal?(left, right)
-      strict_charge = MiniLean::Budget.kernel_counter.total - before
+      strict_charge = MiniLean::Budget.explicit_counter.total - before
 
-      before = MiniLean::Budget.kernel_counter.total
+      before = MiniLean::Budget.explicit_counter.total
       assert MiniLean::Terms.expr_eqv?(left, right)
-      alpha_charge = MiniLean::Budget.kernel_counter.total - before
+      alpha_charge = MiniLean::Budget.explicit_counter.total - before
 
-      before = MiniLean::Budget.kernel_counter.total
+      before = MiniLean::Budget.explicit_counter.total
       refute MiniLean::Terms.expr_equal?(["const", "A", []], ["const", "B", []])
-      hash_mismatch_charge = MiniLean::Budget.kernel_counter.total - before
+      hash_mismatch_charge = MiniLean::Budget.explicit_counter.total - before
       [strict_charge, alpha_charge, hash_mismatch_charge]
     end.value
 
@@ -84,9 +87,9 @@ class HeartbeatAccountingTest < Minitest::Test
       { "synthetic" => { "canonical" => true, "pos" => { "byteIdx" => 3 }, "endPos" => { "byteIdx" => 4 } } })]],
       ["sort", 0]]
 
-    before = MiniLean::Budget.kernel_counter.total
+    before = MiniLean::Budget.explicit_counter.total
     assert MiniLean::Terms.expr_equal?(left, right)
-    assert_equal 1, MiniLean::Budget.kernel_counter.total - before
+    assert_equal 1, MiniLean::Budget.explicit_counter.total - before
   end
 
   def test_structural_charge_count_is_iterative_for_deep_terms
@@ -98,9 +101,9 @@ class HeartbeatAccountingTest < Minitest::Test
       right = ["app", leaf, right]
     end
     charge = Thread.new do
-      before = MiniLean::Budget.kernel_counter.total
+      before = MiniLean::Budget.explicit_counter.total
       assert MiniLean::Terms.expr_equal?(left, right)
-      MiniLean::Budget.kernel_counter.total - before
+      MiniLean::Budget.explicit_counter.total - before
     end.value
 
     assert_equal depth, charge
