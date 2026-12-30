@@ -48,6 +48,10 @@ unsafe def main : IO Unit := do
     leftImaxChain, rightImaxChain, .max leftImaxChain rightImaxChain
   ] do
     levels := levels.push level
+  -- Preserve both the raw constructor and the smart-constructor result.
+  -- mkLevelIMax' u 1 is a direct Max, while raw Level.imax u 1 reaches the
+  -- kernel normalizer's IMax branch and can normalize to a different tree.
+  levels := levels.push (.imax u .one) |>.push (mkLevelIMax' u .one)
 
   let env ← mkEmptyEnvironment
   let mut result := #[]

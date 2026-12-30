@@ -25,6 +25,9 @@ class LevelsParityTest < Minitest::Test
   def test_cpp_level_equivalence_examples
     assert MiniLean::Levels.equal?([:imax, :u, 0], 0)
     assert MiniLean::Levels.equal?([:max, :u, 0], :u)
+    # C++ normalize keeps the raw IMax-to-Max order but sorts direct Max;
+    # is_equivalent compares those normalized trees literally.
+    refute MiniLean::Levels.equal?([:imax, :u, 1], [:max, :u, 1])
     refute MiniLean::Levels.equal?([:imax, :u, :v], [:max, :u, :v])
   end
 

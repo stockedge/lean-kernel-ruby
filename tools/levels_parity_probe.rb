@@ -34,6 +34,8 @@ module LevelsParityProbe
       [:imax, [:max, u, hole_u], [:max, v, hole_v]], left_imax, right_imax,
       [:max, left_imax, right_imax]
     ])
+    # Raw Level.imax u 1 versus mkLevelIMax' u 1, which returns a direct Max.
+    levels.concat([[:imax, :u, 1], [:max, :u, 1]])
     levels
   end
 

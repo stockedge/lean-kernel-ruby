@@ -22,3 +22,21 @@ Leanと同じく、lambda / forall の binder name と binder info、metadata pa
 ## 公式との比較
 
 `ruby tools/expr_hash_probe.rb` は `tools/ExprHash.lean` を Lean 4.37.1 で実行し、Expr、Name、Level、variable ID の結果をRuby実装と照合します。公式fixtureには大きなNat、Unicode、引用されたName成分、mdata、let nondep、projectionを含めています。Ruby単独の回帰試験は `ruby test/expr_hash_test.rb` です。
+
+Level のハッシュは正規化後の意味ではなく、コンストラクター木から計算します。たとえば `max u 0` と `u` は
+`Level.isEquiv` では等価ですが、公式の `Level.hash` は異なる値を返します。Expr 比較でもハッシュ不一致が先に
+検出されるため、この二つの形を持つ定数は構文比較で一致扱いしません。Ruby の `compute_level` も同じ木をたどり、
+正規化をハッシュに混ぜません。
+
+```mermaid
+flowchart LR
+  A[Level のコンストラクター木] --> B[子の hash を計算]
+  B --> C[そのまま親のタグと mixHash]
+  C --> D[Level.hash]
+  A --> E[normal / isEquiv]
+  E --> F[意味上の等価性]
+  D -. 値は一致する必要なし .-> F
+```
+
+回帰試験では `max u 0`、重複した `max`、`imax`、同じ基底の successor、重複した入れ子の `max` と、2,000 段の
+successor chain を Lean 4.37.1 の固定出力と照合します。現状の実装はこれらを一致して計算し、深い chain も反復処理します。

@@ -42,6 +42,37 @@ class ExprHashTest < Minitest::Test
     assert_equal 1_432_071_907, quoted_string_digit
   end
 
+  def test_level_hashes_match_lean_for_non_normalized_and_deep_levels
+    levels = MiniLean::Levels
+    hash = MiniLean::ExprHash.method(:compute_level)
+
+    # Lean Level.hash preserves the constructor tree. Level.isEquiv may still
+    # identify two differently shaped trees, so their hashes can differ.
+    non_normalized_max = [:max, :u, 0]
+    assert levels.equal?(non_normalized_max, :u)
+    assert_equal 1_679_271_442, hash.call(non_normalized_max)
+    assert_equal 2_600_233_236, hash.call(:u)
+
+    assert levels.equal?([:max, :u, :u], :u)
+    assert_equal 1_917_147_212, hash.call([:max, :u, :u])
+    assert levels.equal?([:imax, :u, 0], 0)
+    assert_equal 557_203_298, hash.call([:imax, :u, 0])
+    # C++ normalize preserves this order in the raw IMax branch, while a
+    # direct Max is sorted. Kernel is_equivalent compares those normal forms.
+    refute levels.equal?([:imax, :u, 1], [:max, :u, 1])
+    assert_equal [:max, :u, 1], levels.normal([:imax, :u, 1])
+    assert_equal [:max, 1, :u], levels.normal([:max, :u, 1])
+    assert_equal 632_509_893, hash.call([:imax, :u, 1])
+    assert levels.equal?([:max, [:succ, :u], [:succ, [:succ, :u]]], [:succ, [:succ, :u]])
+    assert_equal 2_306_655_840, hash.call([:max, [:succ, :u], [:succ, [:succ, :u]]])
+    assert levels.equal?([:max, [:max, :u, :u], [:max, :u, :u]], :u)
+    assert_equal 3_800_496_151, hash.call([:max, [:max, :u, :u], [:max, :u, :u]])
+
+    deep = 2_000.times.reduce(0) { |level, _| [:succ, level] }
+    assert_equal 1_014_294_314, hash.call(deep)
+    assert levels.equal?(deep, 2_000)
+  end
+
   def test_shared_identity_memo_reuses_hashes
     child = app(const("Nat.succ"), nat(2))
     root = app(child, child)
