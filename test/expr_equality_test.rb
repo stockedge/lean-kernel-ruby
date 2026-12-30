@@ -56,4 +56,82 @@ class ExprEqualityTest < Minitest::Test
     cache.inferred_type(left, []) { type }
     assert_equal type, cache.cached_type(renamed, [])
   end
+
+  def test_budgeted_results_distinguish_exhaustion_from_inequality
+    left = ["lam", ["const", "Nat", []], ["var", 0], "x", "default"]
+    same = ["lam", ["const", "Nat", []], ["var", 0], "x", "default"]
+    different = ["lam", ["const", "Nat", []], ["var", 1], "x", "default"]
+
+    assert_equal :exhausted, MiniLean::Terms.expr_equal_budgeted(left, same, 0)
+    assert_equal :true, MiniLean::Terms.expr_equal_budgeted(left, same, 3)
+    assert_equal :false, MiniLean::Terms.expr_equal_budgeted(left, different, 3)
+    assert_equal :true, MiniLean::Terms.expr_eqv_budgeted(left, [*same.take(3), "y", "implicit"], 3)
+  end
+
+  def test_hash_mismatches_decide_false_before_budget_is_charged
+    left = ["app", ["const", "f", []], ["const", "A", []]]
+    right = ["app", ["const", "f", []], ["const", "B", []]]
+    assert_equal :false, MiniLean::Terms.expr_equal_budgeted(left, right, 0)
+
+    level_left = ["const", "C", [:u]]
+    level_right = ["const", "C", [:v]]
+    assert_equal :false, MiniLean::Terms.expr_equal_budgeted(level_left, level_right, 0)
+  end
+
+  def test_budgeted_string_literals_charge_utf8_bytes_without_a_node_unit
+    left = ["str", +"é"]
+    right = ["str", +"é"]
+    assert_equal :exhausted, MiniLean::Terms.expr_equal_budgeted(left, right, 1)
+    assert_equal :true, MiniLean::Terms.expr_equal_budgeted(left, right, 2)
+    assert_equal :false, MiniLean::Terms.expr_equal_budgeted(["str", +"é"], ["str", +"no"], 0)
+  end
+
+  def test_budgeted_strict_equality_charges_differing_binder_names
+    left = ["lam", ["sort", 0], ["var", 0], "x", "default"]
+    right = ["lam", ["sort", 0], ["var", 0], "y", "default"]
+    assert_equal :exhausted, MiniLean::Terms.expr_equal_budgeted(left, right, 0)
+    assert_equal :false, MiniLean::Terms.expr_equal_budgeted(left, right, 1)
+    assert_equal :true, MiniLean::Terms.expr_eqv_budgeted(left, right, 1)
+  end
+
+  def test_budgeted_comparison_memoizes_shared_pairs_and_charges_app_spines
+    shared_left = ["lam", ["sort", 0], ["var", 0], "x", "default"]
+    shared_right = ["lam", ["sort", 0], ["var", 0], "p", "default"]
+    shared_fn = ["const", "f", []]
+    shared_l = ["app", ["app", shared_fn, shared_left], shared_left]
+    shared_r = ["app", ["app", shared_fn, shared_right], shared_right]
+
+    unshared_l = ["app", ["app", shared_fn, ["lam", ["sort", 0], ["var", 0], "x", "default"]],
+                  ["lam", ["sort", 0], ["var", 0], "y", "default"]]
+    unshared_r = ["app", ["app", shared_fn, ["lam", ["sort", 0], ["var", 0], "p", "default"]],
+                  ["lam", ["sort", 0], ["var", 0], "q", "default"]]
+
+    # Lean's same shared function object costs no comparison at the leaf;
+    # a repeated lambda pair is then skipped from the pair cache.
+    assert_equal :true, MiniLean::Terms.expr_eqv_budgeted(shared_l, shared_r, 3)
+    assert_equal :exhausted, MiniLean::Terms.expr_eqv_budgeted(unshared_l, unshared_r, 3)
+    assert_equal :true, MiniLean::Terms.expr_eqv_budgeted(unshared_l, unshared_r, 4)
+  end
+
+  def test_budgeted_metadata_payload_and_default_let_name
+    plain = ["let", ["sort", 0], ["nat", 1], ["var", 0]]
+    named = ["let", ["sort", 0], ["nat", 1], ["var", 0], "_", false]
+    assert_equal :true, MiniLean::Terms.expr_equal_budgeted(plain, named, 3)
+
+    left = ["mdata", { "key" => +"abc" }, ["sort", 0]]
+    right = ["mdata", { "key" => +"abc" }, ["sort", 0]]
+    assert_equal :exhausted, MiniLean::Terms.expr_equal_budgeted(left, right, 2)
+    assert_equal :true, MiniLean::Terms.expr_equal_budgeted(left, right, 7)
+
+    first_diff_left = ["mdata", [["a", 1], ["b", 2]], ["sort", 0]]
+    first_diff_right = ["mdata", [["z", 1], ["b", 2]], ["sort", 0]]
+    # Root and first map entry suffice to decide the mismatch. The later entry
+    # is never charged.
+    assert_equal :false, MiniLean::Terms.expr_equal_budgeted(first_diff_left, first_diff_right, 2)
+
+    unicode_left = ["mdata", { "k" => +"é" }, ["sort", 0]]
+    unicode_right = ["mdata", { "k" => +"é" }, ["sort", 0]]
+    assert_equal :exhausted, MiniLean::Terms.expr_equal_budgeted(unicode_left, unicode_right, 3)
+    assert_equal :true, MiniLean::Terms.expr_equal_budgeted(unicode_left, unicode_right, 4)
+  end
 end

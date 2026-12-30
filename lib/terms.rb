@@ -29,6 +29,19 @@ module MiniLean
       index.id(left) == index.id(right)
     end
 
+    # Lean.LBool parity: :false, :true, or :exhausted. The budget counts the
+    # same structural work as Lean's budgeted_expr_eq_fn, including app spines
+    # and metadata payloads. Shared pairs are memoized by object identity.
+    def self.expr_equal_budgeted(left, right, budget)
+      require_relative "budgeted_expr_equality"
+      BudgetedExprEquality.new(budget, compare_binder_info: true).compare(left, right)
+    end
+
+    def self.expr_eqv_budgeted(left, right, budget)
+      require_relative "budgeted_expr_equality"
+      BudgetedExprEquality.new(budget, compare_binder_info: false).compare(left, right)
+    end
+
     # 計算を行わずに式の構造を比べるときは、引数の表示名と暗黙指定を外す。
     def self.structure(term, memo = {}.compare_by_identity)
       return term unless term.is_a?(Array)

@@ -14,6 +14,7 @@ Ruby の配列とパターンマッチで、証明項を検査する仕組みを
 [帰納型のstuck判定と再帰子](docs/inductive_stuck.md) では、major premiseのWHNF、K再帰子、余剰引数を比較し、Lean 4.37.1の `Kernel.whnf` と6件を直接照合します。
 [heartbeat境界の照合](docs/heartbeat_parity.md) では、共有let・定数展開・射影を含む型検査の消費量を公式Leanと比較します。
 [弱頭簡約と計算予算の図解](docs/whnf_budget.md) では、同じ数値の 3 でも式の作り方で計算量が変わる理由を調べます。
+[式ハッシュの照合](docs/expr_hash.md) と [予算付き式比較](docs/expr_equality_budgeted.md) では、Lean 4.37.1 の構文ハッシュ、共有による予算消費、三値比較を確認できます。
 教材用の `MiniLean::Prelude.new` は [Nat.rec で定義した加算](docs/advanced.md#187-加算の再帰を式として読む) を登録します。
 [公理だけの環境で証明の判定が変わる例](docs/advanced.md#186-加算の型だけでどこまで証明できるか) で違いを確認できます。
 
