@@ -118,15 +118,23 @@ factory は `Olean.read` ごとに拡張インスタンスを作るため、`ini
 モジュールごとに並べた配列が渡ります。空の記録を持つモジュールも境界として渡されます。
 
 Lean の `addImportedFn` は `ImportM` の中で実行されるため、モジュール記録に加えて
-読み込み中の環境も参照できます。Ruby callback は従来の一引数形式を保ちつつ、二引数形式
-`->(modules, env) { ... }` では同じ復元元環境を受け取ります。ここでの `modules` は
-モジュールごとの記録配列です。Ruby の import API は Lean の `ImportM` オプションをまだ
-公開していないため、callback に渡るのは環境までです。
+読み込み中の環境と `Options` を参照できます。Ruby callback は従来の一引数形式を保ちつつ、
+`->(modules, env, options) { ... }` または `->(modules, env:, options:) { ... }` の形式で
+両方を受け取ります。二引数形式は従来どおり環境を受け取ります。`modules` はモジュール
+ごとの記録配列で、`options` は callback 中に変更できないスナップショットです。
+
+`Olean.read` と `Olean.import_modules` は `options:` に Lean の option 名と値を受け取ります。
+名前は `"trace.Meta"` のようなドット区切り文字列です。Bool、String、非負 Integer はそれぞれ
+Bool、String、Nat として渡り、負の Integer は Int になります。正の Int、Name など型を明示する
+場合は `["int", 5]`、`["name", "My.Option"]` のようなタグ付き pair を指定します。Name の
+数値成分やドットを含む成分は `["name", ["Part.With.Dot", 2]]` として渡せます。Lean の
+`DataValue` が持つ Syntax 値は Ruby の JSON bridge では表現しません。
 
 ```mermaid
 flowchart LR
-  M["依存モジュール別の entries"] --> C["add_imported(modules, env)"]
+  M["依存モジュール別の entries"] --> C["add_imported(modules, env, options)"]
   E["読み込み中の Environment"] --> C
+  O["Lean Options"] --> C
   C --> S["拡張 state"]
 ```
 

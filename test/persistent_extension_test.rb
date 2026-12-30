@@ -210,6 +210,53 @@ class PersistentExtensionTest < Minitest::Test
     assert_equal [5], ext.get_state(env)
   end
 
+  def test_import_callback_receives_frozen_options_with_environment
+    observed = []
+    callback = ->(modules, env, options) { observed << [modules, env.module_names, options]; [] }
+    ext = MiniLean::CustomPersistentExtension.new("OptionsImport",
+      initial: [], add_imported: callback,
+      add_entry: ->(state, value) { state + [value] },
+      export_entries: ->(_env, state) { { exported: state, server: state, private: state } })
+    base = MiniLean::Checker.new(module_names: ["Parent"], extensions: [ext])
+    options = { "trace.OptionsImport" => true, "maxRecDepth" => 123 }
+
+    env = ext.restore(base, { "Parent" => [["OptionsImport", "exported", 1]] }, options: options)
+
+    assert_equal [[[1]], ["Parent"], options], observed.fetch(0)
+    assert observed.fetch(0).last.frozen?
+    assert_raises(FrozenError) { observed.fetch(0).last["maxRecDepth"] = 456 }
+    assert_equal [], ext.get_state(env)
+  end
+
+  def test_olean_import_passes_typed_options_to_extension_callbacks
+    name = "Registered.OptionsImport"
+    observed = []
+    options = { "trace.OptionsImport" => true, "maxRecDepth" => 123,
+                "importExample.delta" => "enabled", "importExample.offset" => ["int", 8],
+                "importExample.alias" => ["name", "Import.Example"],
+                "importExample.numericAlias" => ["name", ["Import", 2]] }
+    MiniLean::Olean.register_extension(name) do
+      MiniLean::CustomPersistentExtension.new(name,
+        initial: [], add_imported: ->(modules, env, received_options) {
+          observed << [modules, env.module_names, received_options]
+          []
+        },
+        add_entry: ->(state, value) { state + [value] },
+        export_entries: ->(_env, state) { { exported: state, server: state, private: state } })
+    end
+
+    env = MiniLean::Olean.import_modules(["Init.Prelude"], options: options)
+
+    assert_includes env.module_names, "Init.Prelude"
+    assert_equal env.module_names.length, observed.fetch(0).first.length
+    assert observed.fetch(0).first.all?(&:empty?)
+    assert_equal env.module_names, observed.fetch(0)[1]
+    assert_equal options, observed.fetch(0)[2]
+    assert observed.fetch(0)[2].frozen?
+  ensure
+    MiniLean::Olean.unregister_extension(name) if name
+  end
+
   def test_registered_extension_initializer_and_import_state_are_used_by_olean_read
     name = "Registered.ExtensionProbe"
     initial_calls = 0

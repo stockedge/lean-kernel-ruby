@@ -64,7 +64,8 @@ module MiniLean
       end
     end
 
-    def restore(env, modules, ir_modules: {}, module_entries_by_level: {})
+    def restore(env, modules, ir_modules: {}, module_entries_by_level: {}, options: {})
+      options = snapshot(options)
       imported = restore_module_records(modules)
       ir_imported = restore_module_records(ir_modules)
       unless module_entries_by_level.is_a?(Hash) &&
@@ -77,7 +78,7 @@ module MiniLean
       data = snapshot({ imported: imported, ir_imported: ir_imported,
                         module_entries_by_level: level_records })
       imported = data.fetch(:imported).values.map { |rows| rows.map(&:last).freeze }.freeze
-      state = invoke_add_imported(imported, env)
+      state = invoke_add_imported(imported, env, options)
       entry = Entry.new(snapshot(data.merge(state: state)), initial_entry.generation)
       env.extend_environment { |branch| branch.send(:write_extension, self, entry, entry) }
     end
@@ -115,10 +116,22 @@ module MiniLean
       raise ArgumentError, "expected a JSON value with string keys"
     end
 
-    def invoke_add_imported(modules, env)
+    def invoke_add_imported(modules, env, options)
       parameters = method(:add_imported).parameters
-      accepts_env = parameters.any? { |kind, name| kind == :keyrest || (%i[key keyreq].include?(kind) && name == :env) }
-      accepts_env ? add_imported(modules, env: env) : add_imported(modules)
+      keywords = parameters.select { |kind, _| %i[key keyreq].include?(kind) }.map(&:last)
+      if parameters.any? { |kind, _| kind == :keyrest }
+        return add_imported(modules, env: env, options: options)
+      end
+      kwargs = {}
+      kwargs[:env] = env if keywords.include?(:env)
+      kwargs[:options] = options if keywords.include?(:options)
+      return add_imported(modules, **kwargs) unless kwargs.empty?
+
+      positional = parameters.count { |kind, _| %i[req opt].include?(kind) }
+      return add_imported(modules, env, options) if positional >= 3
+      return add_imported(modules, env) if positional >= 2 || parameters.any? { |kind, _| kind == :rest }
+
+      add_imported(modules)
     end
   end
 
@@ -163,7 +176,7 @@ module MiniLean
     private
 
     def initial_state = @initial_state
-    def add_imported(modules, env: nil)
+    def add_imported(modules, env: nil, options: {})
       # Lean's addImportedFn runs in ImportM and can inspect the importing
       # environment. Keep the original one-argument callback shape usable.
       parameters = if @importer.respond_to?(:parameters)
@@ -171,9 +184,20 @@ module MiniLean
                    else
                      @importer.method(:call).parameters
                    end
+      keywords = parameters.select { |kind, _| %i[key keyreq].include?(kind) }.map(&:last)
+      if parameters.any? { |kind, _| kind == :keyrest }
+        return @importer.call(modules, env: env, options: options)
+      end
+      kwargs = {}
+      kwargs[:env] = env if keywords.include?(:env)
+      kwargs[:options] = options if keywords.include?(:options)
+      return @importer.call(modules, **kwargs) unless kwargs.empty?
+
       positional = parameters.count { |kind, _| %i[req opt].include?(kind) }
-      accepts_env = parameters.any? { |kind, _| kind == :rest } || positional > 1
-      accepts_env ? @importer.call(modules, env) : @importer.call(modules)
+      return @importer.call(modules, env, options) if positional >= 3
+      return @importer.call(modules, env) if positional >= 2 || parameters.any? { |kind, _| kind == :rest }
+
+      @importer.call(modules)
     end
   end
 

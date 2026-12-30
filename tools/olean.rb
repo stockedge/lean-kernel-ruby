@@ -146,22 +146,64 @@ module MiniLean
     end
 
     # readModuleData はネイティブ形式を開く。信頼できるファイルだけを渡すこと。
-    def read(path, module_name: nil, search_paths: [], view: :private, extensions: nil)
+    def read(path, module_name: nil, search_paths: [], view: :private, extensions: nil, options: {})
       module_name ||= file_module_name(path)
       parts = module_parts(module_name)
+      options_json = encode_import_options(options)
       # ファイル自身が一つの直接 import。依存先がないファイルも含む。
-      replay_modules(extensions, import_edges([module_name])) do |dir, target|
+      replay_modules(extensions, import_edges([module_name]), options: options) do |dir, target|
         source = File.expand_path(path)
-        bridge(dir, "read", source, target, JSON.generate(parts), view.to_s, paths: [File.dirname(source), *search_paths])
+        bridge(dir, "read", source, target, JSON.generate(parts), view.to_s, options_json,
+               paths: [File.dirname(source), *search_paths])
       end
     end
 
-    def import_modules(roots, search_paths: [], view: :private, extensions: nil)
+    def import_modules(roots, search_paths: [], view: :private, extensions: nil, options: {})
       edges = import_edges(roots)
-      replay_modules(extensions, edges) do |dir, target|
+      options_json = encode_import_options(options)
+      replay_modules(extensions, edges, options: options) do |dir, target|
         File.binwrite("#{target}.roots", encoded_edges(edges))
-        bridge(dir, "import", target, view.to_s, paths: search_paths)
+        bridge(dir, "import", target, view.to_s, options_json, paths: search_paths)
       end
+    end
+
+    # Lean Options use typed DataValue entries. Ruby scalars map to Bool, String,
+    # Nat (nonnegative Integer), or Int (negative Integer); tagged pairs select a type.
+    def encode_import_options(options)
+      raise ArgumentError, "expected import options keyed by dotted names" unless options.is_a?(Hash)
+      encoded = options.to_h do |name, value|
+        unless name.is_a?(String) && name.match?(/\A[^.\s]+(?:\.[^.\s]+)*\z/)
+          raise ArgumentError, "invalid import option name: #{name.inspect}"
+        end
+        [name, encode_option_value(value)]
+      end
+      JSON.generate(encoded)
+    end
+
+    def encode_option_value(value)
+      type, raw = case value
+                  when true, false then ["bool", value]
+                  when String then ["string", value]
+                  when Integer then [value.negative? ? "int" : "nat", value]
+                  when Array
+                    if value.size == 2 && %w[bool string nat int name].include?(value[0])
+                      [value[0], value[1]]
+                    else
+                      raise ArgumentError, "expected a typed import option pair"
+                    end
+                  else
+                    raise ArgumentError, "unsupported import option value"
+                  end
+      valid = case type
+              when "bool" then [true, false].include?(raw)
+              when "string" then raw.is_a?(String)
+              when "name"
+                raw.is_a?(String) || (raw.is_a?(Array) && raw.all? { |part| part.is_a?(String) || (part.is_a?(Integer) && part >= 0) })
+              when "nat" then raw.is_a?(Integer) && raw >= 0
+              when "int" then raw.is_a?(Integer)
+              end
+      raise ArgumentError, "invalid #{type} import option value" unless valid
+      [type, raw]
     end
 
     def decode_module_records(names, records, label:)
@@ -171,7 +213,7 @@ module MiniLean
       names.zip(records).to_h.transform_values { |lines| lines.map { |line| JSON.parse(line) } }
     end
 
-    def replay_modules(extensions, roots)
+    def replay_modules(extensions, roots, options: {})
       extensions ||= registered_extensions
       Dir.mktmpdir("olean-") do |dir|
         target = File.join(dir, "constants.jsonl")
@@ -185,7 +227,7 @@ module MiniLean
         replay.checker.send(:finalize_quotient_import, has_imports: !roots.empty?)
         replay.checker.persistent_extensions.reduce(replay.checker) do |env, extension|
           extension.restore(env, modules, ir_modules: ir_modules,
-                            module_entries_by_level: module_entries_by_level)
+                            module_entries_by_level: module_entries_by_level, options: options)
         end
       end
     end

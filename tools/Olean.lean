@@ -101,11 +101,39 @@ private def declarationOf (row : Json) : Decode Declaration := do
     return .inductDecl h.levelParams (← row.getObjValAs? Nat "params") types restricted
   | _ => throw "invalid declaration"
 
-private def loadImports (imports : Array Import) (level := OLeanLevel.private) : IO Environment := do
+private def optionsOf (json : String) : IO Options := do
+  let obj ← IO.ofExcept (Json.parse json >>= Json.getObj?)
+  let mut opts : Options := {}
+  for (key, value) in obj.toList do
+    let name := (key.splitOn ".").foldl (fun n part => Name.str n part) Name.anonymous
+    let pair ← IO.ofExcept (value.getArr?)
+    if pair.size != 2 then throw <| IO.userError s!"invalid option value for {key}"
+    let kind := pair[0]!
+    let raw := pair[1]!
+    match kind with
+    | .str "bool" => opts := opts.set name (← IO.ofExcept raw.getBool?)
+    | .str "string" => opts := opts.set name (← IO.ofExcept raw.getStr?)
+    | .str "nat" => opts := opts.set name (← IO.ofExcept raw.getNat?)
+    | .str "int" => opts := opts.set name (← IO.ofExcept raw.getInt?)
+    | .str "name" =>
+      let value ← match raw with
+        | .str parts => pure <| (parts.splitOn ".").foldl (fun n part => Name.str n part) Name.anonymous
+        | .arr parts => parts.foldlM (init := Name.anonymous) fun n part => do
+            match part with
+            | .str s => pure <| Name.str n s
+            | .num _ => pure <| Name.num n (← IO.ofExcept part.getNat?)
+            | _ => throw <| IO.userError s!"invalid name option component for {key}"
+        | _ => throw <| IO.userError s!"invalid name option value for {key}"
+      opts := opts.set name value
+    | _ => throw <| IO.userError s!"unknown option value type for {key}"
+  return opts
+
+private def loadImports (imports : Array Import) (level := OLeanLevel.private)
+    (options : Options := {}) : IO Environment := do
   if imports.isEmpty then return ← mkEmptyEnvironment
   let paths := (← IO.getEnv "RUBY_LEAN_PATH").getD ""
   initSearchPath (← findSysroot) (System.SearchPath.parse paths)
-  importModules imports {} (level := level)
+  importModules imports options (level := level)
 
 private def readRoots (path : String) : IO (Array Import) := do
   let rows ← IO.ofExcept (Json.parse (← IO.FS.readFile path) >>= Json.getArr?)
@@ -229,10 +257,11 @@ private def viewOf : String → IO OLeanLevel
   | "exported" => pure .exported
   | _ => throw <| IO.userError "invalid module view"
 
-unsafe def load (target view : String) : IO Unit := do
+unsafe def load (target view optionsJson : String) : IO Unit := do
   let roots ← readRoots (target ++ ".roots")
   let level ← viewOf view
-  let env ← loadImports roots level
+  let options ← optionsOf optionsJson
+  let env ← loadImports roots level options
   let exportedEntries := env.header.moduleNames.mapIdx fun idx _ =>
     rubyEntries.getModuleEntries env idx .exported
   let serverEntries := env.header.moduleNames.mapIdx fun idx _ =>
@@ -242,9 +271,10 @@ unsafe def load (target view : String) : IO Unit := do
   dump target env.header.moduleNames env.header.moduleData (importedExtras env)
     exportedEntries serverEntries irEntries
 
-unsafe def read (source target moduleName view : String) : IO Unit := do
+unsafe def read (source target moduleName view optionsJson : String) : IO Unit := do
   let mod ← IO.ofExcept (Json.parse moduleName >>= nameOf)
   let level ← viewOf view
+  let options ← optionsOf optionsJson
   let server := OLeanLevel.server.adjustFileName source
   let mut files := #[System.FilePath.mk source]
   if level != .exported && (← server.pathExists) then
@@ -255,7 +285,7 @@ unsafe def read (source target moduleName view : String) : IO Unit := do
   if data.isModule && level != .exported && parts.size == 1 then
     throw <| IO.userError "missing server module data"
   let roots := if data.isModule && level != .private then publicRoots data.imports else data.imports
-  let deps ← loadImports roots level
+  let deps ← loadImports roots level options
   let names := deps.header.moduleNames
   if names.contains mod then throw <| IO.userError "cyclic module import"
   let (localNames, sourceIR) ← fileDataExtras source parts data level
@@ -275,6 +305,6 @@ end RubyModule
 unsafe def main (args : List String) : IO Unit := do
   match args with
   | ["save", source, target, mod] => RubyModule.save source target mod
-  | ["read", source, target, mod, view] => RubyModule.read source target mod view
-  | ["import", target, view] => RubyModule.load target view
+  | ["read", source, target, mod, view, optionsJson] => RubyModule.read source target mod view optionsJson
+  | ["import", target, view, optionsJson] => RubyModule.load target view optionsJson
   | _ => throw <| IO.userError "invalid module arguments"
