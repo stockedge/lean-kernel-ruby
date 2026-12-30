@@ -892,7 +892,7 @@ class DiagnosticTest < Minitest::Test
     outer = app(const("Nat.succ"), bad)
     error = assert_raises(MiniLean::Error) { @k.declare("bad", @n, bind(@n, outer, nat(0))) }
     assert_equal bad, error.details[:application]
-    assert_equal pi(@n, @n), error.details[:fun_type]
+    assert_equal pi(@n, @n, name: "n"), error.details[:fun_type]
     assert_equal :appTypeMismatch, error.kind
     assert_equal @n, error.details[:expected]
     assert_equal sort(1), error.details[:actual]
