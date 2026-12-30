@@ -2,6 +2,7 @@
 
 require_relative "terms"
 require_relative "expr_public"
+require_relative "kernel_type_api"
 require_relative "resources"
 require_relative "context"
 require_relative "binders"
@@ -26,6 +27,7 @@ module MiniLean
     prepend UnfoldDiagnostics
     include Terms
     include ExprPublic
+    include KernelTypeApi
     include Context
     include Diagnostics
     include Environment
