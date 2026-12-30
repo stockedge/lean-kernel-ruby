@@ -66,6 +66,36 @@ module LevelsParityProbe
     raise "official C++ level probe failed (#{status.exitstatus}): #{output.lines.first(8).join}" unless status.success?
     line = output.lines.find { |row| row.start_with?("LEVELPARITY ") } or raise "missing official level result"
     official = JSON.parse(line.delete_prefix("LEVELPARITY "))
+    subst_line = output.lines.find { |row| row.start_with?("LEVELSUBST ") } or
+      raise "missing official universe substitution results"
+    substitutions = JSON.parse(subst_line.delete_prefix("LEVELSUBST "))
+    unless substitutions.length == 35 && substitutions.all? { |row| row.length == 8 }
+      raise "official substitution matrix has unexpected shape: #{substitutions.length} rows"
+    end
+    substitution_normalization_differences = []
+    substitution_api_differences = []
+    substitutions.each_with_index do |(raw_json, u_json, v_json, w_json, lean_result_json, kernel_result_json, lean_normal_json, kernel_normal_json), i|
+      raw = decode_level(raw_json)
+      mapping = { u: decode_level(u_json), v: decode_level(v_json), w: decode_level(w_json) }
+      expected = decode_level(kernel_result_json)
+      actual = MiniLean::Levels.replace_level(raw, mapping)
+      unless MiniLean::Levels.same_tree?(actual, expected)
+        raise "substitution case #{i} mismatch: #{raw.inspect} with #{mapping.inspect}: Ruby #{actual.inspect}, C++ instantiate #{expected.inspect}"
+      end
+      lean_result = decode_level(lean_result_json)
+      substitution_api_differences << [raw, mapping, lean_result, expected] unless
+        MiniLean::Levels.same_tree?(lean_result, expected)
+      lean_normal = decode_level(lean_normal_json)
+      kernel_normal = decode_level(kernel_normal_json)
+      unless MiniLean::Levels.same_tree?(MiniLean::Levels.normal(actual), kernel_normal)
+        raise "substitution case #{i} C++ normalized mismatch"
+      end
+      unless MiniLean::Levels.same_tree?(lean_normal, kernel_normal)
+        # Lean's high-level normalize and kernel normalize can choose distinct trees
+        # for raw IMax cases. Record this known API difference without hiding it.
+        substitution_normalization_differences << [raw, mapping, lean_normal, kernel_normal]
+      end
+    end
     native_budget = output.lines.filter_map do |row|
       match = row.match(/\ALEVELBUDGET (same|raw-imax-smart-max) (\d+)\s*\z/)
       [match[1], match[2].to_i] if match
@@ -142,6 +172,10 @@ module LevelsParityProbe
       end
     end
     puts "公式 C++ level.cpp と Ruby が一致: #{normalized_count}正規化、#{relation_count}組"
+    puts "公式 C++ instantiate と Ruby の宇宙代入が一致: #{substitutions.length}件"
+    puts "高水準 Level.instantiateParams と C++ instantiate の構文差: #{substitution_api_differences.length}件"
+    puts "代入後の Lean Level.normalize / C++ normalize 構文差: #{substitution_normalization_differences.length}件"
+    puts "代入 API 差の例: #{substitution_api_differences.first.inspect}" unless substitution_api_differences.empty?
     puts "Lean Level.normalize と C++ normalize の構文差: #{lean_port_normalization_differences.length}件"
     puts "Lean Level.geq と C++ is_geq の判定差: #{lean_port_order_difference_count}件"
     puts "C++ Level.is_equivalent は超過済み heartbeat 下でも完了"

@@ -5,6 +5,10 @@ open Lean
 @[extern "lean_ruby_kernel_level_normalize"]
 opaque kernelLevelNormalize (level : @& Level) : Level
 
+@[extern "lean_ruby_kernel_level_instantiate_params"]
+opaque kernelLevelInstantiateParams
+  (level uValue vValue wValue : @& Level) : Level
+
 @[extern "lean_ruby_kernel_level_relations"]
 opaque kernelLevelRelations (left right : @& Level) : UInt8
 
@@ -83,6 +87,30 @@ unsafe def main : IO Unit := do
     result := result.push <| Json.arr #[encodeLevel a, encodeLevel a.normalize,
       encodeLevel (kernelLevelNormalize a), .arr pairs]
   IO.println ("LEVELPARITY " ++ (Json.arr result).compress)
+  -- Check parameter instantiation after construction, including replacements
+  -- that change the zero/positive status used by IMax simplification.
+  let substLevels : Array Level := #[
+    .imax u v, .max u v, .succ (.imax u v),
+    .imax (.max u v) (.succ v), .max (.imax u .zero) (.imax v .one),
+    .imax u (.max v w), .succ (.succ (.imax (.max u w) v))
+  ]
+  let substVectors : Array (Level × Level × Level) := #[
+    (.zero, .zero, .zero), (.one, .zero, .succ .zero),
+    (.succ (.succ .zero), .max .zero (.succ .zero), .imax v .zero),
+    (.max v (.succ .zero), .imax w .zero, .succ (.max .zero w)),
+    (v, .succ u, .imax v w)
+  ]
+  let mut substRows := #[]
+  for level in substLevels do
+    for (uValue, vValue, wValue) in substVectors do
+      let instantiated := level.instantiateParams [`u, `v, `w] [uValue, vValue, wValue]
+      let kernelInstantiated := kernelLevelInstantiateParams level uValue vValue wValue
+      substRows := substRows.push <| Json.arr #[
+        encodeLevel level, encodeLevel uValue, encodeLevel vValue,
+        encodeLevel wValue, encodeLevel instantiated, encodeLevel kernelInstantiated,
+        encodeLevel instantiated.normalize, encodeLevel (kernelLevelNormalize kernelInstantiated)
+      ]
+  IO.println ("LEVELSUBST " ++ (Json.arr substRows).compress)
   IO.println s!"LEVELBUDGET same {kernelLevelEquivOverHeartbeatLimit u u}"
   IO.println s!"LEVELBUDGET raw-imax-smart-max {kernelLevelEquivOverHeartbeatLimit (Level.imax u .one) (mkLevelIMax' u .one)}"
   let rawMax := Level.max u .zero

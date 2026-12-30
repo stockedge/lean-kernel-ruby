@@ -12,6 +12,18 @@ extern "C" lean_obj_res lean_ruby_kernel_level_normalize(b_lean_obj_arg input_ob
     return normalized.raw();
 }
 
+extern "C" lean_obj_res lean_ruby_kernel_level_instantiate_params(
+    b_lean_obj_arg input_obj, b_lean_obj_arg u_obj, b_lean_obj_arg v_obj, b_lean_obj_arg w_obj) {
+    lean::level input(input_obj, true);
+    lean::levels replacements{
+        lean::level(u_obj, true), lean::level(v_obj, true), lean::level(w_obj, true)
+    };
+    lean::names parameters{lean::name("u"), lean::name("v"), lean::name("w")};
+    lean::level instantiated = lean::instantiate(input, parameters, replacements);
+    lean_inc(instantiated.raw());
+    return instantiated.raw();
+}
+
 extern "C" uint8_t lean_ruby_kernel_level_relations(b_lean_obj_arg left_obj, b_lean_obj_arg right_obj) {
     lean::level left(left_obj, true);
     lean::level right(right_obj, true);
