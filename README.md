@@ -28,6 +28,7 @@ Ruby の配列とパターンマッチで、証明項を検査する仕組みを
 | [帰納型の例外情報](docs/inductive_payload_parity.md) | [inductive_payload_parity_probe.rb](tools/inductive_payload_parity_probe.rb)、[回帰テスト](test/inductive_payload_parity_test.rb) |
 | [組み込み宣言のメタデータ](docs/builtin_type_metadata.md) | [builtin_type_probe.rb](tools/builtin_type_probe.rb)、[回帰テスト](test/builtin_type_test.rb) |
 | [読み込み時 Options の往復](docs/persistent_extensions.md) | [round_trip_import_options](tools/olean.rb)、[Lean Options の回帰テスト](test/persistent_extension_test.rb#L260) |
+| [トレース設定と出力](docs/kernel_trace.md) | [Lean との19判定比較](tools/trace_parity_probe.rb)、[C++ と Ruby の出力比較](tools/trace_native_probe.rb)、[回帰テスト](test/trace_test.rb) |
 
 教材用の `MiniLean::Prelude.new` は [Nat.rec で定義した加算](docs/advanced.md#187-加算の再帰を式として読む) を登録します。
 [公理だけの環境で証明の判定が変わる例](docs/advanced.md#186-加算の型だけでどこまで証明できるか) で違いを確認できます。
@@ -45,7 +46,7 @@ flowchart LR
   F --> H["不一致なら例外"]
 ```
 
-Lean 4.37.1 との確認は、実行した対象ごとに報告します。`Init.Prelude` の2,351宣言と `Init.Core` の4,493宣言は、それぞれ指定した公式 export と依存先を、失敗・未対応の宣言なしに再検査しました。内訳には生成済み・組み込み・前提付きの区分も含み、全件を個別に検査したという意味ではありません。既存の Init export 全体に対する再帰子の宇宙レベル名監査では616件を照合し、不一致は0件でした。この監査は再帰子名と宇宙レベルを調べるもので、宣言の再検査ではありません。[内訳と限界](docs/coverage.md)
+Ruby 版の[コミット `286016796ea63feeee5561b513896f68937e9d22`](https://github.com/stockedge/lean-kernel-ruby/commit/286016796ea63feeee5561b513896f68937e9d22) で Lean 4.37.1 を使い、`ruby tools/module_replay.rb Init --steps=2000000` を実行して終了コード 0 を確認しました。69,422宣言・586モジュールを処理し、67,950件を検査、1,456件を生成済み、12件を前提、4件を組み込みとして扱いました。再帰子616件・計算規則843件・コード生成用の補助名22,854件も記録されています。これは Lean 公式ソース revision `6be762c` を使った過去の実行です。現在の作業ツリーや進行中の新しい実行の結果ではなく、全Lean環境の完全な互換性も示しません。[監査範囲と限界](docs/coverage.md#コミット-2860167-での-init-全体再検査)
 
 `MiniLean::Prelude.new` は読みやすい教材用環境です。公式 export を検査して作る環境は `ModuleReplay.checked_environment` で別に構築します。両者は用途と登録宣言が異なるため、教材用の結果を公式宣言の再検査結果として扱いません。
 

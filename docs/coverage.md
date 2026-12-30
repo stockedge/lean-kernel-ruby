@@ -4,7 +4,7 @@
 
 比較対象は Lean 4.37.1 の [src/kernel](https://github.com/leanprover/lean4/tree/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel)。この表の単位は学習する規則。関数ごとの互換性や公式テストの網羅率を示すものではない。[検査の流れ](replay_path.md) では Ruby の宣言登録と公式モジュール replay の位置関係を図示する。
 
-[ModuleReplay](../tools/module_replay.rb) は指定した Init / Std / Lean モジュールと公式ローダーが返す依存先を読み、Ruby の checker で再構築します。一つの対象モジュールとその依存先を調べる仕組みで、Std や Lean 全体を再検査するものではありません。`MiniLean::Prelude.new` は手書きの教材用環境で、公式 export から検査して作る `ModuleReplay.checked_environment` とは別です。`Checker.new` の既定値は `lean_nat: true`。両引数が数値になる加算には組み込み演算を使い、それ以外の加算は登録された定義に従います。教材用 Prelude の加算は `Nat.rec` を使い、標準ライブラリの `Nat.brecOn` を使う定義とは展開後の形が異なります。教材の `whnf` と `equal_terms?` では加算を短く表示・比較するための処理を使います。
+[ModuleReplay](../tools/module_replay.rb) は指定した Init / Std / Lean の対象と公式ローダーが返す依存先を読み、Ruby の checker で再構築します。`Init` を対象にした過去の全体再検査は下記の通りです。これは全 Std / Lean を再検査した結果ではありません。`MiniLean::Prelude.new` は手書きの教材用環境で、公式 export から検査して作る `ModuleReplay.checked_environment` とは別です。`Checker.new` の既定値は `lean_nat: true`。両引数が数値になる加算には組み込み演算を使い、それ以外の加算は登録された定義に従います。教材用 Prelude の加算は `Nat.rec` を使い、標準ライブラリの `Nat.brecOn` を使う定義とは展開後の形が異なります。教材の `whnf` と `equal_terms?` では加算を短く表示・比較するための処理を使います。
 
 | 規則 | Ruby 側の入口 | 確認例 |
 |---|---|---|
@@ -18,10 +18,10 @@
 | 宇宙変数・succ・max・imax | [Levels](../lib/levels.rb) | [多相恒等関数](../test/extended_test.rb) |
 | OLean 往復時の宇宙パラメータ名と metadata 照合 | [Signature](../tools/signature.rb)、[ModuleReplay](../tools/module_replay.rb) | [同数の名前変更を拒否](../test/module_replay_test.rb)、[公式 OLean 往復](../test/olean_test.rb)、[図解](olean.md#宇宙パラメータ名を保って往復する) |
 | 公式 export で生成された再帰子の宇宙レベル名 | [再帰子名の監査](../tools/recursor_level_audit.rb) | [JSONL 監査と負例](../test/recursor_level_audit_test.rb)、[Init export の確認](olean.md#宇宙パラメータ名を保って往復する) |
-| 公式モジュールの宣言再検査とメタデータ | [ModuleReplay](../tools/module_replay.rb)、[ModuleEntry](../tools/ModuleEntry.lean) | [`Init.Prelude` と `Init.Core` の実行結果](#実測したモジュール再検査の範囲)、[検査の図解](replay_path.md) |
+| 公式モジュールの宣言再検査とメタデータ | [ModuleReplay](../tools/module_replay.rb)、[ModuleEntry](../tools/ModuleEntry.lean) | [コミット `2860167` での Init 全体再検査](#コミット-2860167-での-init-全体再検査)、[再検査の回帰テスト](../test/module_replay_test.rb)、[検査の図解](replay_path.md) |
 | 組み込み宣言19件の種類・安全性・展開ヒント・宇宙レベル・型・本体 | [ModuleReplay](../tools/module_replay.rb) | [依存先を含む再検査スクリプト](../tools/builtin_type_probe.rb)、[Ruby回帰](../test/builtin_type_test.rb)、[メタデータの図](builtin_type_metadata.md) |
 | モジュール読込時の Lean Options 値 (Bool / String / Nat / Int / Name / Syntax) | [OLean オプション変換](../tools/olean.rb) | [Lean Options の直接往復テスト](../test/persistent_extension_test.rb#L260)、[拡張 callback の図](persistent_extensions.md) |
-| トレースオプションの Boolean 判定、親設定の継承、出力と例外時の復元 | [MiniLean::Trace](../lib/trace.rb) | [Lean の19判定との直接比較](../tools/trace_parity_probe.rb)、[出力・例外の回帰テスト](../test/trace_test.rb)、[図解](kernel_trace.md)。標準エラー出力を Lean C++ と直接照合する試験は未実施。 |
+| トレースオプションの Boolean 判定、親設定の継承、出力と例外時の復元 | [MiniLean::Trace](../lib/trace.rb) | [Lean の19判定との直接比較](../tools/trace_parity_probe.rb)、[C++ と Ruby の出力比較](../tools/trace_native_probe.rb)、[出力・例外の回帰テスト](../test/trace_test.rb)、[図解](kernel_trace.md)。選んだ出力経路の比較であり、全トレースクラスと呼び出し箇所を網羅しません。 |
 | 公理・定義・定理・不透明定義・多相宣言 | [Environment](../lib/environment.rb) | [不透明性](../test/extended_test.rb) |
 | `addDeclCore` の unsafe / partial 再帰と mutual 安全性 | [Declaration](../lib/declaration.rb)、[Environment](../lib/environment.rb) | [Lean 4.37.1 との比較用スクリプト](../tools/declaration_core_audit_probe.rb)、[Ruby回帰](../test/declaration_core_audit_test.rb)、[図解](declaration_core_audit.md) |
 | 宣言登録の heartbeat 境界とキャンセル順序 | [Declaration](../lib/declaration.rb)、[Budget](../lib/resources.rb) | [300行の Lean 4.37.1 直接比較](../tools/declaration_add_probe.rb)、[Ruby回帰](../test/declaration_add_placement_test.rb)、[説明](declaration_add_heartbeat.md) |
@@ -43,19 +43,22 @@
 | 予算付き・通常の式比較で加算する heartbeat | [ExprEqualityHeartbeat](../lib/expr_equality_heartbeat.rb)、[BudgetedExprEquality](../lib/budgeted_expr_equality.rb)、[Budget](../lib/resources.rb) | [native C++ との比較用スクリプト](../tools/heartbeat_accounting_probe.rb)、[ビルド](../tools/build_heartbeat_accounting_native.ps1)、[Ruby 回帰](../test/heartbeat_accounting_test.rb)、[計数図](heartbeat_accounting.md) |
 | Nat 算術・ビット演算・比較、文字列リテラル | [Primitives](../lib/primitives.rb) | [組み込み名の宣言検査](primitive_validation.md)、[数値境界と Unicode](../test/boundary_test.rb) |
 
-## 実測したモジュール再検査の範囲
+## コミット `2860167` での Init 全体再検査
 
-Lean 4.37.1 の既定 toolchain で確認した対象です。`Init.Prelude` と `Init.Core` は、公式 export と
-その依存先から得た宣言を Ruby 側で再検査し、`compare_metadata` も通しました。
+Ruby 版の[コミット `286016796ea63feeee5561b513896f68937e9d22`](https://github.com/stockedge/lean-kernel-ruby/commit/286016796ea63feeee5561b513896f68937e9d22) で Lean 4.37.1（公式ソース revision `6be762c`）を使い、`ruby tools/module_replay.rb Init --steps=2000000` を実行しました。`Init` 全体の処理が完了し、終了コード 0 でした。これはそのコミットでの過去の結果です。進行中の新しい実行や現在の作業ツリーの結果として扱いません。
 
-| 対象 | 再検査結果 | 生成された再帰子 |
-|---|---:|---:|
-| `Init.Prelude` | 個別検査2,051 / 生成285 / 組み込み4 / 前提11; 計2,351 | 再帰子129個、計算規則159個 |
-| `Init.Core` | 個別検査4,040 / 生成437 / 組み込み4 / 前提12; 計4,493 | 再帰子199個、計算規則241個 |
+| 検査結果 | 件数 |
+|---|---:|
+| 検査した宣言 | 67,950 |
+| 生成済み宣言 | 1,456 |
+| 前提として扱った宣言 | 12 |
+| 組み込み宣言 | 4 |
+| 合計宣言 | 69,422 |
+| モジュール | 586 |
+| 再帰子 / 計算規則 | 616 / 843 |
+| コード生成用の補助名 | 22,854 |
 
-表の合計には個別検査した宣言のほか、生成済み宣言、組み込み宣言、前提として扱った宣言も含みます。成功は指定した公式 export と依存先の再検査が完了したという意味です。`MiniLean::Prelude.new` の教材用宣言はこの結果に数えていません。`ModuleReplay.checked_environment` は選んだ roots と許可した公理を使って検査済み環境を作る API で、対象を指定しない標準ライブラリ全体の環境ではありません。
-
-別に、既存の Init 全体 export に [`recursor_level_audit`](../tools/recursor_level_audit.rb) を適用し、614 個の帰納型と616個の再帰子の宇宙レベル列を照合しました。添字付き帰納型57個、入れ子型1個、新しい宇宙名の衝突293件を含み、不一致はありませんでした。この監査が確かめるのは再帰子名と宇宙レベルの使い方だけで、証明項を再検査した結果ではありません。これらの個別結果から標準ライブラリ全体の再検査や完全な互換性は結論できません。
+この成功は当該 export に含まれる宣言の replay が完了したことを記録します。全 Lean / Std 環境の replay、あらゆる入力に対する完全 parity、現在の revision での同じ結果を意味しません。`ModuleReplay.checked_environment` は明示された roots と依存先から環境を作ります。`MiniLean::Prelude.new` は別の教材用環境です。
 
 ## 公式版との違い
 
