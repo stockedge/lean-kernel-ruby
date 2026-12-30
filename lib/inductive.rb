@@ -257,7 +257,7 @@ module MiniLean
         # 型の照合時には、共通パラメータを含む各 Π を弱頭簡約で見つける。
         # 最初の型がパラメータの基準を定める。二つ目からその基準と比較する。
         rest = open_params(type, params, family_header: true, check_domains: index.positive?)
-        indices, level = family_indices(rest, result_level)
+        indices, level = family_indices(rest, result_level, params)
         result_level ||= level
         Family.new(name, indices, level, local, [])
       end
@@ -265,14 +265,44 @@ module MiniLean
 
     # 通常の型と入れ子から作る補助型は、同じ相互帰納型のメンバー。
     # 添字の Π だけでなく、最後の Sort も別名や let の中に隠れていることがある。
-    def family_indices(rest, expected_level)
+    def family_indices(rest, expected_level, parameters = [])
       indices, result = telescope(rest) { |part| whnf(part) }
-      reject(:typeExpected, "expected a type", term: result) unless result.first == "sort"
+      unless result.first == "sort"
+        locals = (parameters + indices).map(&:first)
+        error = Error.new("expected a type", kind: :typeExpected,
+                          term: abstract_inductive_locals(result, locals))
+        error.capture_context(inductive_local_context(parameters, indices), @locals)
+        raise error
+      end
       level = result.last
       if expected_level && !Levels.equal?(level, expected_level, budget: @budget)
         raise Error, "mutually inductive types must live in the same universe"
       end
       [indices, level]
+    end
+
+    # The kernel exception keeps parameters and indices in its local context.
+    # Convert local placeholders back to BVars so DiagnosticScope can replace
+    # them with the corresponding FVars in the same outer-to-inner order.
+    def inductive_local_context(parameters, indices)
+      fields = parameters + indices
+      locals = fields.map(&:first)
+      fields.each_with_index.map do |field, index|
+        type = field[1]
+        if index >= parameters.size
+          locals.take(index).each_with_index do |local, previous|
+            type = abstract_local(type, local, index - previous - 1)
+          end
+        end
+        Context::LocalAssumption.new(type, field[2], field[3] || "default")
+      end.reverse
+    end
+
+    def abstract_inductive_locals(term, locals)
+      locals.each_with_index do |local, index|
+        term = abstract_local(term, local, locals.size - index - 1)
+      end
+      term
     end
 
     # 全員の型を検査し終えてから登録する。polymorphic を通すと infer が二重になる。
