@@ -64,6 +64,138 @@ module CheckSystemPlacementProbe
     end.value
   end
 
+  def status_code(status)
+    { ok: 0, error: 1, timeout: 2, interrupted: 3, depth: 4 }.fetch(status)
+  end
+
+  def ruby_defeq_rows
+    checker = MiniLean::Prelude.new
+    sort = ["sort", 0]
+    alpha_left = ["lam", sort, ["var", 0], "x", "default"]
+    alpha_right = ["lam", sort, ["var", 0], "y", "default"]
+    nested_left = ["lam", sort, ["lam", sort, ["var", 0], "z", "default"], "x", "default"]
+    nested_right = ["lam", sort, ["lam", sort, ["var", 0], "w", "default"], "y", "default"]
+    beta_left = ["lam", sort, ["app", ["lam", sort, ["var", 0]], ["var", 0]], "x", "default"]
+    domain_left = ["lam", ["pi", sort, sort, "a", "default"], ["var", 0], "x", "default"]
+    domain_right = ["lam", ["pi", sort, sort, "b", "default"], ["var", 0], "y", "default"]
+    mixed_left = ["lam", sort, ["lam", sort, ["var", 0], "z", "default"], "x", "default"]
+    mixed_right = ["lam", sort, ["pi", sort, ["var", 0], "z", "default"], "y", "default"]
+    mdata_left = ["mdata", [["probe", { "ofBool" => { "v" => true } }]], sort]
+    mdata_right = ["mdata", [["probe", { "ofBool" => { "v" => false } }]], sort]
+    pairs = {
+      "alpha" => [alpha_left, alpha_right],
+      "nested-alpha" => [nested_left, nested_right],
+      "beta-equivalent" => [beta_left, alpha_right],
+      "domain-alpha" => [domain_left, domain_right],
+      "mixed-lam-pi" => [mixed_left, mixed_right],
+      "mdata" => [mdata_left, mdata_right]
+    }
+    rows = {}
+    pairs.each do |label, (left, right)|
+      (1..16).each do |limit|
+        counter = MiniLean::Budget::Counter.new(0)
+        status = begin
+          result = checker.with_limits(max_heartbeats: limit, counter: counter) do
+            checker.kernel_is_def_eq?(left, right)
+          end
+          result ? :true : :false
+        rescue MiniLean::HeartbeatExceeded
+          :timeout
+        end
+        rows["#{label}-#{limit}"] = status
+      end
+    end
+    rows
+  end
+
+  def ruby_whnf_rows
+    checker = MiniLean::Prelude.new
+    cancelled = -> { true }
+    rows = {}
+    { "sort-cancelled" => ["sort", 0], "literal-cancelled" => ["nat", 12],
+      "constant-cancelled" => ["const", "Nat", []] }.each do |label, term|
+      rows[label] = attempt_whnf(checker, term, cancelled: cancelled, limit: 1)
+    end
+    rows["constant-limit-1"] = attempt_whnf(checker, ["const", "Nat", []], limit: 1)
+    rows
+  end
+
+  def ruby_recursor_rows
+    checker = MiniLean::Prelude.new
+    nat = checker.const("Nat")
+    step = checker.lam(nat, checker.lam(nat, checker.app(checker.const("Nat.succ"), checker.var(0))))
+    recursor = checker.app(checker.const("Nat.rec", 1), checker.lam(nat, nat),
+                           checker.const("Nat.zero"), step)
+    terms = {
+      "nat-rec-raw" => checker.app(recursor, checker.nat(0)),
+      "nat-rec-ctor" => checker.app(recursor, checker.const("Nat.zero"))
+    }
+    terms.flat_map do |label, term|
+      (1..16).map do |limit|
+        ["#{label}-#{limit}", attempt_whnf(checker, term, limit: limit).first]
+      end
+    end.to_h
+  end
+
+  def attempt_whnf(checker, term, cancelled: nil, limit: 1)
+    counter = MiniLean::Budget::Counter.new(0)
+    status = begin
+      checker.with_limits(max_heartbeats: limit, counter: counter, cancelled: cancelled) do
+        checker.kernel_whnf(term)
+      end
+      :ok
+    rescue MiniLean::HeartbeatExceeded
+      :timeout
+    rescue MiniLean::Interrupted
+      :interrupted
+    rescue MiniLean::Error
+      :error
+    end
+    [status, counter.total]
+  end
+
+  def native_placement_rows
+    exe = File.expand_path("../tmp/heartbeat_accounting_native.exe", __dir__)
+    raise "run tools/build_heartbeat_accounting_native.ps1 first" unless File.file?(exe)
+
+    output, status = Open3.capture2e(exe)
+    raise "native placement probe failed (#{status.exitstatus}): #{output}" unless status.success?
+    defeq = {}
+    whnf = {}
+    recursor = {}
+    output.lines.each do |line|
+      if (match = line.match(/^(DEFEQ|WHNF|REC)_NATIVE (\S+) (\d+)$/))
+        kind, label, code = match.captures
+        value = code.to_i
+        case kind
+        when "DEFEQ"
+          defeq[label] = { 0 => :true, 1 => :false, 2 => :timeout, 3 => :interrupted, 4 => :depth }.fetch(value)
+        when "WHNF"
+          whnf[label] = native_status(value)
+        when "REC"
+          recursor[label] = native_status(value)
+        end
+      end
+    end
+    [defeq, whnf, recursor]
+  end
+
+  def compare_kernel_placements
+    official_defeq, official_whnf, official_recursor = native_placement_rows
+    ruby_defeq = ruby_defeq_rows
+    ruby_whnf = ruby_whnf_rows.transform_values(&:first)
+    ruby_recursor = ruby_recursor_rows
+    [["defeq", official_defeq, ruby_defeq], ["whnf", official_whnf, ruby_whnf],
+     ["recursor", official_recursor, ruby_recursor]].each do |label, official, ruby|
+      raise "native/Ruby #{label} probe labels differ: #{official.keys} vs #{ruby.keys}" unless official.keys.sort == ruby.keys.sort
+      official.each do |case_name, expected|
+        observed = ruby.fetch(case_name)
+        raise "#{label} status mismatch for #{case_name}: Lean=#{expected}, Ruby=#{observed}" unless observed == expected
+        puts "#{label.upcase}_NATIVE #{case_name} #{expected}"
+      end
+    end
+  end
+
   def compare
     official = native_rows
     ruby = ruby_rows
@@ -99,6 +231,7 @@ module CheckSystemPlacementProbe
     official.each do |label, (status, delta)|
       puts "SYS_NATIVE #{label} #{status} official_alloc_delta=#{delta} ruby_check_delta=#{ruby.fetch(label).last}"
     end
+    compare_kernel_placements
   end
 end
 

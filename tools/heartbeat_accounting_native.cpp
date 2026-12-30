@@ -10,6 +10,56 @@
 extern "C" uint8_t lean_expr_equal(lean::b_obj_arg lhs, lean::b_obj_arg rhs);
 extern "C" uint8_t lean_expr_equal_budgeted(lean::b_obj_arg lhs, lean::b_obj_arg rhs, size_t budget);
 
+extern "C" uint8_t lean_ruby_defeq_with_limits(
+    b_lean_obj_arg env_obj, b_lean_obj_arg lhs_obj, b_lean_obj_arg rhs_obj, size_t max_heartbeats) {
+    lean::environment env(env_obj, true);
+    lean::expr lhs(lhs_obj, true);
+    lean::expr rhs(rhs_obj, true);
+    lean::type_checker checker(env);
+    lean::scope_max_heartbeat max_scope(max_heartbeats);
+    lean::reset_heartbeat();
+    lean::set_heartbeats(0);
+    try {
+        return checker.is_def_eq(lhs, rhs) ? 0 : 1;
+    } catch (lean::heartbeat_exception const &) {
+        return 2;
+    } catch (lean::interrupted const &) {
+        return 3;
+    } catch (lean::kernel_exception const &) {
+        return 1;
+    } catch (lean::stack_space_exception const &) {
+        return 4;
+    } catch (...) {
+        std::terminate();
+    }
+}
+
+extern "C" uint8_t lean_ruby_whnf_with_limits(
+    b_lean_obj_arg env_obj, b_lean_obj_arg term_obj, size_t max_heartbeats, b_lean_obj_arg cancel_opt) {
+    lean::environment env(env_obj, true);
+    lean::expr term(term_obj, true);
+    lean::type_checker checker(env);
+    lean::scope_max_heartbeat max_scope(max_heartbeats);
+    lean_object * cancel = lean::is_scalar(cancel_opt) ? nullptr : lean_ctor_get(cancel_opt, 0);
+    lean::scope_cancel_tk cancel_scope(cancel);
+    lean::reset_heartbeat();
+    lean::set_heartbeats(0);
+    try {
+        (void)checker.whnf(term);
+        return 0;
+    } catch (lean::heartbeat_exception const &) {
+        return 2;
+    } catch (lean::interrupted const &) {
+        return 3;
+    } catch (lean::kernel_exception const &) {
+        return 1;
+    } catch (lean::stack_space_exception const &) {
+        return 4;
+    } catch (...) {
+        std::terminate();
+    }
+}
+
 static uint64_t pack(uint8_t result, uint64_t before) {
     uint64_t delta = lean::get_num_heartbeats() - before;
     return (delta << 8) | result;

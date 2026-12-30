@@ -18,6 +18,13 @@ opaque inferCumulativePair (env : @& Kernel.Environment) (first second : @& Expr
 opaque inferCancelAfterLimit (env : @& Kernel.Environment) (first second : @& Expr) (maxHeartbeats : USize)
   (cancelTk : @& IO.CancelToken) : UInt64
 
+@[extern "lean_ruby_defeq_with_limits"]
+opaque defeqWithLimits (env : @& Kernel.Environment) (left right : @& Expr) (maxHeartbeats : USize) : UInt8
+
+@[extern "lean_ruby_whnf_with_limits"]
+opaque whnfWithLimits (env : @& Kernel.Environment) (term : @& Expr) (maxHeartbeats : USize)
+  (cancelTk? : @& Option IO.CancelToken) : UInt8
+
 private def lam (name : Name) : Expr :=
   Expr.lam name (Expr.sort Level.zero) (Expr.bvar 0) BinderInfo.default
 
@@ -26,6 +33,9 @@ private def emit (label : String) (packed : UInt64) : IO Unit := do
 
 private def emitSystem (label : String) (packed : UInt64) : IO Unit := do
   IO.println s!"SYS_NATIVE {label} {(packed &&& 255).toNat} {(packed >>> 8).toNat}"
+
+private def emitPlacement (kind label : String) (status : UInt8) : IO Unit := do
+  IO.println s!"{kind}_NATIVE {label} {status.toNat}"
 
 private def emitCumulative (packed : UInt64) : IO Unit := do
   let firstStatus := (packed &&& 255).toNat
@@ -71,3 +81,52 @@ unsafe def main : IO Unit := do
   emitCumulative (inferCumulativePair kenv valid (mkConst ``Bool) 1)
   IO.setNumHeartbeats 0
   emitSystem "cancel-at-limit" (inferCancelAfterLimit kenv valid (mkConst ``Bool) 1 cancelled)
+
+  let alphaLeft := Expr.lam `x (Expr.sort Level.zero) (Expr.bvar 0) BinderInfo.default
+  let alphaRight := Expr.lam `y (Expr.sort Level.zero) (Expr.bvar 0) BinderInfo.default
+  let nestedLeft := Expr.lam `x (Expr.sort Level.zero)
+    (Expr.lam `z (Expr.sort Level.zero) (Expr.bvar 0) BinderInfo.default) BinderInfo.default
+  let nestedRight := Expr.lam `y (Expr.sort Level.zero)
+    (Expr.lam `w (Expr.sort Level.zero) (Expr.bvar 0) BinderInfo.default) BinderInfo.default
+  let betaLeft := Expr.lam `x (Expr.sort Level.zero)
+    (Expr.app (Expr.lam `z (Expr.sort Level.zero) (Expr.bvar 0) BinderInfo.default) (Expr.bvar 0))
+    BinderInfo.default
+  let domainLeft := Expr.lam `x
+    (Expr.forallE `a (Expr.sort Level.zero) (Expr.sort Level.zero) BinderInfo.default)
+    (Expr.bvar 0) BinderInfo.default
+  let domainRight := Expr.lam `y
+    (Expr.forallE `b (Expr.sort Level.zero) (Expr.sort Level.zero) BinderInfo.default)
+    (Expr.bvar 0) BinderInfo.default
+  let mixedLeft := Expr.lam `x (Expr.sort Level.zero)
+    (Expr.lam `z (Expr.sort Level.zero) (Expr.bvar 0) BinderInfo.default) BinderInfo.default
+  let mixedRight := Expr.lam `y (Expr.sort Level.zero)
+    (Expr.forallE `z (Expr.sort Level.zero) (Expr.bvar 0) BinderInfo.default) BinderInfo.default
+  let mdataLeft := Expr.mdata (KVMap.empty.insert `probe (DataValue.ofBool true)) (Expr.sort Level.zero)
+  let mdataRight := Expr.mdata (KVMap.empty.insert `probe (DataValue.ofBool false)) (Expr.sort Level.zero)
+  for (label, lhs, rhs) in [("alpha", alphaLeft, alphaRight), ("nested-alpha", nestedLeft, nestedRight),
+                            ("beta-equivalent", betaLeft, alphaRight), ("domain-alpha", domainLeft, domainRight),
+                            ("mixed-lam-pi", mixedLeft, mixedRight), ("mdata", mdataLeft, mdataRight)] do
+    for limit in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] do
+      emitPlacement "DEFEQ" s!"{label}-{limit}" (defeqWithLimits kenv lhs rhs (USize.ofNat limit))
+
+  let fastSort := mkSort Level.zero
+  let fastNat := mkRawNatLit 12
+  for (label, term) in [("sort", fastSort), ("literal", fastNat), ("constant", valid)] do
+    emitPlacement "WHNF" s!"{label}-cancelled" (whnfWithLimits kenv term 1 (some cancelled))
+  emitPlacement "WHNF" "constant-limit-1" (whnfWithLimits kenv valid 1 none)
+
+  let motive := Expr.lam `n (mkConst ``Nat) (mkConst ``Nat) BinderInfo.default
+  let zeroBranch := mkConst ``Nat.zero
+  let succBranch := Expr.lam `n (mkConst ``Nat)
+    (Expr.lam `ih (mkConst ``Nat) (Expr.app (mkConst ``Nat.succ) (Expr.bvar 0)) BinderInfo.default)
+    BinderInfo.default
+  let recBase := Expr.app
+    (Expr.app
+      (Expr.app (mkConst ``Nat.rec [Level.succ Level.zero]) motive)
+      zeroBranch)
+    succBranch
+  let recTermRaw := Expr.app recBase (mkRawNatLit 0)
+  let recTermCtor := Expr.app recBase zeroBranch
+  for limit in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] do
+    emitPlacement "REC" s!"nat-rec-raw-{limit}" (whnfWithLimits kenv recTermRaw (USize.ofNat limit) none)
+    emitPlacement "REC" s!"nat-rec-ctor-{limit}" (whnfWithLimits kenv recTermCtor (USize.ofNat limit) none)
