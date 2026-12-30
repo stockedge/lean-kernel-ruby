@@ -181,7 +181,60 @@ module MiniLean
       @pending_counts = nil
     end
 
-    ConstantInfo = Struct.new(:name, :kind, :levels, :type, :value, :safety, :details, keyword_init: true)
+    ConstantInfo = Struct.new(:name, :kind, :levels, :type, :value, :safety, :details, keyword_init: true) do
+      def is_definition? = kind == :definition
+      def is_axiom? = kind == :axiom
+      def is_theorem? = kind == :theorem
+      def is_opaque? = kind == :opaque
+      def is_inductive? = kind == :inductive
+      def is_constructor? = kind == :constructor
+      def is_recursor? = kind == :recursor
+      def is_quot? = kind == :quotient
+
+      # Lean の isUnsafe は theorem と quotient を除き、unsafe 指定だけを見る。
+      def is_unsafe?
+        !%i[theorem quotient].include?(kind) && safety == :unsafe
+      end
+
+      def is_partial? = kind == :definition && safety == :partial
+      def num_lparams = levels.length
+
+      # C++ declaration.h の has_value は theorem を常に値ありと判定する。
+      def has_value?(allow_opaque: false)
+        is_definition? || is_theorem? || (allow_opaque && is_opaque?)
+      end
+
+      # Lean.ConstantInfo.hasValue は theorem も allow_opaque 時だけ含める。
+      def has_reducible_value?(allow_opaque: false)
+        is_definition? || (allow_opaque && (is_theorem? || is_opaque?))
+      end
+
+      # getMajorIdx は recursor の個数情報から引数位置を計算する。
+      def major_index
+        return unless is_recursor?
+
+        details.fetch(:params) + details.fetch(:motives) + details.fetch(:minors) + details.fetch(:indices)
+      end
+
+      # getMajorInduct は先行 Pi をたどり、major premise の型の定数 head を返す。
+      def major_inductive
+        return unless is_recursor?
+
+        domain = type
+        major_index.times do
+          raise Error, "invalid recursor type before major premise" unless domain.is_a?(Array) && domain.first == "pi"
+
+          domain = domain[2]
+        end
+        raise Error, "invalid recursor major premise" unless domain.is_a?(Array) && domain.first == "pi"
+
+        head = domain[1]
+        head = head[1] while head.is_a?(Array) && head.first == "app"
+        raise Error, "invalid recursor major inductive" unless head.is_a?(Array) && head.first == "const"
+
+        head[1]
+      end
+    end
 
     def find_constant(name)
       constant_info(name, include_opaque: true)

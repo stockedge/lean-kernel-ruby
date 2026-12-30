@@ -4,6 +4,7 @@ open Lean
 opaque SampleO : Nat := 1
 theorem SampleT : (0 : Nat) = 0 := rfl
 def SampleD : Nat := 2
+unsafe def SampleUnsafe : Nat := 3
 
 inductive Fan where
   | mk (children : Nat → Fan)
@@ -40,9 +41,16 @@ private def kind : ConstantInfo → String
       | .lift => "lift"
       | .ind => "ind"
     IO.println s!"QUOTKIND {name} {tag}"
-  for name in [``SampleO, ``SampleT, ``SampleD, ``Nat, ``Nat.succ, ``Nat.rec, ``Quot, ``Quot.sound] do
+  for name in [``SampleO, ``SampleT, ``SampleD, ``SampleUnsafe,
+               ``Nat, ``Nat.succ, ``Nat.rec, ``Quot, ``Quot.sound] do
     let c ← getConstInfo name
     IO.println s!"INFO {name} {kind c} {c.levelParams.length} {c.value?.isSome} {(c.value? true).isSome}"
+    let isOpaque := match c with | .opaqueInfo _ => true | _ => false
+    let isRecursor := match c with | .recInfo _ => true | _ => false
+    let isQuotient := match c with | .quotInfo _ => true | _ => false
+    let cppHasValue := c.isDefinition || c.isTheorem
+    let cppHasValueOpaque := cppHasValue || isOpaque
+    IO.println s!"ACCESS {name} {c.isUnsafe} {c.isDefinition} {c.isAxiom} {c.isTheorem} {isOpaque} {c.isInductive} {c.isCtor} {isRecursor} {isQuotient} {c.isPartial} {c.numLevelParams} {cppHasValue} {cppHasValueOpaque} {c.hasValue} {c.hasValue (allowOpaque := true)}"
   for name in [``Nat, ``List, ``Eq, ``Fan, ``LeftBox, ``RightBox] do
     let .inductInfo i ← getConstInfo name | throwError "expected inductive"
     IO.println s!"META {name} {i.numParams} {i.numIndices} {i.numNested} {i.isRec} {i.isReflexive} {i.all} {i.ctors}"
@@ -52,6 +60,7 @@ private def kind : ConstantInfo → String
     let recName := name ++ `rec
     let .recInfo r ← getConstInfo recName | throwError "expected recursor"
     IO.println s!"META {recName} {r.numParams} {r.numIndices} {r.numMotives} {r.numMinors} {r.k} {r.all}"
+    IO.println s!"MAJOR {recName} {r.getMajorIdx} {r.getMajorInduct}"
     for rule in r.rules do
       let levels := r.levelParams.map fun _ => Level.one
       let rhs := rule.rhs.instantiateLevelParams r.levelParams levels

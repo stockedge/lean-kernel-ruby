@@ -23,7 +23,9 @@ module InfoProbe
     k.declare("SampleO", n, nat(1), opaque: true)
     k.theorem("SampleT", app(const("Eq", 1), n, nat(0), nat(0)), app(const("Eq.refl", 1), n, nat(0)))
     k.definition("SampleD", n, nat(2))
-    rows = %w[SampleO SampleT SampleD Nat Nat.succ Nat.rec Quot Quot.sound].map do |name|
+    k.definition("SampleUnsafe", n, nat(3), safety: :unsafe)
+    names = %w[SampleO SampleT SampleD SampleUnsafe Nat Nat.succ Nat.rec Quot Quot.sound]
+    rows = names.map do |name|
       c = k.constant_info(name)
       full = k.constant_info(name, include_opaque: true)
       "INFO #{name} #{c.kind} #{c.levels.size} #{!c.value.nil?} #{!full.value.nil?}"
@@ -31,6 +33,17 @@ module InfoProbe
     official = output.lines.grep(/^INFO /).map(&:strip)
     abort "Lean: #{official - rows}, Ruby: #{rows - official}" unless rows == official
     puts rows
+    accessors = names.map do |name|
+      c = k.constant_info(name)
+      flags = [c.is_unsafe?, c.is_definition?, c.is_axiom?, c.is_theorem?, c.is_opaque?, c.is_inductive?,
+               c.is_constructor?, c.is_recursor?, c.is_quot?, c.is_partial?, c.num_lparams,
+               c.has_value?, c.has_value?(allow_opaque: true),
+               c.has_reducible_value?, c.has_reducible_value?(allow_opaque: true)].join(" ")
+      "ACCESS #{name} #{flags}"
+    end
+    official_accessors = output.lines.grep(/^ACCESS /).map(&:strip)
+    abort "Lean: #{official_accessors - accessors}, Ruby: #{accessors - official_accessors}" unless accessors == official_accessors
+    puts accessors
     heads = %w[SampleO SampleT].map do |name|
       head, = spine(k.whnf(const(name)))
       "HEAD #{name} #{head.fetch(1)}"
@@ -46,6 +59,13 @@ module InfoProbe
     expected = output.lines.grep(/^META /).map(&:strip)
     abort "Lean: #{expected - metadata}, Ruby: #{metadata - expected}" unless expected == metadata
     puts metadata
+    recursors = %w[Nat.rec List.rec Eq.rec Fan.rec LeftBox.rec RightBox.rec].map do |name|
+      c = k.constant_info(name)
+      "MAJOR #{name} #{c.major_index} #{c.major_inductive}"
+    end
+    official_major = output.lines.grep(/^MAJOR /).map(&:strip)
+    abort "Lean: #{official_major - recursors}, Ruby: #{recursors - official_major}" unless recursors == official_major
+    puts recursors
     rules = %w[Nat List Eq Fan LeftBox RightBox].flat_map do |name|
       info = k.constant_info("#{name}.rec")
       mapping = info.levels.to_h { |u| [u, 1] }
