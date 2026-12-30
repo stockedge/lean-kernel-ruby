@@ -92,6 +92,15 @@ module MiniLean
         thread.thread_variable_set(:mini_lean_memory_checks, MemoryCounter.new(0))
     end
 
+    # Expr 等価性の C++ 実装は比較終了時に add_heartbeats を呼ぶ。
+    # これは check_heartbeat と違い、その場では上限検査を行わない。
+    def self.add_heartbeats(count, counter: nil)
+      return if count <= 0
+
+      target = counter || kernel_counter
+      target.total = (target.total + count) & USIZE_MAX
+    end
+
     Counter = Struct.new(:total)
     MemoryCounter = Struct.new(:checks)
 

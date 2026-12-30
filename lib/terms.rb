@@ -16,6 +16,9 @@ module MiniLean
       return true if left.equal?(right)
 
       require_relative "term_index" unless MiniLean.const_defined?(:TermIndex, false)
+      require_relative "expr_equality_heartbeat" unless MiniLean.const_defined?(:ExprEqualityHeartbeat, false)
+      require_relative "resources" unless MiniLean.const_defined?(:Budget, false)
+      Budget.add_heartbeats(ExprEqualityHeartbeat.count(left, right, compare_binder_info: false))
       index = TermIndex.new(ignore_binder_names: true)
       index.id(left) == index.id(right)
     end
@@ -25,6 +28,9 @@ module MiniLean
       return true if left.equal?(right)
 
       require_relative "term_index" unless MiniLean.const_defined?(:TermIndex, false)
+      require_relative "expr_equality_heartbeat" unless MiniLean.const_defined?(:ExprEqualityHeartbeat, false)
+      require_relative "resources" unless MiniLean.const_defined?(:Budget, false)
+      Budget.add_heartbeats(ExprEqualityHeartbeat.count(left, right, compare_binder_info: true))
       index = TermIndex.new
       index.id(left) == index.id(right)
     end
@@ -33,11 +39,13 @@ module MiniLean
     # same structural work as Lean's budgeted_expr_eq_fn, including app spines
     # and metadata payloads. Shared pairs are memoized by object identity.
     def self.expr_equal_budgeted(left, right, budget)
+      require_relative "resources" unless MiniLean.const_defined?(:Budget, false)
       require_relative "budgeted_expr_equality"
       BudgetedExprEquality.new(budget, compare_binder_info: true).compare(left, right)
     end
 
     def self.expr_eqv_budgeted(left, right, budget)
+      require_relative "resources" unless MiniLean.const_defined?(:Budget, false)
       require_relative "budgeted_expr_equality"
       BudgetedExprEquality.new(budget, compare_binder_info: false).compare(left, right)
     end

@@ -2,6 +2,7 @@
 
 require_relative "terms"
 require_relative "levels"
+require_relative "metadata_syntax"
 
 module MiniLean
   # 同じ形の部分式に同じ番号を振る。配列を丸ごとハッシュ化すると、
@@ -183,15 +184,10 @@ module MiniLean
 
     def composite?(value) = value.is_a?(Array) || value.is_a?(Struct)
 
-    # Lean Expr の metadata 比較は KVMap の entry 順を含めて行う。
-    # Hash#== は順序を無視するため、索引に使う前に順序付きの形へ変換する。
+    # Lean Expr の metadata 比較は KVMap の entry 順を含める。
     def metadata_value(value)
-      entries = if value.is_a?(Hash)
-                  value.to_a
-                elsif value.is_a?(Array) && value.all? { |entry| entry.is_a?(Array) && entry.size == 2 }
-                  value
-                end
-      entries ? OrderedMetadataMap.new(entries) : value
+      entries = MetadataSyntax.canonical_metadata_map(value)
+      entries.is_a?(Array) ? OrderedMetadataMap.new(entries) : entries
     end
   end
 

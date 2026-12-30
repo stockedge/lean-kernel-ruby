@@ -1,15 +1,19 @@
 # frozen_string_literal: true
 
 require_relative "expr_hash"
+require_relative "metadata_syntax"
 
 module MiniLean
   # Resource-bounded counterpart of Lean's kernel expr_eq_fn. Terms are the
   # compact arrays used by this educational kernel (see Terms constructors).
   class BudgetedExprEquality
-    def initialize(budget, compare_binder_info:)
+    def initialize(budget, compare_binder_info:, heartbeat_counter: nil)
       raise ArgumentError, "budget must be a nonnegative Integer" unless budget.is_a?(Integer) && budget >= 0
 
       @remaining = budget
+      @initial_budget = budget
+      @charged_heartbeats = 0
+      @heartbeat_counter = heartbeat_counter || Budget.kernel_counter
       @compare_binder_info = compare_binder_info
       @pairs = {}.compare_by_identity
       @hashes = {}.compare_by_identity
@@ -20,6 +24,10 @@ module MiniLean
       equal = apply(left, right, root: true)
       return :true if equal
       @exhausted ? :exhausted : :false
+    ensure
+      consumed = @initial_budget - @remaining
+      Budget.add_heartbeats(consumed - @charged_heartbeats, counter: @heartbeat_counter)
+      @charged_heartbeats = consumed
     end
 
     private
@@ -139,32 +147,190 @@ module MiniLean
 
     def data_value_equal(a, b)
       return true if a.equal?(b)
-      if a.is_a?(String) && b.is_a?(String)
-        return false unless a.bytesize == b.bytesize
-        return consume(a.bytesize) && a == b
+      kind_a, value_a = decode_data_value(a)
+      kind_b, value_b = decode_data_value(b)
+      return false unless kind_a == kind_b
+
+      case kind_a
+      when :string
+        string_literal_equal?(value_a, value_b)
+      when :syntax
+        return false unless charge_data_value_syntax(value_a) && charge_data_value_syntax(value_b)
+        MetadataSyntax.syntax_equal?(value_a, value_b)
+      else
+        # Bool, Name, Nat, and Int use ordinary DataValue equality. Lean does
+        # not include their object payload sizes in this comparison budget.
+        value_a == value_b
       end
-      if syntax_payload?(a) || syntax_payload?(b)
-        return false unless syntax_payload?(a) && syntax_payload?(b)
-        return false unless charge_payload(a) && charge_payload(b)
-      end
-      a == b
     end
 
-    def syntax_payload?(value)
-      value.is_a?(Array) || value.is_a?(Hash) || value.is_a?(String)
+    def decode_data_value(value)
+      return [:string, value] if value.is_a?(String)
+      return [:raw, value] unless value.is_a?(Hash) && value.length == 1
+
+      tag, fields = value.first
+      kind = { "ofString" => :string, "ofSyntax" => :syntax, "ofBool" => :bool,
+               "ofName" => :name, "ofNat" => :nat, "ofInt" => :int }[tag]
+      return [:raw, value] unless kind && fields.is_a?(Hash) && fields.key?("v")
+      [kind, fields.fetch("v")]
     end
 
-    def charge_payload(value)
-      case value
-      when String then consume(value.bytesize)
-      when Array
-        return false unless consume(value.length)
-        value.all? { |child| charge_payload(child) }
-      when Hash
-        return false unless consume(value.length * 2)
-        value.all? { |key, child| charge_payload(key) && charge_payload(child) }
-      else true
+    # Export.lean serializes DataValue and Syntax as tagged constructor objects.
+    # This walker counts Lean runtime object fields and array elements, rather
+    # than JSON object properties.
+    def charge_data_value_syntax(syntax)
+      object_field = syntax_object?(syntax) ? 1 : 0
+      consume(object_field) && (object_field.zero? || charge_syntax(syntax))
+    end
+
+    def syntax_object?(syntax)
+      syntax != "missing" && syntax.is_a?(Hash)
+    end
+
+    def charge_syntax(syntax)
+      return false unless syntax.is_a?(Hash) && syntax.length == 1
+      tag, fields = syntax.first
+      return true if tag == "missing"
+      return false unless fields.is_a?(Hash)
+
+      case tag
+      when "atom"
+        info = fields["info"]
+        value = fields["val"]
+        return false unless value.is_a?(String)
+        count = 1 + (source_info_object?(info) ? 1 : 0)
+        consume(count) && (!source_info_object?(info) || charge_source_info(info)) && consume(value.bytesize + 1)
+      when "node"
+        info = fields["info"]
+        kind = fields["kind"]
+        args = fields["args"]
+        return false unless args.is_a?(Array)
+        count = 1 + (source_info_object?(info) ? 1 : 0) + (name_object?(kind) ? 1 : 0)
+        return false unless consume(count)
+        return false if source_info_object?(info) && !charge_source_info(info)
+        return false if name_object?(kind) && !charge_name(kind)
+        consume(args.length) && args.all? { |child| charge_syntax(child) }
+      when "ident"
+        info = fields["info"]
+        raw = fields["rawVal"]
+        name = fields["val"]
+        resolved = fields["preresolved"]
+        return false unless raw.is_a?(Hash) && resolved.is_a?(Array)
+        # Syntax.ident stores the preresolved list field even when it is nil.
+        count = 1 + (source_info_object?(info) ? 1 : 0) + (name_object?(name) ? 1 : 0) + 1
+        return false unless consume(count)
+        return false if source_info_object?(info) && !charge_source_info(info)
+        return false unless charge_substring(raw)
+        return false if name_object?(name) && !charge_name(name)
+        charge_preresolved_list(resolved)
+      else
+        unrepresentable_payload
       end
+    end
+
+    def source_info_object?(info)
+      info == "none" || (info.is_a?(Hash) && info.length == 1 && %w[original synthetic].include?(info.keys.first))
+    end
+
+    def charge_source_info(info)
+      return true if info == "none"
+      return false unless info.is_a?(Hash) && info.length == 1
+      tag, fields = info.first
+      return false unless fields.is_a?(Hash)
+
+      case tag
+      when "synthetic"
+        positions = [fields.fetch("pos"), fields.fetch("endPos")]
+        consume(2) && positions.all? { |pos| charge_position(pos) }
+      when "original"
+        leading = fields.fetch("leading")
+        trailing = fields.fetch("trailing")
+        positions = [fields.fetch("pos"), fields.fetch("endPos")]
+        consume(4) && charge_substring(leading) && charge_position(positions[0]) &&
+          charge_substring(trailing) && charge_position(positions[1])
+      else
+        unrepresentable_payload
+      end
+    rescue KeyError
+      false
+    end
+
+    def charge_substring(value)
+      return false unless value.is_a?(Hash)
+      string = value["str"]
+      start_pos = value["startPos"]
+      stop_pos = value["stopPos"]
+      return false unless string.is_a?(String)
+      consume(3) && consume(string.bytesize + 1) && charge_position(start_pos) && charge_position(stop_pos)
+    end
+
+    def charge_position(value)
+      number = position_value(value)
+      charge_nat(number)
+    end
+
+    def position_value(value)
+      value.is_a?(Hash) ? value["byteIdx"] : nil
+    end
+
+    def large_nat?(value)
+      value.is_a?(Integer) && value > ((1 << 63) - 1)
+    end
+
+    def charge_nat(value)
+      return false unless value.is_a?(Integer) && value >= 0
+      return true unless large_nat?(value)
+      consume(((value.bit_length + 63) / 64) * 8)
+    end
+
+    def name_object?(name)
+      name == "anonymous" || (name.is_a?(Hash) && name.length == 1 && %w[str num].include?(name.keys.first))
+    end
+
+    def charge_name(name)
+      return true if name == "anonymous"
+      return false unless name_object?(name)
+      tag, fields = name.first
+      return false unless fields.is_a?(Hash) && fields.key?("pre")
+      parent = fields.fetch("pre")
+      parent_object = name_object?(parent)
+      if tag == "str"
+        text = fields["str"]
+        return false unless text.is_a?(String)
+        consume(1 + (parent_object ? 1 : 0)) &&
+          (!parent_object || charge_name(parent)) && consume(text.bytesize + 1)
+      else
+        number = fields["i"]
+        return false unless number.is_a?(Integer) && number >= 0
+        big_number = large_nat?(number)
+        consume((parent_object ? 1 : 0) + (big_number ? 1 : 0)) &&
+          (!parent_object || charge_name(parent)) && charge_nat(number)
+      end
+    end
+
+    def charge_preresolved_list(entries)
+      entries.each_with_index do |entry, index|
+        return unrepresentable_payload unless entry.is_a?(Hash) && entry.length == 1
+        tag, fields = entry.first
+        return unrepresentable_payload unless fields.is_a?(Hash)
+        name = tag == "namespace" ? fields["ns"] : fields["n"]
+        return unrepresentable_payload unless %w[namespace decl].include?(tag)
+        extras = tag == "decl" ? fields["fields"] : []
+        return unrepresentable_payload unless extras.is_a?(Array) && extras.all? { |text| text.is_a?(String) }
+        return false unless consume(2)
+        count = (name_object?(name) ? 1 : 0) + (tag == "decl" && !extras.empty? ? 1 : 0)
+        return false unless consume(count) && (!name_object?(name) || charge_name(name))
+        next unless tag == "decl"
+        extras.each do |text|
+          return false unless consume(2) && consume(text.bytesize + 1)
+        end
+      end
+      true
+    end
+
+    def unrepresentable_payload
+      @exhausted = true
+      false
     end
   end
 end

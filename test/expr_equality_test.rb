@@ -134,4 +134,49 @@ class ExprEqualityTest < Minitest::Test
     assert_equal :exhausted, MiniLean::Terms.expr_equal_budgeted(unicode_left, unicode_right, 3)
     assert_equal :true, MiniLean::Terms.expr_equal_budgeted(unicode_left, unicode_right, 4)
   end
+
+  def test_budgeted_serialized_data_values_and_syntax_payload_accounting
+    metadata = ->(value) { ["mdata", [["key", value]], ["sort", 0]] }
+    of_string = ->(value) { { "ofString" => { "v" => value } } }
+    of_nat = { "ofNat" => { "v" => 1 << 80 } }
+    atom = lambda do |info, value|
+      { "ofSyntax" => { "v" => { "atom" => { "info" => info, "val" => value } } } }
+    end
+    synthetic = { "synthetic" => { "canonical" => true, "pos" => { "byteIdx" => 1 }, "endPos" => { "byteIdx" => 4 } } }
+
+    assert_equal :exhausted, MiniLean::Terms.expr_equal_budgeted(metadata.call(of_string.call(+"é")),
+      metadata.call(of_string.call(+"é")), 3)
+    assert_equal :true, MiniLean::Terms.expr_equal_budgeted(metadata.call(of_string.call(+"é")),
+      metadata.call(of_string.call(+"é")), 4)
+    assert_equal :true, MiniLean::Terms.expr_equal_budgeted(metadata.call(of_nat), metadata.call(of_nat.dup), 2)
+
+    # `Syntax.structEq` ignores SourceInfo, but `charge_payload` still charges
+    # each serialized source-info tree before comparing the Syntax values.
+    assert_equal :exhausted, MiniLean::Terms.expr_equal_budgeted(metadata.call(atom.call("none", +"é")),
+      metadata.call(atom.call(synthetic, +"é")), 15)
+    assert_equal :true, MiniLean::Terms.expr_equal_budgeted(metadata.call(atom.call("none", +"é")),
+      metadata.call(atom.call(synthetic, +"é")), 16)
+
+    missing = { "ofSyntax" => { "v" => "missing" } }
+    assert_equal :true, MiniLean::Terms.expr_equal_budgeted(metadata.call(missing), metadata.call(missing.dup), 2)
+  end
+
+  def test_exact_term_index_equality_uses_syntax_struct_eq_for_metadata
+    syntax_metadata = lambda do |info, value|
+      { "ofSyntax" => { "v" => { "atom" => { "info" => info, "val" => value } } } }
+    end
+    left = ["mdata", [["syntax", syntax_metadata.call("none", "é")]], ["sort", 0]]
+    right = ["mdata", [["syntax", syntax_metadata.call(
+      { "synthetic" => { "canonical" => true, "pos" => { "byteIdx" => 10 }, "endPos" => { "byteIdx" => 11 } } }, "é")]], ["sort", 0]]
+
+    assert MiniLean::Terms.expr_equal?(left, right)
+    assert MiniLean::ComparisonCache.new.expr_equal?(left, right)
+
+    changed = ["mdata", [["syntax", syntax_metadata.call("none", "茶")]], ["sort", 0]]
+    refute MiniLean::Terms.expr_equal?(left, changed)
+
+    tagged_string = ["mdata", [["value", { "ofString" => { "v" => "x" } }]], ["sort", 0]]
+    arbitrary_array = ["mdata", [["value", ["ofString", "x"]]], ["sort", 0]]
+    refute MiniLean::Terms.expr_equal?(tagged_string, arbitrary_array)
+  end
 end

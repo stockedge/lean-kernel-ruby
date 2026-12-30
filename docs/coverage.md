@@ -30,6 +30,7 @@
 | 宣言の一括登録・相互帰納型の除去先・宇宙引数の命名 | [Inductive](../lib/inductive.rb)、[recursor](../lib/recursor.rb) | [公式との比較](../tools/Parameters.lean)、[中断と復元](../test/registration_test.rb) |
 | 商型の生成・持ち上げ・帰納法 | [Quotient](../lib/quotient.rb) | [登録条件](../tools/Quotient.lean)、[Lean の入力例](../tools/Cases.lean)、[整合性の拒否](../test/extended_test.rb) |
 | 商型 major premise の停滞判定と WHNF | [quotient_is_stuck](../lib/quotient.rb) | [公式 C++ probe](../tools/quotient_stuck_probe.rb)、[Ruby 回帰試験](../test/quotient_stuck_test.rb)、[説明図](quotient_stuck.md) |
+| budgeted・通常式比較の heartbeat 加算 | [ExprEqualityHeartbeat](../lib/expr_equality_heartbeat.rb)、[BudgetedExprEquality](../lib/budgeted_expr_equality.rb)、[Budget](../lib/resources.rb) | [native C++ 比較probe](../tools/heartbeat_accounting_probe.rb)、[ビルド](../tools/build_heartbeat_accounting_native.ps1)、[Ruby 回帰](../test/heartbeat_accounting_test.rb)、[計数図](heartbeat_accounting.md) |
 | Nat 算術・ビット演算・比較、文字列リテラル | [Primitives](../lib/primitives.rb) | [数値境界と Unicode](../test/boundary_test.rb) |
 
 ## 公式版との違い
