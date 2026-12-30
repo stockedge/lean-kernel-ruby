@@ -167,7 +167,10 @@ module MiniLean
           return true if matched
         end
 
-        if !@remaining_delta && ((a && @restrictions.key?(f[1])) || (b && @restrictions.key?(g[1])))
+        # 明示heartbeat中は対比較の循環判定を早めず、上限到達を優先する。
+        finite_heartbeat = @budget&.heartbeat_limited?
+        if !finite_heartbeat && !@remaining_delta &&
+           ((a && @restrictions.key?(f[1])) || (b && @restrictions.key?(g[1])))
           seen ||= {}
           check_unfold_cycle(seen, [@comparisons.syntax_id(left), @comparisons.syntax_id(right)])
         end

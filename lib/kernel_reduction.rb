@@ -22,7 +22,9 @@ module MiniLean
           return step if step
         end
         return term unless priority(head)
-        if args.empty? || (@restrictions.key?(head[1]) && !@remaining_delta)
+        # 有限heartbeatがある検査では、循環判定より公式と同じ上限到達を先に返す。
+        finite_heartbeat = @budget&.heartbeat_limited?
+        if !finite_heartbeat && (args.empty? || (@restrictions.key?(head[1]) && !@remaining_delta))
           seen ||= {}
           check_unfold_cycle(seen, @comparisons.syntax_id(term))
         end

@@ -76,6 +76,9 @@ module MiniLean
 
     attr_reader :depth, :steps
 
+    # USize の最大値はカウンター周回により到達判定できないため、有限とは扱わない。
+    def heartbeat_limited? = @max_steps.positive? && @max_steps < USIZE_MAX
+
     # 公式の g_heartbeat はスレッドごとに一つ。環境の分岐や例外で巻き戻さない。
     def self.kernel_counter
       thread = Thread.current

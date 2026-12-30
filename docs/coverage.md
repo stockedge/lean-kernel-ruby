@@ -8,6 +8,7 @@
 
 | 規則 | Ruby 側の入口 | 確認例 |
 |---|---|---|
+| 明示heartbeat中の循環展開と上限境界 | [KernelReduction](../lib/kernel_reduction.rb)、[Delta](../lib/delta.rb)、[Budget](../lib/resources.rb) | [Ruby回帰](../test/delta_heartbeat_test.rb)、[Lean比較probe](../tools/delta_heartbeat_probe.rb)、[解説](delta_heartbeat.md) |
 | 束縛変数・置換・変数捕獲の防止 | [Terms](../lib/terms.rb)、[binders](../lib/binders.rb) | [入門テスト](../test/checker_test.rb) |
 | 自由変数・局所定義・メタデータ・未解決変数の拒否 | [assuming](../lib/context.rb)、[infer](../lib/checker.rb) | [局所文脈](../test/context_test.rb) |
 | 宇宙変数・succ・max・imax | [Levels](../lib/levels.rb) | [多相恒等関数](../test/extended_test.rb) |
