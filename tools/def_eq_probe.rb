@@ -81,6 +81,43 @@ module DefEqProbe
     rows
   end
 
+  def focused_cases
+    k = MiniLean::Checker.new
+    n = const("Nat")
+    k.inductive({ "Nat" => [sort(1), { "Nat.zero" => n, "Nat.succ" => pi(n, n) }] })
+    k.inductive({ "Unit" => [sort(1), { "Unit.unit" => const("Unit") }] })
+    k.inductive({ "OneField" => [sort(1), { "OneField.mk" => pi(n, const("OneField")) }] })
+    one = const("oneField")
+    k.declare("oneField", const("OneField"))
+    eta_record = app(const("OneField.mk"), proj("OneField", 0, one))
+    rows = [row(k, "record.eta", one, eta_record),
+            row(k, "record.eta.reverse", eta_record, one),
+            row(k, "record.mismatch", one, app(const("OneField.mk"), nat(0)))]
+    k.declare("unitA", const("Unit"))
+    k.declare("unitB", const("Unit"))
+    rows << row(k, "unit.values", const("unitA"), const("unitB"))
+    k.declare("ProofP", sort(0))
+    k.declare("ProofQ", sort(0))
+    k.declare("proofA", const("ProofP"))
+    k.declare("proofB", const("ProofP"))
+    k.declare("proofOther", const("ProofQ"))
+    rows << row(k, "proof.irrel", const("proofA"), const("proofB"))
+    k.definition("ProofAlias", sort(0), const("ProofP"))
+    k.declare("proofAlias", const("ProofAlias"))
+    rows << row(k, "proof.alias", const("proofA"), const("proofAlias"))
+    rows << row(k, "proof.differentType", const("proofA"), const("proofOther"))
+    fn_type = pi(n, n)
+    k.declare("etaFn", fn_type)
+    eta_fn = lam(n, app(const("etaFn"), var(0)))
+    rows << row(k, "function.eta", const("etaFn"), eta_fn)
+    k.definition("etaId", fn_type, lam(n, var(0)))
+    wrapped_eta = lam(n, app(const("etaId"), app(const("etaFn"), var(0))))
+    rows << row(k, "function.eta.afterBeta", const("etaFn"), wrapped_eta)
+    mismatch = lam(n, app(const("etaFn"), app(const("Nat.succ"), var(0))))
+    rows << row(k, "function.eta.mismatch", const("etaFn"), mismatch)
+    rows
+  end
+
   def major_cases
     k = MiniLean::Prelude.new
     n = const("Nat")
@@ -205,13 +242,18 @@ module DefEqProbe
     puts majors
     k = MiniLean::Prelude.new
     ruby = simple_cases(MiniLean::Checker.new, "bare") + simple_cases(k, "full") + eta_cases(k)
+    ruby.concat(focused_cases)
     ruby.concat(string_cases(k))
     body = 2048.times.reduce(var(2048)) { |term, _| lam(sort(0), term) }
     expected = 2048.times.reduce(const("True")) { |term, _| lam(sort(0), term) }
     ruby << row(k, "beta.deep", app(lam(sort(0), body), const("True")), expected)
     lets = 2048.times.reduce(nat(0)) { |term, _| bind(const("Nat"), nat(1), term) }
     ruby << row(k, "let.deep", lets, nat(0))
-    abort "Lean only: #{official - ruby}, Ruby only: #{ruby - official}" unless official == ruby
+    unless official == ruby
+      index = (0...[official.size, ruby.size].min).find { |i| official[i] != ruby[i] }
+      abort "DEFEQ order/value mismatch at #{index}: Lean=#{official[index].inspect}, Ruby=#{ruby[index].inspect}; " \
+            "Lean only: #{official - ruby}, Ruby only: #{ruby - official}"
+    end
     puts official
   end
 end

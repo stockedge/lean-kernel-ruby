@@ -262,13 +262,24 @@ module MiniLean
       proof = proposition?(subject_type, ctx)
       (0..index).each do |i|
         _, field, rest = next_binder.call(type)
-        # 後続の型が先行フィールドを使うとき、その射影も正当でなければならない。
-        if proof && (i == index || uses_binder?(rest)) && !proposition?(field, ctx)
+        # Prop 消去の可否では、残りの型がこのフィールドを使うかだけを調べる。
+        depends_on_field = proof && i != index && uses_binder?(rest)
+        if proof && (i == index || depends_on_field) && !proposition?(field, ctx)
           invalid.call("data projection from Prop")
         end
         return field if i == index
-        type = substitute(rest, proj(name, i, value))
+        # 代入では外側変数も含む loose bvar を見て、binder 除去時に添字を下げる。
+        has_loose = has_loose_bvars?(rest)
+        type = has_loose ? substitute(rest, proj(name, i, value)) : rest
       end
+    end
+
+    def has_loose_bvars?(term)
+      map_vars(term) do |i, depth|
+        return true if i >= depth
+        var(i)
+      end
+      false
     end
 
     def uses_binder?(term)

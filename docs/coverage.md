@@ -13,7 +13,7 @@
 | 宇宙変数・succ・max・imax | [Levels](../lib/levels.rb) | [多相恒等関数](../test/extended_test.rb) |
 | 公理・定義・定理・不透明定義・多相宣言 | [Environment](../lib/environment.rb) | [不透明性](../test/extended_test.rb) |
 | partial・unsafe 相互定義の隔離 | [mutual](../lib/environment.rb) | [安全な宣言からの参照拒否](../test/boundary_test.rb) |
-| β・δ・ζ・ι、関数 η、証明無関係性 | [Reduction](../lib/reduction.rb) | [公式の証明項](tests.md) |
+| β・δ・ζ・ι、関数 η、証明無関係性 | [Reduction](../lib/reduction.rb) | [比較順と公式プローブ](definitional_equality.md)、[公式の証明項](tests.md) |
 | 帰納型、相互帰納型、関数を経由した再帰、正値性、Prop の除去制限 | [Inductive](../lib/inductive.rb) | [受理と拒否](../test/extended_test.rb) |
 | 再帰子の型生成・添字付き再帰・K | [recursor](../lib/recursor.rb) | [添字](../test/boundary_test.rb)、[K](../test/context_test.rb) |
 | 計算規則の型保存と入れ子の復元後の再検査 | [再帰子](../lib/recursor.rb)、[復元](../lib/nested.rb) | [誤った規則の拒否と環境の復元](../test/registration_test.rb) |

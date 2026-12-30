@@ -124,6 +124,15 @@ module MiniLean
       copy_expression(type, {}.compare_by_identity)
     end
 
+    # Lean.Kernel.inferType は infer_only 経路を使う。適用引数などの
+    # 型検査を省くが、projection 自身の整合性と Prop 消去規則は検査する。
+    def kernel_infer_type(term, context = [])
+      type = kernel_query(context) do
+        with_comparisons { known_type(term, context) }
+      end
+      copy_expression(type, {}.compare_by_identity)
+    end
+
     # context[0] は直近の束縛。各型はその束縛を追加する直前の文脈で保存する。
     def infer(term, context = [])
       return infer_core(term, context) unless @comparisons && term.is_a?(Array)

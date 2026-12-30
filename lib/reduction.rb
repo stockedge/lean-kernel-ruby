@@ -293,6 +293,11 @@ module MiniLean
 
     def known_type_core(term, ctx)
       case term
+      in ["sort", u]
+        # C++ infer_type_core(infer_only := true) は構造だけを受け取り、
+        # 宣言の universe parameter 一覧への所属は check 側で調べる。
+        Levels.each_level(u) { |_level| }
+        sort(Levels.succ(u))
       in ["const", String, Array]
         lookup(term, infer_only: true)
       in ["proj", _, _, _] | ["app", _, _] | ["mdata", _, _] | ["let", _, _, _, *]

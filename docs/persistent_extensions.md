@@ -182,6 +182,19 @@ Ruby でも `get_module_entries(env, module, level: ...)` で同じ環境の表�
 直接 `restore` する場合は `module_entries_by_level: { exported: ..., server: ... }` に公式 API から
 得たモジュール記録を渡します。`:private` は `:server` と同じ表を参照します。
 
+```lean
+let idx := (env.getModuleIdx? `Notes).get!
+rubyEntries.getModuleEntries env idx                 -- level 省略 = .exported
+rubyEntries.getModuleEntries env idx .server
+rubyEntries.getModuleEntries env idx .private
+```
+
+```ruby
+notes.get_module_entries(env, "Notes") # :exported
+notes.get_module_entries(env, "Notes", level: :server)
+notes.get_module_entries(env, "Notes", level: :private)
+```
+
 ```mermaid
 flowchart LR
   E["同じ Environment"] --> X["extensions の imported entries"]

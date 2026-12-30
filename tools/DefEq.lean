@@ -13,6 +13,20 @@ structure Dep where
   α : Type
   val : α
 axiom dep : (α : Type) → α → Dep
+structure OneField where
+  val : Nat
+axiom oneField : OneField
+axiom unitA : Unit
+axiom unitB : Unit
+axiom etaFn : Nat → Nat
+def etaId (x : Nat) : Nat := x
+axiom ProofP : Prop
+axiom ProofQ : Prop
+axiom proofA : ProofP
+axiom proofB : ProofP
+axiom proofOther : ProofQ
+def ProofAlias : Prop := ProofP
+axiom proofAlias : ProofAlias
 
 inductive AtZero : Nat → Prop where
   | intro : AtZero 0
@@ -150,6 +164,21 @@ private def compare (env : Environment) (label : String) (a b : Expr) : IO Unit 
     compare full s!"{ctor}.reverse" (mkConst fn) (mkConst ctor)
   for ty in [``Unit, ``Nat] do
     compare full s!"Dep.{ty}" (mkApp (mkConst ``Dep.mk) (mkConst ty)) (mkApp (mkConst ``dep) (mkConst ty))
+  let one := mkConst ``oneField
+  let etaRecord := mkApp (mkConst ``OneField.mk) (mkProj ``OneField 0 one)
+  compare full "record.eta" one etaRecord
+  compare full "record.eta.reverse" etaRecord one
+  compare full "record.mismatch" one (mkApp (mkConst ``OneField.mk) (mkRawNatLit 0))
+  compare full "unit.values" (mkConst ``unitA) (mkConst ``unitB)
+  compare full "proof.irrel" (mkConst ``proofA) (mkConst ``proofB)
+  compare full "proof.alias" (mkConst ``proofA) (mkConst ``proofAlias)
+  compare full "proof.differentType" (mkConst ``proofA) (mkConst ``proofOther)
+  let f := mkConst ``etaFn
+  let x := mkBVar 0
+  compare full "function.eta" f (mkLambda `x .default (mkConst ``Nat) (mkApp f x))
+  let wrapped := mkLambda `x .default (mkConst ``Nat) (mkApp (mkConst ``etaId) (mkApp f x))
+  compare full "function.eta.afterBeta" f wrapped
+  compare full "function.eta.mismatch" f (mkLambda `x .default (mkConst ``Nat) (mkApp f (mkApp (mkConst ``Nat.succ) x)))
 
   -- 検査用の分岐で本体だけを隠し、構造体の η 規則を使えなくする。
   let info ← getConstInfo ``String.ofList
