@@ -11,6 +11,8 @@ class DiagnosticNamesTest < Minitest::Test
       "decl" => "(kernel) declaration type mismatch, '«name with space»' has type\n  Type\nbut it is expected to have type\n  Nat",
       "mvars" => "(kernel) declaration has metavariables '«parent name».2'",
       "fvars" => "(kernel) declaration has free variables '«name with space»', expression: \n  «local»",
+      "fvar_plain" => "(kernel) declaration has free variables '«name with space»', expression: \n  f",
+      "fvar_keyword" => "(kernel) declaration has free variables '«name with space»', expression: \n  «fun»",
       "fun" => "(kernel) function expected\n  «parent name».2 Nat",
       "type" => "(kernel) type expected\n  0",
       "let" => "(kernel) let-declaration type mismatch '«a.b»'",

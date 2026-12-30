@@ -76,6 +76,34 @@ module MiniLean
   module KernelDiagnosticFormatter
     module_function
 
+    # Lean 4.37.1 の標準 Lean parser が登録する識別子形 token。
+    # Name.toStringWithToken は式中の FVar 名が token と衝突するときだけ末尾成分を囲む。
+    FVAR_TOKENS = %w[
+      _ mut mutual match matches match_expr macro macro_rules max_prec meta mod_cast monotonicity_by m!
+      end example export extends exists elab elab_rules else eval_prio eval_prec continue coinductive
+      coinductive_fixpoint class calc catch cbv_eval cbv_simproc cbv_simproc_decl idbg in inductive
+      inductive_fixpoint instance infix infixr infixl inferInstanceAs initialize init_grind_norm init_quot
+      include include_str if import try trailing_parser tactic_tag tactic_alt tactic_name tactic_extension
+      termination_by termination_by? theorem then throwError throwErrorAt throwNamedError throwNamedErrorAt
+      bif binder_predicate by by? by_elab break builtin_grind_propagator builtin_initialize builtin_simproc
+      builtin_simproc_decl builtin_dsimproc builtin_dsimproc_decl builtin_cbv_simproc builtin_cbv_simproc_decl
+      Type StateRefT Sort Prop suffices sorry show show_term show_term_elab structure scoped
+      set_library_suggestions set_option section seal syntax s! simproc simproc_decl for forall from fun
+      finally f! with without_expected_type with_weak_namespace with_annotate_term where while nat_lit
+      namespace nofun nomatch no_index nonrec noncomputable notation norm_cast_add_elim panic! partial
+      partial_fixpoint protected println! private prefix public postfix logNamedWarning logNamedWarningAt
+      logNamedError logNamedErrorAt local let letI let_fun let_delayed let_tmp let_expr leading_parser hiding
+      have haveI dbg_trace def declare_uint_theorems declare_simp_like_tactic declare_syntax_cat
+      declare_bitwise_int_theorems declare_bitwise_uint_theorems declare_int_theorems
+      declare_decidable_int_quantifiers declare_decidable_uint_quantifiers decreasing_by debug_assert! deriving deprecated_module deprecated_syntax
+      do docs_to_verso dsimproc dsimproc_decl using using! unseal unsafe unreachable! unlock_limits unless
+      until universe unif_hint repeat return recommended_spelling recall recall? renaming
+      register_error_explanation register_try?_tactic register_tactic_tag register_sym_dsimp register_sym_simp
+      register_builtin_option register_option run_elab run_cmd run_meta variable abbrev assert_not_imported
+      assert_not_exists assert! axiom at attribute add_decl_doc omit open opaque grind_annotated grind_propagator
+      grind_pattern generalizing
+    ].freeze
+
     def format(error)
       details = error.details
       arguments = error.kernel_arguments
@@ -137,18 +165,19 @@ module MiniLean
 
     # Lean の `Name.toString` に合わせ、構文で再利用できない成分を «…» で囲む。
     # 環境内部の名前表現は変えず、メッセージを作るときだけ表示用に変換する。
-    def name(value, force: false)
+    def name(value, force: false, token_aware: false)
       text = value.to_s
       return text if text == "[anonymous]"
 
       parts = Names.components(text)
       root = parts.first
       escape = text != "_" && !(root.is_a?(String) && (root.start_with?("#") || root.start_with?("?")))
-      parts.map do |part|
+      force_last = token_aware && escape && FVAR_TOKENS.include?(parts.map(&:to_s).join("."))
+      parts.each_with_index.map do |part, index|
         if part.is_a?(Integer)
           part.to_s
         else
-          string_name_part(part.to_s, force: force, escape: escape)
+          string_name_part(part.to_s, force: force || (force_last && index == parts.length - 1), escape: escape)
         end
       end.join(".")
     end
@@ -397,7 +426,7 @@ module MiniLean
       return name(entry.name) if entry&.name
 
       id = term[1]
-      name(id, force: true) if id.is_a?(String) || id.is_a?(Symbol)
+      name(id, token_aware: true) if id.is_a?(String) || id.is_a?(Symbol)
     end
 
     def local_index_name(index, scope)

@@ -1,4 +1,5 @@
 import Lean.CoreM
+import Lean.Parser.Extension
 open Lean
 
 private def emit (label : String) (error : Kernel.Exception) : CoreM Unit := do
@@ -8,6 +9,12 @@ private def emit (label : String) (error : Kernel.Exception) : CoreM Unit := do
 #eval show CoreM Unit from do
   let env ← getEnv
   let env := env.toKernelEnv
+  let coreEnv ← getEnv
+  let tokens := (Parser.getTokenTable coreEnv).values.toList.filter fun token =>
+    match token.toList with
+    | [] => false
+    | first :: rest => isIdFirst first && rest.all isIdRest
+  IO.println ("TOKEN " ++ (toJson tokens).compress)
   let ctx : LocalContext := {}
   let strange := Name.str .anonymous "name with space"
   let dotted := Name.str .anonymous "a.b"
@@ -22,6 +29,8 @@ private def emit (label : String) (error : Kernel.Exception) : CoreM Unit := do
   emit "decl" (.declTypeMismatch env decl (mkSort .one))
   emit "mvars" (.declHasMVars env nested (mkMVar ⟨`hole⟩))
   emit "fvars" (.declHasFVars env strange (mkFVar ⟨`local⟩))
+  emit "fvar_plain" (.declHasFVars env strange (mkFVar ⟨`f⟩))
+  emit "fvar_keyword" (.declHasFVars env strange (mkFVar ⟨`fun⟩))
   emit "fun" (.funExpected env ctx (mkApp (mkConst nested) nat))
   emit "type" (.typeExpected env ctx (mkRawNatLit 0))
   emit "let" (.letTypeMismatch env ctx dotted (mkSort .one) nat)

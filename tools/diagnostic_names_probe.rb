@@ -20,6 +20,8 @@ module DiagnosticNamesProbe
       "decl" => [:declTypeMismatch, { actual: ["sort", 1] }],
       "mvars" => [:declHasMVars, { name: nested, term: ["mvar", "hole"] }],
       "fvars" => [:declHasFVars, { name: unusual, term: ["fvar", "local"] }],
+      "fvar_plain" => [:declHasFVars, { name: unusual, term: ["fvar", "f"] }],
+      "fvar_keyword" => [:declHasFVars, { name: unusual, term: ["fvar", "fun"] }],
       "fun" => [:funExpected, { application: ["app", ["const", nested, []], nat] }],
       "type" => [:typeExpected, { term: raw_zero }],
       "let" => [:letTypeMismatch, { name: dotted, actual: ["sort", 1], expected: nat }],
@@ -73,17 +75,22 @@ module DiagnosticNamesProbe
     }
   end
 
-  def official_messages
+  def official_data
     output, status = Open3.capture2("lean", File.join(__dir__, "DiagnosticNames.lean"))
     abort output unless status.success?
-    output.lines.grep(/^NAME /).to_h do |line|
+    tokens = JSON.parse(output.lines.find { |line| line.start_with?("TOKEN ") }.delete_prefix("TOKEN "))
+    messages = output.lines.grep(/^NAME /).to_h do |line|
       _, label, json = line.chomp.split(" ", 3)
       [label, JSON.parse(json)]
     end
+    [tokens, messages]
   end
 
   def compare
-    official = official_messages
+    official_tokens, official = official_data
+    token_difference = [official_tokens.sort - MiniLean::KernelDiagnosticFormatter::FVAR_TOKENS.sort,
+                        MiniLean::KernelDiagnosticFormatter::FVAR_TOKENS.sort - official_tokens.sort]
+    abort "Lean parser token snapshot differs: #{token_difference}" unless token_difference == [[], []]
     ruby = ruby_messages
     return puts("OFFICIAL DIAGNOSTIC NAMES #{official.size} cases") if official == ruby
 

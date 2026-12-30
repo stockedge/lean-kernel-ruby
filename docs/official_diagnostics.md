@@ -76,9 +76,9 @@ flowchart TD
   K --> L[official_message]
 ```
 
-名前の表示は Lean 4.37.1 の `Name.toString` に合わせます。内部の名前成分を単純にドットで分割せず、Ruby が保持する `«…»` 付きの成分境界を復元します。空白やピリオドを含む一成分名は `«…»` で囲みます。識別子判定は公式 `isIdFirst` と `isIdRest` の範囲を使い、下付き文字や一部の Letterlike Symbol はそのまま表示し、開始文字にできない `λ` や結合文字、記号は囲みます。`fun` のような予約語も `Name.toString` 自体は引用しません。局所文脈にない自由変数 ID は式中の名前と区別するため引用して表示します。
+名前の表示は Lean 4.37.1 の `Name.toString` に合わせます。内部の名前成分を単純にドットで分割せず、Ruby が保持する `«…»` 付きの成分境界を復元します。空白やピリオドを含む一成分名は `«…»` で囲みます。識別子判定は公式 `isIdFirst` と `isIdRest` の範囲を使い、下付き文字や一部の Letterlike Symbol はそのまま表示し、開始文字にできない `λ` や結合文字、記号は囲みます。`fun` のような予約語も `Name.toString` 自体は引用しません。自由変数 ID は式中の名前と区別し、Lean の標準 parser token と一致する場合にだけ引用します。
 
-`tools/diagnostic_names_probe.rb` は公式 Lean が構築した17種類すべての `Kernel.Exception` と、20種類の名前表記例を比較します。名前例には空白、ドット、予約語、下付き文字、Letterlike Symbol、Lean が開始文字として認めないギリシャ文字、結合文字、記号、擬似構文名を含めます。`test/diagnostic_names_test.rb` は同じ表示を Ruby 固定期待値で検査するため、通常の Ruby テスト実行に Lean は不要です。
+`tools/DiagnosticNames.lean` は `Parser.getTokenTable` から標準 parser token を読み、各 token の文字を `isIdFirst` と `isIdRest` で判定して JSON に出します。Ruby probe はこの一覧を `FVAR_TOKENS` と照合してから表示を比較するため、token 表の出所と対象版をコマンドで再確認できます。`tools/diagnostic_names_probe.rb` は17種類すべての `Kernel.Exception`、自由変数の token 衝突2例、20種類の名前表記例を照合します。名前例には空白、ドット、予約語、下付き文字、Letterlike Symbol、Lean が開始文字として認めないギリシャ文字、結合文字、記号、擬似構文名を含めます。`test/diagnostic_names_test.rb` は同じ表示を Ruby 固定期待値で検査するため、通常の Ruby テスト実行に Lean は不要です。
 
 公式との再比較は次で実行します。
 
