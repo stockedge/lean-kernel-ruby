@@ -9,6 +9,7 @@ Ruby の配列とパターンマッチで、証明項を検査する仕組みを
 [Ruby で作った宣言を Lean から import する手順](docs/olean.md) では、公式形式の `.olean` への保存と再検査を試せます。
 [環境拡張の図解](docs/persistent_extensions.md) では、章番号を付けた教材を例に、公開範囲と import の関係を追います。
 [型推論と型検査の照合](docs/type_checker_parity.md) では、公式 `infer_type` と `check` の違い、依存射影と Prop 消去を比較します。
+[宇宙レベルの照合](docs/levels_parity.md) では、`imax`・`max`・`succ`・parameter の混在式を公式 Lean と比較します。
 [弱頭簡約と計算予算の図解](docs/whnf_budget.md) では、同じ数値の 3 でも式の作り方で計算量が変わる理由を調べます。
 教材用の `MiniLean::Prelude.new` は [Nat.rec で定義した加算](docs/advanced.md#187-加算の再帰を式として読む) を登録します。
 [公理だけの環境で証明の判定が変わる例](docs/advanced.md#186-加算の型だけでどこまで証明できるか) で違いを確認できます。

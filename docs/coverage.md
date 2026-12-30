@@ -16,6 +16,7 @@
 | partial・unsafe 相互定義の隔離 | [mutual](../lib/environment.rb) | [安全な宣言からの参照拒否](../test/boundary_test.rb) |
 | β・δ・ζ・ι、関数 η、証明無関係性 | [Reduction](../lib/reduction.rb) | [比較順と公式プローブ](definitional_equality.md)、[公式の証明項](tests.md) |
 | 帰納型、相互帰納型、関数を経由した再帰、正値性、Prop の除去制限 | [Inductive](../lib/inductive.rb) | [受理と拒否](../test/extended_test.rb) |
+| 帰納型の判定境界、相互 constructor と生成 recursor の名前衝突、unsafe の正値性 | [Inductive](../lib/inductive.rb)、[nested](../lib/nested.rb) | [Lean 4.37.1 公式比較](../test/inductive_validation_test.rb)、[比較入力](../tools/InductiveValidation.lean) |
 | 再帰子の型生成・添字付き再帰・K | [recursor](../lib/recursor.rb) | [添字](../test/boundary_test.rb)、[K](../test/context_test.rb) |
 | 計算規則の型保存と入れ子の復元後の再検査 | [再帰子](../lib/recursor.rb)、[復元](../lib/nested.rb) | [誤った規則の拒否と環境の復元](../test/registration_test.rb) |
 | 入れ子の型 | [nested_inductive](../lib/nested.rb) | [子のリストから葉を数える](../test/nested_test.rb) |

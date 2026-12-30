@@ -170,7 +170,7 @@ module MiniLean
       end
     end
 
-    # Lean 側の Level.normalize 用。カーネルの is_norm_lt とは順序が異なる。
+    # Lean Level API の正規化順序キー。normal はこれを使わず、kernel の is_norm_lt 順序を使う。
     # 再帰を避けるため、種類は右から、値は左から読む二つの配列に分ける。
     def name_order_key(name)
       parts = Names.components(name)
