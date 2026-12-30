@@ -36,6 +36,18 @@ class Utf8Test < Minitest::Test
     assert_equal [true, true, true, false], Utf8Probe.neutral_string_eta(@k)
   end
 
+  def test_string_projection_and_eta_helpers_are_order_independent
+    projection_first = MiniLean::Prelude.new
+    projection_rows = Utf8Probe.string_projections(projection_first)
+    eta_rows = Utf8Probe.neutral_string_eta(projection_first)
+    assert_equal 3, projection_rows.length
+    assert_equal [true, true, true, false], eta_rows
+
+    eta_first = MiniLean::Prelude.new
+    assert_equal [true, true, true, false], Utf8Probe.neutral_string_eta(eta_first)
+    assert_equal projection_rows, Utf8Probe.string_projections(eta_first)
+  end
+
   def test_unresolved_tail_is_preserved
     @k.assuming(@chars) do |xs|
       [0, 127, 128, 2047, 2048, 0xd7ff, 0xe000, 65535, 65536, 0x1f375, 0x10ffff].each do |code|

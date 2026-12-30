@@ -123,8 +123,8 @@ module Utf8Probe
 
   def string_projections(k)
     text = const("String")
-    k.polymorphic("unknownText", [], text)
-    k.definition("knownText", text, string("abc"), hint: 1)
+    k.polymorphic("unknownText", [], text) unless k.find_constant("unknownText")
+    k.definition("knownText", text, string("abc"), hint: 1) unless k.find_constant("knownText")
     unknown = proj("String", 0, const("unknownText"))
     known = proj("String", 0, const("knownText"))
     literal = proj("String", 0, string("abc"))
@@ -136,13 +136,14 @@ module Utf8Probe
   end
 
   def neutral_string_eta(k)
-    env = k.dup
-    neutral = env.polymorphic("unknownText", [], const("String"))
+    # 単独呼び出しと string_projections の後の呼び出しの両方を許す。
+    k.polymorphic("unknownText", [], const("String")) unless k.find_constant("unknownText")
+    neutral = const("unknownText")
     rebuilt = app(const("String.ofByteArray"), proj("String", 0, neutral), proj("String", 1, neutral))
-    neutral_type = env.kernel_check(neutral)
-    rebuilt_type = env.kernel_check(rebuilt)
-    [env.kernel_is_def_eq?(neutral_type, rebuilt_type), env.kernel_is_def_eq?(neutral, rebuilt),
-     env.kernel_is_def_eq?(rebuilt, neutral), env.kernel_is_def_eq?(neutral, string(""))]
+    neutral_type = k.kernel_check(neutral)
+    rebuilt_type = k.kernel_check(rebuilt)
+    [k.kernel_is_def_eq?(neutral_type, rebuilt_type), k.kernel_is_def_eq?(neutral, rebuilt),
+     k.kernel_is_def_eq?(rebuilt, neutral), k.kernel_is_def_eq?(neutral, string(""))]
   end
 
   def compare
