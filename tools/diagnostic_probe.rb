@@ -117,7 +117,7 @@ module DiagnosticProbe
                   when :letTypeMismatch
                     info.fetch(:name) == "x" && info.fetch(:actual) == sort(1) && info.fetch(:expected) == n
                   when :appTypeMismatch
-                    info.fetch(:application) == value && info.fetch(:fun_type) == pi(n, n) &&
+                    info.fetch(:application) == value && info.fetch(:fun_type) == pi(n, n, name: "n") &&
                       info.fetch(:actual) == sort(1)
                   else raise error
                   end
