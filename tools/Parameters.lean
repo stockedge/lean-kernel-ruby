@@ -143,6 +143,24 @@ private def mutualProbe (different : Bool) : CoreM Unit := do
 #eval mutualProbe false
 #eval mutualProbe true
 
+-- 相互再帰子でも、利用者の宇宙名と motive 用の fresh 名を保存する。
+#eval show CoreM Unit from do
+  let levels := [`u, `u_1]
+  let left := InductiveType.mk `NameMutualLeft (mkSort (.succ (.param `u)))
+    [⟨`NameMutualLeft.mk, bindParam (mkConst `NameMutualRight (levels.map Level.param))
+      (mkConst `NameMutualLeft (levels.map Level.param))⟩]
+  let right := InductiveType.mk `NameMutualRight (mkSort (.succ (.param `u)))
+    [⟨`NameMutualRight.mk, bindParam (mkConst `NameMutualLeft (levels.map Level.param))
+      (mkConst `NameMutualRight (levels.map Level.param))⟩]
+  match (← getEnv).toKernelEnv.addDeclCore 1000000 1000
+      (.inductDecl levels 0 [left, right] false) none with
+  | .ok env =>
+    for name in [`NameMutualLeft.rec, `NameMutualRight.rec] do
+      let some info := env.find? name | throwError "missing mutual recursor {name}"
+      IO.println s!"PARAM mutualLevels {name} {String.intercalate "," (info.levelParams.map (·.toString))}"
+  | .error (.other msg) => throwError "mutual level names: {msg}"
+  | .error _ => throwError "mutual level names: unexpected error"
+
 -- 利用者の宇宙変数と、再帰子が追加する宇宙変数の衝突を調べる。
 #eval show CoreM Unit from do
   for params in [[`u], [`u, `u_1], [`result], [`succ, `max, `imax], [`u, `u]] do

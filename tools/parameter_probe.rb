@@ -37,6 +37,19 @@ module ParameterProbe
     false
   end
 
+  def mutual_level_names
+    levels = %i[u u_1]
+    left_ty = const("NameMutualLeft", *levels)
+    right_ty = const("NameMutualRight", *levels)
+    left = [sort([:succ, :u]), { "NameMutualLeft.mk" => pi(right_ty, left_ty) }]
+    right = [sort([:succ, :u]), { "NameMutualRight.mk" => pi(left_ty, right_ty) }]
+    checker = MiniLean::Checker.new
+    checker.inductive({ "NameMutualLeft" => left, "NameMutualRight" => right }, levels: levels)
+    %w[NameMutualLeft NameMutualRight].map do |name|
+      "PARAM mutualLevels #{name}.rec #{checker.level_params("#{name}.rec").map(&:to_s).join(',')}"
+    end
+  end
+
   def field_cases
     k = MiniLean::Prelude.new
     n = const("Nat")
@@ -506,6 +519,7 @@ module ParameterProbe
       "PARAM #{domain} #{argument} #{accepts?(domain, argument)}"
     end
     [false, true].each { |d| expected << "PARAM mutual #{d} #{mutual?(d)}" }
+    expected.concat(mutual_level_names)
     expected.concat(header_cases)
     expected.concat(nested_header_cases)
     expected.concat(invalid_cases)

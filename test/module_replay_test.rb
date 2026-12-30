@@ -364,6 +364,24 @@ class ModuleReplayTest < Minitest::Test
     replay.verify_metadata(expected)
     changed = expected.merge("levels" => %w[u_3 u u_1])
     assert_raises(RuntimeError) { replay.verify_metadata(changed) }
+
+    mutual = ModuleReplay.new([])
+    mutual_levels = %i[u u_1]
+    left = const("NameMutualLeft", *mutual_levels)
+    right = const("NameMutualRight", *mutual_levels)
+    mutual.checker.inductive({
+      "NameMutualLeft" => [sort([:succ, :u]), { "NameMutualLeft.mk" => pi(right, left) }],
+      "NameMutualRight" => [sort([:succ, :u]), { "NameMutualRight.mk" => pi(left, right) }]
+    }, levels: mutual_levels)
+    %w[NameMutualLeft.rec NameMutualRight.rec].each do |name|
+      assert_equal %i[u_2 u u_1], mutual.checker.constant_info(name).levels
+      mutual.verify_metadata({
+        "name" => name, "kind" => "recursor", "levels" => %w[u_2 u u_1],
+        "unsafe" => false, "partial" => false, "group" => %w[NameMutualLeft NameMutualRight],
+        "hint" => 0, "details" => { "params" => 0, "indices" => 0,
+                                      "motives" => 2, "minors" => 2, "k" => false }
+      })
+    end
   end
 
   def test_partial_log_distinguishes_a_bad_proof_from_its_dependents

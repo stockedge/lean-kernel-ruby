@@ -163,7 +163,10 @@ flowchart LR
 
 名前の保存は監査用の metadata 比較です。宇宙パラメータ名が異なる宣言を型検査で
 不一致にするものではありません。OLean round-trip の回帰テストは公式 Lean の保存・読込を
-通し、`custom` が Ruby 側でも同じ名前で残ることを確かめます。
+通し、`custom` が Ruby 側でも同じ名前で残ることを確かめます。公式比較の
+[`Parameters.lean`](../tools/Parameters.lean) は単独・相互 recursor の両方で、利用者が
+`u, u_1` を使うと motive 用の fresh 名が `u_2` になり、level 列 `u_2, u, u_1` が
+Lean と Ruby で一致することも検査します。
 
 ## 依存先ごとに公開範囲を決める
 
