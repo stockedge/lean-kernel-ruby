@@ -24,7 +24,7 @@ module MiniLean
     # Kernel.Environment.constants に対応する名前の一覧。コード生成用の補助名は
     # 含めない。固定した宇宙引数ごとに登録された定数も、名前は一度だけ返す。
     def constant_names
-      @schemes.keys | @types.each_key.map { |key| key[1].dup }
+      @schemes.keys | @constant_infos.keys | @types.each_key.map { |key| key[1].dup }
     end
 
     def each_constant
@@ -35,7 +35,7 @@ module MiniLean
 
     # 型や本体のコピーを作らず、登録の有無だけを調べる。
     def contains_constant?(name)
-      @schemes.key?(name) || @types.each_key.any? { |key| key[1] == name }
+      @constant_infos.key?(name) || @schemes.key?(name) || @types.each_key.any? { |key| key[1] == name }
     end
 
     # 宣言本体と出所は別表で持つ。信頼済み上書きでは定数情報が変わっても
@@ -78,6 +78,7 @@ module MiniLean
       access.each do |name, mode|
         next if mode == "full"
 
+        @constant_infos.delete(name)
         [@priorities, @hidden_values, @exported_proofs, @family_details, @recursors, @records,
          @projections, @containers, @restrictions, @declaration_groups].each { |table| table.delete(name) }
         case mode
@@ -168,7 +169,8 @@ module MiniLean
       super
       %i[@types @values @schemes @restrictions @priorities @hidden_values @origins @extra_origins
          @import_visibility @exported_proofs @public_types @internal_types
-         @declaration_kinds @declaration_groups @family_details @recursors @records @projections @containers].each do |table|
+         @declaration_kinds @declaration_groups @family_details @constant_infos
+         @recursors @records @projections @containers].each do |table|
         instance_variable_set(table, source.instance_variable_get(table).dup)
       end
       # 検査中の局所仮定や一時的な権限は環境の一部ではない。
@@ -206,6 +208,21 @@ module MiniLean
     end
 
     private def read_constant_info(name, include_opaque:, as_axiom: nil)
+      if (stored = @constant_infos[name])
+        return Environment::ConstantInfo.new(name: stored.name.dup, kind: :axiom, levels: stored.levels.dup,
+                                              type: copy_expression(stored.type, {}.compare_by_identity),
+                                              value: nil, safety: as_axiom, details: {}) if as_axiom
+
+        memo = {}.compare_by_identity
+        info = Environment::ConstantInfo.new(
+          name: stored.name.dup, kind: stored.kind, levels: stored.levels.dup,
+          type: copy_expression(stored.type, memo), value: copy_expression(stored.value, memo),
+          safety: stored.safety, details: copy_expression(stored.details, memo)
+        )
+        info.value = nil if %i[theorem opaque].include?(info.kind) && !include_opaque
+        return info
+      end
+
       if @schemes.key?(name)
         levels, type, value = @schemes.fetch(name)
       else

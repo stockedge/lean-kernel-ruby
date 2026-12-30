@@ -76,6 +76,7 @@ module MiniLean
       @declaration_kinds = {}
       @declaration_groups = {}
       @family_details = {}
+      @constant_infos = {}
       @priorities = {}
     end
 
