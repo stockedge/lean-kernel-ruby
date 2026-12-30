@@ -55,3 +55,18 @@ extern "C" uint64_t lean_trace_native_nested(
     }
     return deferred;
 }
+
+extern "C" uint64_t lean_trace_native_inherited(
+    b_lean_obj_arg env_obj, b_lean_obj_arg cls_obj, b_lean_obj_arg parent_obj) {
+    lean::elab_environment env(env_obj, true);
+    lean::name cls(cls_obj, true);
+    lean::name parent(parent_obj, true);
+    lean::options opts;
+    opts = opts.update(lean::name("trace") + parent, true);
+    uint64_t deferred = 0;
+    {
+        lean::scope_trace_env scope(env, opts);
+        lean_trace(cls, { ++deferred; lean::tout() << "inherited\n"; });
+    }
+    return deferred << 1;
+}

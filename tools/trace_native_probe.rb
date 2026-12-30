@@ -13,19 +13,26 @@ module TraceNativeProbe
 
     stdout, stderr, status = Open3.capture3(exe)
     raise "native trace harness failed (#{status.exitstatus}): #{stdout}\n#{stderr}" unless status.success?
-    rows = stdout.lines.filter_map do |line|
+    parsed_rows = stdout.lines.filter_map do |line|
       match = line.match(/^TRACE_NATIVE (\S+) (\d+)$/)
       [match[1], match[2].to_i] if match
-    end.to_h
+    end
     expected_rows = {
       "disabled" => 0,
       "enabled" => 2,
       "disabled-throws" => 0,
       "enabled-throws" => 3,
+      "quoted-name" => 2,
+      "numeric-name" => 2,
+      "structured-inherited" => 2,
+      "numeric-does-not-inherit" => 0,
       "nested" => 1
     }
+    labels = parsed_rows.map(&:first)
+    raise "native trace harness output is incomplete or duplicated: #{stdout}" unless labels.length == expected_rows.length && labels.uniq.length == labels.length
+    rows = parsed_rows.to_h
     raise "native deferred trace counts differ: #{rows.inspect}" unless rows == expected_rows
-    expected_stderr = "[Trace.demo] visible\n[Trace.demo] partial\n[Trace.demo] inner\n"
+    expected_stderr = "[Trace.demo] visible\n[Trace.demo] partial\n[quoted.class] visible\n[numeric.7] visible\n[quoted.parent.child] inherited\n[Trace.demo] inner\n"
     raise "native trace stderr differs: #{stderr.inspect}" unless stderr == expected_stderr
     [rows, stderr]
   end
@@ -51,6 +58,33 @@ module TraceNativeProbe
       end
       raised = should_raise && enabled
       rows[label] = (deferred << 1) | (raised ? 1 : 0)
+    end
+
+    names = MiniLean::Names::StructuredName
+    { "quoted-name" => names.str(names.anonymous, "quoted.class"),
+      "numeric-name" => names.num(names.str(names.anonymous, "numeric"), 7) }.each do |label, class_name|
+      MiniLean::Trace.with_options("trace.#{class_name}" => true) do
+        MiniLean::Trace.emit(class_name, io: stderr) do |output|
+          rows[label] = 2
+          output << "visible\n"
+        end
+      end
+    end
+
+    inherited_parent = names.str(names.anonymous, "quoted.parent")
+    inherited_child = names.str(inherited_parent, "child")
+    MiniLean::Trace.register_class(inherited_child, inherited: true)
+    MiniLean::Trace.with_options("trace.#{inherited_parent}" => true) do
+      MiniLean::Trace.emit(inherited_child, io: stderr) do |output|
+        rows["structured-inherited"] = 2
+        output << "inherited\n"
+      end
+    end
+    numeric_child = names.num(inherited_parent, 7)
+    MiniLean::Trace.register_class(numeric_child, inherited: true)
+    MiniLean::Trace.with_options("trace.#{inherited_parent}" => true) do
+      emitted = MiniLean::Trace.emit(numeric_child, io: stderr) { |output| output << "unexpected\n" }
+      rows["numeric-does-not-inherit"] = emitted ? 2 : 0
     end
 
     deferred = 0
