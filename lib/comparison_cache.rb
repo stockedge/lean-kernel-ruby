@@ -67,7 +67,9 @@ module MiniLean
     end
 
     # δ 簡約の手前まで進めた結果だけを保存する。
-    def core_head(term, context, cheap_rec, cheap_proj)
+    # 既存の第3位置引数 `cheap_proj` はそのまま受け取る。
+    # 再帰子用の指定はキーワード引数にし、古い呼び出し方との意味を保つ。
+    def core_head(term, context, cheap_proj = false, cheap_rec: false)
       key, skip = term_key(term, context)
       return shift(@core_heads[key], skip) if @core_heads.key?(key)
       # 連続する let をたどる間は、ブロックなしで既存の結果だけを探す。

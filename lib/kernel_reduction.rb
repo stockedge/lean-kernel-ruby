@@ -61,7 +61,7 @@ module MiniLean
       in ["let", _, _, _, *]
         core_lets(term, ctx, cheap_rec, cheap_proj)
       in ["proj", name, index, value]
-        @comparisons.core_head(term, ctx, cheap_rec, cheap_proj) do
+        @comparisons.core_head(term, ctx, cheap_proj, cheap_rec: cheap_rec) do
           field = if cheap_proj && projection_index?(index)
                     constructor_field(name, index, core_child(value, ctx, true, cheap_rec: cheap_rec))
                   else
@@ -81,7 +81,7 @@ module MiniLean
       depth = @budget&.depth
       pending = []
       while term.first == "let"
-        cached = @comparisons.core_head(term, ctx, cheap_rec, cheap_proj)
+        cached = @comparisons.core_head(term, ctx, cheap_proj, cheap_rec: cheap_rec)
         break if cached
 
         pending << term unless cheap_rec || cheap_proj
@@ -90,14 +90,14 @@ module MiniLean
       end
       result = cached || core_step(term, ctx, cheap_rec: cheap_rec, cheap_proj: cheap_proj)
       # 代入済みの内側の式も、外側の式も、同じ弱頭簡約結果を持つ。
-      pending.reverse_each { |entry| @comparisons.core_head(entry, ctx, false, false) { result } }
+      pending.reverse_each { |entry| @comparisons.core_head(entry, ctx, false) { result } }
       result
     ensure
       @budget.restore(depth) if depth
     end
 
     def core_application(term, ctx, cheap_rec, cheap_proj)
-      @comparisons.core_head(term, ctx, cheap_rec, cheap_proj) do
+        @comparisons.core_head(term, ctx, cheap_proj, cheap_rec: cheap_rec) do
         head, args = spine(term)
         fn = core_child(head, ctx, cheap_proj, cheap_rec: cheap_rec)
         if fn.first == "lam"

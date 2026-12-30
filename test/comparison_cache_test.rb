@@ -121,6 +121,22 @@ class ComparisonCacheTest < Minitest::Test
     assert_equal expected, cache.core_head(nested, inner, true) { flunk }
   end
 
+  def test_legacy_projection_flag_and_recursion_flags_suppress_cache_writes
+    term = app(const("head"), nat(0))
+
+    legacy = MiniLean::ComparisonCache.new
+    legacy.core_head(term, [], true) { nat(1) }
+    assert_equal nat(2), legacy.core_head(term, [], false) { nat(2) }
+
+    recursor = MiniLean::ComparisonCache.new
+    recursor.core_head(term, [], false, cheap_rec: true) { nat(1) }
+    assert_equal nat(2), recursor.core_head(term, [], false) { nat(2) }
+
+    projection = MiniLean::ComparisonCache.new
+    projection.core_head(term, [], true, cheap_rec: false) { nat(1) }
+    assert_equal nat(2), projection.core_head(term, [], false) { nat(2) }
+  end
+
   def test_alpha_comparison_looks_through_nested_binders
     cache = MiniLean::ComparisonCache.new
     n = const("Nat")
