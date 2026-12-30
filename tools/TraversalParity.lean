@@ -4,6 +4,9 @@ open Lean
 @[extern "lean_traversal_for_each_stats"]
 opaque forEachStats (e : @& Expr) : UInt64
 
+@[extern "lean_traversal_for_each_order"]
+opaque forEachOrder (e : @& Expr) : UInt64
+
 private def emit (label : String) (value : Bool) : IO Unit :=
   IO.println s!"TRAV {label} {value}"
 
@@ -63,3 +66,10 @@ unsafe def main : IO Unit := do
   let repeatedStats := forEachStats repeated
   emit "forEachScopeSensitiveCount" ((repeatedStats >>> 32).toNat == 7)
   emit "forEachScopeSensitiveOffsets" ((repeatedStats &&& 0xFFFFFFFF).toNat == 3)
+
+  let partialRoot := mkApp (mkApp f a) b
+  IO.println s!"TRAVSEQ partialApplications {forEachOrder partialRoot}"
+  let openAtDepths := Expr.lam `x (mkConst ``Nat)
+    (mkApp (Expr.lam `y (mkConst ``Nat) (mkBVar 1) BinderInfo.default) (mkBVar 0))
+    BinderInfo.default
+  IO.println s!"TRAVSEQ openAtDepths {forEachOrder openAtDepths}"

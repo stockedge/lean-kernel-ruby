@@ -74,6 +74,40 @@ module TraversalParityProbe
     end.to_h
   end
 
+  def ruby_order_rows
+    partial_root = app(app(const("f"), const("A")), const("B"))
+    open_at_depths = lam(const("Nat"), app(lam(const("Nat"), var(1)), var(0)))
+    {
+      "partialApplications" => encode_order(partial_root),
+      "openAtDepths" => encode_order(open_at_depths)
+    }
+  end
+
+  def native_order_rows
+    exe = File.expand_path("../tmp/traversal_native.exe", __dir__)
+    stdout, stderr, status = Open3.capture3(exe)
+    raise "native traversal probe failed (#{status.exitstatus}): #{stdout}\n#{stderr}" unless status.success?
+
+    stdout.lines.filter_map do |line|
+      match = line.match(/^TRAVSEQ (\S+) (\d+)$/)
+      [match[1], Integer(match[2])] if match
+    end.to_h
+  end
+
+  def encode_order(term)
+    kind_codes = { "var" => 0, "fvar" => 1, "mvar" => 2, "sort" => 3,
+                   "const" => 4, "app" => 5, "lam" => 6, "pi" => 7,
+                   "let" => 8, "lit" => 9, "mdata" => 10, "proj" => 11 }
+    encoded = 0
+    index = 0
+    for_each_expr(term) do |node, depth|
+      encoded |= (kind_codes.fetch(node.first) + 16 * depth) << (index * 8)
+      index += 1
+      true
+    end
+    encoded
+  end
+
   def compare
     official = native_rows
     ruby = ruby_rows
@@ -82,7 +116,14 @@ module TraversalParityProbe
       actual = ruby.fetch(label)
       raise "traversal mismatch at #{label}: Lean=#{expected}, Ruby=#{actual}" unless expected == actual
     end
-    puts "TRAVERSAL native/Ruby parity: #{official.size} direct API cases matched"
+    official_order = native_order_rows
+    ruby_order = ruby_order_rows
+    raise "Lean/Ruby traversal order labels differ: #{official_order.keys} vs #{ruby_order.keys}" unless official_order.keys.sort == ruby_order.keys.sort
+    official_order.each do |label, expected|
+      actual = ruby_order.fetch(label)
+      raise "traversal order mismatch at #{label}: Lean=#{expected}, Ruby=#{actual}" unless expected == actual
+    end
+    puts "TRAVERSAL native/Ruby parity: #{official.size} direct API cases and #{official_order.size} exact visit orders matched"
   end
 end
 
