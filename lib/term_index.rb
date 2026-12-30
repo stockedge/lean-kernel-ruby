@@ -9,6 +9,7 @@ module MiniLean
   class TermIndex
     # 注釈の配列は式の子ではない。内容はそのまま比較し、束縛名も残す。
     Metadata = Data.define(:value)
+    OrderedMetadataMap = Data.define(:entries)
 
     def initialize(ignore_binder_names: false)
       @ignore_binder_names = ignore_binder_names
@@ -36,7 +37,7 @@ module MiniLean
         end
         children = current.is_a?(Struct) ? current.to_a : current
         if children.first == "mdata" && children.size == 3
-          children = ["mdata", Metadata.new(children[1]), children[2]]
+          children = ["mdata", Metadata.new(metadata_value(children[1])), children[2]]
         end
         children.reverse_each do |child|
           stack << child if composite?(child) && !@by_object.key?(child)
@@ -181,5 +182,17 @@ module MiniLean
     end
 
     def composite?(value) = value.is_a?(Array) || value.is_a?(Struct)
+
+    # Lean Expr の metadata 比較は KVMap の entry 順を含めて行う。
+    # Hash#== は順序を無視するため、索引に使う前に順序付きの形へ変換する。
+    def metadata_value(value)
+      entries = if value.is_a?(Hash)
+                  value.to_a
+                elsif value.is_a?(Array) && value.all? { |entry| entry.is_a?(Array) && entry.size == 2 }
+                  value
+                end
+      entries ? OrderedMetadataMap.new(entries) : value
+    end
   end
+
 end

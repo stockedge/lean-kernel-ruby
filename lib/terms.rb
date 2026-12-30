@@ -11,6 +11,24 @@ module MiniLean
     def nat(n) = ["nat", n]
     BINDER_INFO = %w[default implicit strictImplicit instImplicit].freeze
 
+    # Lean.Expr.eqv 相当。binder name/info は無視し、metadata を含む構文は比較する。
+    def self.expr_eqv?(left, right)
+      return true if left.equal?(right)
+
+      require_relative "term_index" unless MiniLean.const_defined?(:TermIndex, false)
+      index = TermIndex.new(ignore_binder_names: true)
+      index.id(left) == index.id(right)
+    end
+
+    # Lean.Expr.equal 相当。binder name/info、let name/nondep、metadata を比較する。
+    def self.expr_equal?(left, right)
+      return true if left.equal?(right)
+
+      require_relative "term_index" unless MiniLean.const_defined?(:TermIndex, false)
+      index = TermIndex.new
+      index.id(left) == index.id(right)
+    end
+
     # 計算を行わずに式の構造を比べるときは、引数の表示名と暗黙指定を外す。
     def self.structure(term, memo = {}.compare_by_identity)
       return term unless term.is_a?(Array)

@@ -1,0 +1,40 @@
+import Lean.Expr
+open Lean
+
+private def report (label : String) (a b : Expr) : IO Unit :=
+  IO.println s!"EXPREQ {label} {Expr.eqv a b} {Expr.equal a b}"
+
+#eval show IO Unit from do
+  let nat := Expr.const `Nat []
+  let x := Expr.lam `x nat (.bvar 0) .default
+  let y := Expr.lam `y nat (.bvar 0) .default
+  let implicitX := Expr.lam `x nat (.bvar 0) .implicit
+  report "binder-name" x y
+  report "binder-info" x implicitX
+  report "binder-body" x (Expr.lam `x nat (.bvar 1) .default)
+  let letX := Expr.letE `x nat (Expr.lit (.natVal 1)) (.bvar 0) false
+  let letY := Expr.letE `y nat (Expr.lit (.natVal 1)) (.bvar 0) false
+  let letNondep := Expr.letE `x nat (Expr.lit (.natVal 1)) (.bvar 0) true
+  let letAnonymous := Expr.letE .anonymous nat (Expr.lit (.natVal 1)) (.bvar 0) false
+  let letUnderscore := Expr.letE (.str .anonymous "_") nat (Expr.lit (.natVal 1)) (.bvar 0) false
+  report "let-name" letX letY
+  report "let-nondep" letX letNondep
+  report "let-body" letX (Expr.letE `x nat (Expr.lit (.natVal 1)) nat false)
+  report "let-short-name" letAnonymous letUnderscore
+  let metadata := ({} : MData).insert `k (.ofNat 1)
+  let metadataSame := ({} : MData).insert `k (.ofNat 1)
+  let metadataReverse := (({} : MData).insert `b (.ofBool true)).insert `k (.ofNat 1)
+  let metadataForward := (({} : MData).insert `k (.ofNat 1)).insert `b (.ofBool true)
+  report "mdata-same" (.mdata metadata nat) (.mdata metadataSame nat)
+  report "mdata-representation" (.mdata metadata nat) (.mdata metadataSame nat)
+  report "mdata-map-order" (.mdata metadataForward nat) (.mdata metadataReverse nat)
+  report "mdata-value" (.mdata metadata nat) (.mdata (({} : MData).insert `k (.ofNat 2)) nat)
+  report "mdata-body" (.mdata metadata nat) (.mdata metadata (Expr.const `Bool []))
+  let proj := Expr.proj `Pair 0 (Expr.const `p [])
+  report "projection-sname" proj (Expr.proj `Other 0 (Expr.const `p []))
+  report "projection-index" proj (Expr.proj `Pair 1 (Expr.const `p []))
+  report "projection-subject" proj (Expr.proj `Pair 0 (Expr.const `q []))
+  report "level" (Expr.sort (.param `u)) (Expr.sort (.param `v))
+  report "same-level" (Expr.sort (.succ (.param `u))) (Expr.sort (.succ (.param `u)))
+  report "const-level" (Expr.const `C [.param `u]) (Expr.const `C [.param `v])
+  report "app-assoc" (.app (.app (Expr.const `f []) (Expr.const `a [])) (Expr.const `b [])) (.app (Expr.const `f []) (Expr.const `a []))

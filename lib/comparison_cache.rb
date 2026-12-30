@@ -115,10 +115,15 @@ module MiniLean
       left.equal?(right) || @index.id(left) == @index.id(right)
     end
 
+    # Lean.Expr.equal と Lean.Expr.eqv の名前で既存索引を使えるようにする。
+    def expr_equal?(left, right) = same_syntax?(left, right)
+
     # 公式の式の等価比較は、入れ子の束縛についても表示名と暗黙指定を無視する。
     def alpha_equal?(left, right)
       left.equal?(right) || @alpha_index.id(left) == @alpha_index.id(right)
     end
+
+    def expr_eqv?(left, right) = alpha_equal?(left, right)
 
     def known_equal?(left, right, context)
       alpha_equal?(left, right) || @success.key?(pair(left, right, context))
