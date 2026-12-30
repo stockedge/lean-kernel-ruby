@@ -74,7 +74,7 @@ module MiniLean
     DEPTH_FACTOR = 16
     MEMORY_CHECK_INTERVAL = 200
 
-    attr_reader :depth, :steps
+    attr_reader :depth, :steps, :counter
 
     # USize の最大値はカウンター周回により到達判定できないため、有限とは扱わない。
     def heartbeat_limited? = @max_steps.positive? && @max_steps < USIZE_MAX
@@ -120,7 +120,8 @@ module MiniLean
       # kernel_rec_depth_limit は積が収まらないとき、無制限を表す 0 を返す。
       @max_depth = max_depth > USIZE_MAX / DEPTH_FACTOR ? 0 : max_depth * DEPTH_FACTOR
       @cancelled = cancelled
-      @counter = counter
+      # ネストした with_limits が閾値だけを替え、累積値を共有できるようにする。
+      @counter = counter || Counter.new(0)
       @max_memory = max_memory & USIZE_MAX
       @memory_usage = memory_usage
       @memory_counter = memory_counter ||
@@ -132,8 +133,8 @@ module MiniLean
       check_memory
       raise Interrupted, "interrupted" if @cancelled&.call
       @steps = (@steps + 1) & USIZE_MAX
-      @counter.total = (@counter.total + 1) & USIZE_MAX if @counter
-      total = @counter ? @counter.total : @steps
+      @counter.total = (@counter.total + 1) & USIZE_MAX
+      total = @counter.total
       raise HeartbeatExceeded, "deterministic timeout" if @max_steps.positive? && total > @max_steps
     end
 
@@ -186,6 +187,8 @@ module MiniLean
     def with_limits(max_rec_depth: 0, max_heartbeats: 0, max_memory: 0, cancelled: nil,
                     counter: nil, memory_usage: nil, memory_counter: nil)
       previous = @budget
+      # Lean の scope_max_heartbeat は閾値だけを替え、g_heartbeat は累積する。
+      counter ||= previous&.counter
       @budget = Budget.new(max_rec_depth, max_heartbeats, cancelled, counter: counter,
                            max_memory: max_memory, memory_usage: memory_usage,
                            memory_counter: memory_counter)
