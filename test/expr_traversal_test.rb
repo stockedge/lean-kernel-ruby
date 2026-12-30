@@ -89,7 +89,9 @@ class ExprTraversalTest < Minitest::Test
     assert_equal expected, TraversalParityProbe.ruby_rows
     assert_equal({
       "partialApplications" => 17_247_241_477,
-      "openAtDepths" => 4_538_870_269_281_286
+      "openAtDepths" => 4_538_870_269_281_286,
+      "metadataProjectionOffsets" => 69_172_725_258,
+      "earlyStop" => 5
     }, TraversalParityProbe.ruby_order_rows)
   end
 end

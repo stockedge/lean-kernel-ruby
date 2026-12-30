@@ -7,6 +7,9 @@ opaque forEachStats (e : @& Expr) : UInt64
 @[extern "lean_traversal_for_each_order"]
 opaque forEachOrder (e : @& Expr) : UInt64
 
+@[extern "lean_traversal_for_each_pruned_order"]
+opaque forEachPrunedOrder (e : @& Expr) : UInt64
+
 private def emit (label : String) (value : Bool) : IO Unit :=
   IO.println s!"TRAV {label} {value}"
 
@@ -69,7 +72,11 @@ unsafe def main : IO Unit := do
 
   let partialRoot := mkApp (mkApp f a) b
   IO.println s!"TRAVSEQ partialApplications {forEachOrder partialRoot}"
+  IO.println s!"TRAVSEQ earlyStop {forEachPrunedOrder partialRoot}"
   let openAtDepths := Expr.lam `x (mkConst ``Nat)
     (mkApp (Expr.lam `y (mkConst ``Nat) (mkBVar 1) BinderInfo.default) (mkBVar 0))
     BinderInfo.default
   IO.println s!"TRAVSEQ openAtDepths {forEachOrder openAtDepths}"
+  let metadataProjection := Expr.mdata KVMap.empty
+    (Expr.lam `x (mkConst ``Nat) (mkProj `P 0 (mkBVar 0)) BinderInfo.default)
+  IO.println s!"TRAVSEQ metadataProjectionOffsets {forEachOrder metadataProjection}"

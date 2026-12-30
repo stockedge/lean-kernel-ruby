@@ -77,9 +77,12 @@ module TraversalParityProbe
   def ruby_order_rows
     partial_root = app(app(const("f"), const("A")), const("B"))
     open_at_depths = lam(const("Nat"), app(lam(const("Nat"), var(1)), var(0)))
+    metadata_projection = ["mdata", [], lam(const("Nat"), ["proj", "P", 0, var(0)])]
     {
       "partialApplications" => encode_order(partial_root),
-      "openAtDepths" => encode_order(open_at_depths)
+      "openAtDepths" => encode_order(open_at_depths),
+      "metadataProjectionOffsets" => encode_order(metadata_projection),
+      "earlyStop" => encode_order(partial_root, stop_after_first: true)
     }
   end
 
@@ -94,7 +97,7 @@ module TraversalParityProbe
     end.to_h
   end
 
-  def encode_order(term)
+  def encode_order(term, stop_after_first: false)
     kind_codes = { "var" => 0, "fvar" => 1, "mvar" => 2, "sort" => 3,
                    "const" => 4, "app" => 5, "lam" => 6, "pi" => 7,
                    "let" => 8, "lit" => 9, "mdata" => 10, "proj" => 11 }
@@ -103,7 +106,7 @@ module TraversalParityProbe
     for_each_expr(term) do |node, depth|
       encoded |= (kind_codes.fetch(node.first) + 16 * depth) << (index * 8)
       index += 1
-      true
+      !stop_after_first || index == 1 ? !stop_after_first : true
     end
     encoded
   end
