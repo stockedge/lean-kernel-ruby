@@ -39,5 +39,29 @@ private partial def encExpr : Expr → Json
     ``Bool, ``Bool.false, ``Bool.true, ``String, ``String.ofList, ``Char.ofNat]
   for name in names do
     let info ← getConstInfo name
-    let row := Json.arr #[toJson name.toString, toJson (info.levelParams.map fun n => n.toString), encExpr info.type]
+    let kind := match info with
+      | .defnInfo _ => "definition"
+      | .axiomInfo _ => "axiom"
+      | .thmInfo _ => "theorem"
+      | .opaqueInfo _ => "opaque"
+      | .quotInfo _ => "quotient"
+      | .inductInfo _ => "inductive"
+      | .ctorInfo _ => "constructor"
+      | .recInfo _ => "recursor"
+    let hint := match info with
+      | .defnInfo d => match d.hints with
+        | .abbrev => "abbrev"
+        | .opaque => "opaque"
+        | .regular h => s!"regular:{h.toNat}"
+      | _ => "none"
+    let body := match info.value? true with
+      | some value => encExpr value
+      | none => Json.null
+    if [``Nat.add, ``String.ofList, ``Char.ofNat].contains name then
+      let deps := match info.value? true with
+        | some value => value.getUsedConstants.toList.map fun (n : Name) => n.toString
+        | none => []
+      IO.println s!"BUILTIN_DEPS {name} {String.intercalate "," deps}"
+    let row := Json.arr #[toJson name.toString, toJson (info.levelParams.map fun n => n.toString),
+      encExpr info.type, toJson kind, toJson info.isUnsafe, toJson info.isPartial, toJson hint, body]
     IO.println s!"BUILTIN {row.compress}"

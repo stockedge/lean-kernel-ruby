@@ -17,6 +17,18 @@ Ruby の配列とパターンマッチで、証明項を検査する仕組みを
 [heartbeat境界の照合](docs/heartbeat_parity.md) では、共有let・定数展開・射影を含む型検査の消費量を公式Leanと比較します。
 [弱頭簡約と計算予算の図解](docs/whnf_budget.md) では、同じ数値の 3 でも式の作り方で計算量が変わる理由を調べます。
 [式ハッシュの照合](docs/expr_hash.md) と [予算付き式比較](docs/expr_equality_budgeted.md) では、Lean 4.37.1 の構文ハッシュ、共有による予算消費、三値比較を確認できます。
+[局所文脈と自由変数](docs/local_context_parity.md)、[δ簡約と関数η](docs/delta_eta_parity.md)、[例外に含まれる情報](docs/exception_payload_parity.md)、[帰納型の例外に含まれる情報](docs/inductive_payload_parity.md) には、規則ごとの図と公式版との比較手順があります。
+[組み込み宣言のメタデータ](docs/builtin_type_metadata.md) では依存先を含めて宣言を再検査し、[OLean 読み込み時の Options 往復検査](docs/persistent_extensions.md) では Lean の `DataValue` と Syntax を直接確認します。
+
+| 図解 | 比較用スクリプト・検査 |
+|---|---|
+| [局所文脈](docs/local_context_parity.md) | [local_context_parity_probe.rb](tools/local_context_parity_probe.rb)、[回帰テスト](test/local_context_parity_test.rb) |
+| [δ簡約と関数η](docs/delta_eta_parity.md) | [delta_eta_probe.rb](tools/delta_eta_probe.rb)、[回帰テスト](test/delta_eta_test.rb) |
+| [例外に含まれる情報](docs/exception_payload_parity.md) | [exception_payload_parity_probe.rb](tools/exception_payload_parity_probe.rb)、[回帰テスト](test/exception_payload_parity_test.rb) |
+| [帰納型の例外情報](docs/inductive_payload_parity.md) | [inductive_payload_parity_probe.rb](tools/inductive_payload_parity_probe.rb)、[回帰テスト](test/inductive_payload_parity_test.rb) |
+| [組み込み宣言のメタデータ](docs/builtin_type_metadata.md) | [builtin_type_probe.rb](tools/builtin_type_probe.rb)、[回帰テスト](test/builtin_type_test.rb) |
+| [読み込み時 Options の往復](docs/persistent_extensions.md) | [round_trip_import_options](tools/olean.rb)、[Lean Options の回帰テスト](test/persistent_extension_test.rb#L260) |
+
 教材用の `MiniLean::Prelude.new` は [Nat.rec で定義した加算](docs/advanced.md#187-加算の再帰を式として読む) を登録します。
 [公理だけの環境で証明の判定が変わる例](docs/advanced.md#186-加算の型だけでどこまで証明できるか) で違いを確認できます。
 
@@ -33,7 +45,9 @@ flowchart LR
   F --> H["不一致なら例外"]
 ```
 
-Lean 4.37.1 との確認は、実行した対象ごとに報告します。`Init.Prelude` は2,351宣言、`Init.Core` は4,493宣言の replay が成功し、どちらも failed / blocked はありませんでした。既存の Init export 全体に対する level 名監査では616 recursorを照合し、不一致は0件でした。これらは指定したモジュール・export の結果で、標準ライブラリ全体の再検査や完全互換を示しません。[内訳と限界](docs/coverage.md)
+Lean 4.37.1 との確認は、実行した対象ごとに報告します。`Init.Prelude` の2,351宣言と `Init.Core` の4,493宣言は、それぞれ指定した公式 export と依存先を、失敗・未対応の宣言なしに再検査しました。内訳には生成済み・組み込み・前提付きの区分も含み、全件を個別に検査したという意味ではありません。既存の Init export 全体に対する再帰子の宇宙レベル名監査では616件を照合し、不一致は0件でした。この監査は再帰子名と宇宙レベルを調べるもので、宣言の再検査ではありません。[内訳と限界](docs/coverage.md)
+
+`MiniLean::Prelude.new` は読みやすい教材用環境です。公式 export を検査して作る環境は `ModuleReplay.checked_environment` で別に構築します。両者は用途と登録宣言が異なるため、教材用の結果を公式宣言の再検査結果として扱いません。
 
 ## まず Ruby だけで動かす
 

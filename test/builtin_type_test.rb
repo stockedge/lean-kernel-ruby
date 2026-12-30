@@ -37,4 +37,14 @@ class BuiltinTypeTest < Minitest::Test
     assert_equal [:u_1], checker.find_constant("Eq").levels
     assert_equal [:u], checker.find_constant("List").levels
   end
+
+  def test_builtin_definition_hints_and_safety
+    { "Nat.add" => 1, "String.ofList" => 14, "Char.ofNat" => 7 }.each do |name, hint|
+      info = checker.find_constant(name)
+      assert_equal :definition, info.kind, name
+      assert_equal :safe, info.safety, name
+      assert_equal hint, info.details.fetch(:hint), name
+      refute_nil info.value, name
+    end
+  end
 end

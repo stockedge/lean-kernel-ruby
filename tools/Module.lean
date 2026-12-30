@@ -50,7 +50,9 @@ set_option maxHeartbeats 0 in
         | _ => "full"
       (exportName c.name, kind)
     IO.println ("SURFACE " ++ (Json.arr #[toJson (exportName name), toJson declarations]).compress)
-  let file ← IO.FS.Handle.mk s!"tmp/{target}/modules.jsonl" .write
+  let outputPath ← IO.getEnv "REPLAY_OUTPUT"
+  let path := outputPath.getD s!"tmp/{target}/modules.jsonl"
+  let file ← IO.FS.Handle.mk path .write
   IO.println ("MODULES " ++ (toJson (env.header.moduleNames.map exportName)).compress)
   -- 対象外のモジュールにも同名の宣言がある場合、先に登録された出所を記録する。
   let mut wanted : NameSet := {}

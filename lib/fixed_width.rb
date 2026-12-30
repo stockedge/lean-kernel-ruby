@@ -95,7 +95,7 @@ module MiniLean
         lambda_of(CharTerms.valid(x)) { |h| CharTerms.pack(x, h) }
       end
       aux = declare("Char.ofNatAux", aux_type, aux_body)
-      declare("Char.ofNat", pi(n, char, name: "n"), CharTerms.of_nat(aux))
+      declare("Char.ofNat", pi(n, char, name: "n"), CharTerms.of_nat(aux), hint: 7)
     end
   end
 end

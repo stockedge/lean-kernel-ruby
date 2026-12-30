@@ -361,9 +361,9 @@ class ModuleReplay
   end
 end
 
-def ModuleReplay.export(target, imports: nil)
+def ModuleReplay.export(target, imports: nil, directory: nil)
   raise ArgumentError unless ModuleReplay::TARGET.match?(target)
-  directory = "tmp/#{target}"
+  directory ||= "tmp/#{target}"
   FileUtils.mkdir_p(directory)
   parts = %w[Export TermTable ModuleEntry Module].map { |file| File.read("tools/#{file}.lean", encoding: "UTF-8") }
   script = "#{directory}/Module.lean"
@@ -372,7 +372,8 @@ def ModuleReplay.export(target, imports: nil)
     raise ArgumentError unless ModuleReplay::TARGET.match?(name)
     [name, [public_edge, [all_edge, meta_edge || false]]]
   end
-  env = { "REPLAY_MODULE" => target, "REPLAY_IMPORTS" => roots && JSON.generate(roots) }
+  env = { "REPLAY_MODULE" => target, "REPLAY_IMPORTS" => roots && JSON.generate(roots),
+          "REPLAY_OUTPUT" => File.expand_path(path) }
   modules = ["Lean.CoreM", target, *roots&.map(&:first)].uniq
   File.write(script, (modules.map { |name| "import #{name}" } + parts).join("\n"), encoding: "UTF-8")
   out, status = Open3.capture2e(env, "lean", script)
