@@ -55,7 +55,7 @@ module MiniLean
       declare("String.toUTF8", pi(str, bytes), projection)
       proof = forall(str) { |s| app(valid, proj("String", 0, s)) }
       declare("String.isValidUTF8", proof, lam(str, proj("String", 1, var(0))))
-      declare("String.ofList", pi(chars, str), lam(chars, string_record(var(0))))
+      declare("String.ofList", pi(chars, str, name: "data"), lam(chars, string_record(var(0))))
     end
 
     # 1 文字を 1〜4 バイトに分ける。計算はすべて項として構築し、
