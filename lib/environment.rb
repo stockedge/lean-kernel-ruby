@@ -124,6 +124,9 @@ module MiniLean
       @extra_origins[name] = index if !previous || index < previous
     end
 
+    # 補助名と同名の宣言を手元で追加できる。保存の判定には宣言の出所だけを使う。
+    def imported_declaration?(name) = @origins.key?(name)
+
     def module_index_for(name)
       if codegen_name?(name)
         @extra_origins[name] || @origins[name]

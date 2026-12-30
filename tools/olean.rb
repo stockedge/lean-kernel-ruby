@@ -132,8 +132,11 @@ module MiniLean
     def read_declarations(target, extensions)
       origins = {}
       header = File.open(target, "rb", &:readline)
-      names, (edges, records) = JSON.parse(header, freeze: true)
+      names, (edges, (records, extras)) = JSON.parse(header, freeze: true)
       raise Error, "incomplete import table" unless names.size == edges.size && names.size == records.size
+      # 同名の補助名が複数のモジュールにあれば、先に読み込んだ方を残す。
+      extra_origins = {}
+      extras.each { |name, index| extra_origins[name] ||= index }
       modules = names.zip(records).to_h.transform_values { |lines| lines.map { |line| JSON.parse(line) } }
       rows = ModuleNodes.read_rows(target, offset: header.bytesize)
       rows.map! do |index, entry|
@@ -142,7 +145,8 @@ module MiniLean
       end
       entries = ModuleReplay.merge_modules(rows)
       replay = ModuleReplay.new(entries, module_names: names, module_imports: names.zip(edges).to_h,
-                                origins: origins, preserve_levels: true, extensions: extensions)
+                                origins: origins, extra_origins: extra_origins,
+                                preserve_levels: true, extensions: extensions)
       [replay, modules]
     end
 
@@ -172,7 +176,7 @@ module MiniLean
       def initialize(checker, local_only: false)
         names = checker.constant_names
         # import した定数は依存先に残す。再宣言すると Lean が重複として拒否する。
-        @external = local_only ? names.select { |n| checker.module_index_for(n) }.to_set : Set.new
+        @external = local_only ? names.select { |n| checker.imported_declaration?(n) }.to_set : Set.new
         @info = (names - @external.to_a).to_h { |n| [n, checker.constant_info(n, include_opaque: true)] }
         @rows = {}
         @edges = {}

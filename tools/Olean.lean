@@ -167,8 +167,25 @@ private def visibility (pub : ModuleData) : NameMap String := Id.run do
     access := access.insert c.name mode
   return access
 
+-- 依存先は公式ローダーが選んだ表を使う。通常の宣言表には補助名を混ぜない。
+private def importedExtras (env : Environment) : Array (String × Nat) :=
+  env.toKernelEnv.importedExtraConsts.foldlEntriesM (m := Id)
+    (fun rows name entry => rows.push (exportName name, entry.2)) #[]
+
+-- ファイルを直接開く場合、最後のモジュールだけは import 表に入っていない。
+private unsafe def fileExtras (source : System.FilePath) (part : ModuleData)
+    (level : OLeanLevel) : IO (Array Name) := do
+  let sig := source.withExtension "ir.sig"
+  let ir := source.withExtension "ir"
+  if part.isModule && level != .exported && (← sig.pathExists) then
+    let parts ← readModuleDataParts #[sig, ir]
+    let some (data, _) := parts.back? | throw <| IO.userError "missing IR data"
+    return data.extraConstNames
+  return part.extraConstNames
+
 -- 内部用の宣言を再検査する場合も、各モジュールの公開表を個別に参照する。
 private unsafe def dump (target : String) (names : Array Name) (parts : Array ModuleData)
+    (extras : Array (String × Nat))
     (publicEnv : Option Environment)
     (surface : Option ModuleData := none) : IO Unit := do
   unless names.size == parts.size do throw <| IO.userError "module table size mismatch"
@@ -176,7 +193,7 @@ private unsafe def dump (target : String) (names : Array Name) (parts : Array Mo
     let edges := parts.map fun part => part.imports.map fun i =>
       Json.arr #[toJson (exportName i.module), toJson i.isExported, toJson i.importAll, toJson i.isMeta]
     let entries := parts.map readRubyEntries
-    out.putStrLn (toJson (names.map exportName, (edges, entries))).compress
+    out.putStrLn (toJson (names.map exportName, (edges, (entries, extras)))).compress
     for part in parts, name in names, idx in [:names.size] do
       let mut access : NameMap String := {}
       if part.isModule then
@@ -206,7 +223,7 @@ unsafe def load (target view : String) : IO Unit := do
   let level ← viewOf view
   let env ← loadImports roots level
   let pub := if level == .private then none else some (env.setExporting true)
-  dump target env.header.moduleNames env.header.moduleData pub
+  dump target env.header.moduleNames env.header.moduleData (importedExtras env) pub
 
 unsafe def read (source target moduleName view : String) : IO Unit := do
   let level ← viewOf view
@@ -228,7 +245,10 @@ unsafe def read (source target moduleName view : String) : IO Unit := do
       pure (some (visible.setExporting true))
     else
       pure (if level == .private then none else some (deps.setExporting true))
-  dump target (names.push moduleName.toName) (deps.header.moduleData.push data) pub (parts[0]?.map Prod.fst)
+  let localNames ← fileExtras source data level
+  let extras := importedExtras deps ++ localNames.map (fun name => (exportName name, names.size))
+  dump target (names.push moduleName.toName) (deps.header.moduleData.push data)
+    extras pub (parts[0]?.map Prod.fst)
 
 end RubyModule
 

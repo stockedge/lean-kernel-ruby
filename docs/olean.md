@@ -231,6 +231,64 @@ Ruby 標準ライブラリの TSort で依存順に並べる。たとえば
 保存された型と計算規則を照合する。証明を持つ定理は証明も再検査する。
 公理は公理として残る。
 
+## 補助名の所属先と宣言の有無
+
+関数が引数を使わない場合、Lean のコンパイラは不要な引数を省いた関数を生成することがあります。
+次の例では `choose` が第 2 引数を使いません。
+
+```lean
+module
+prelude
+public section
+inductive Token where
+  | yes
+  | no
+def choose (x _y : Token) : Token := x
+```
+
+これを `Tokens.lean` として `lean -o Tokens.olean Tokens.lean` でコンパイルすると、
+Lean 4.37.1 は `choose._redArg` という補助名を作ります。
+所属モジュールを探すときと、型検査のために宣言を探すときで、参照する表が違います。
+
+```mermaid
+flowchart TD
+  O["Tokens.olean と分割ファイル"] --> C["宣言表"]
+  O -->|公開用| P["公開用の補助名"]
+  I["Tokens.ir.sig と Tokens.ir"] -->|サーバー用・内部用| R["実行用の補助名"]
+  P --> A["補助名の所属表"]
+  R --> A
+  C --> F["find_constant は宣言を返す"]
+  C --> M["module_name_for は所属先を返す"]
+  A --> M
+```
+
+```ruby
+require_relative "tools/olean"
+
+env = MiniLean::Olean.read("Tokens.olean")
+p env.module_name_for("choose._redArg") # "Tokens"
+p env.find_constant("choose._redArg")   # nil
+pub = MiniLean::Olean.read("Tokens.olean", view: :exported)
+p pub.module_name_for("choose._redArg") # nil
+p pub.module_name_for("choose._boxed")  # "Tokens"
+```
+
+通常形式では本体ファイルに補助名が含まれます。分割形式の内部用とサーバー用では、
+`.ir.sig` があれば対応する `.ir` も必要です。同じビルドで生成したファイルを一緒に置きます。
+読み取るのは名前の情報で、Ruby 側で中間表現の命令を実行することはありません。
+
+名前が重複したとき、`_boxed` や `_redArg` などの末尾を持つ名前は補助名の表を優先します。
+一方、子モジュールを保存するときには [imported_declaration?](../lib/environment.rb) で
+宣言自体が親から来たかを調べます。これにより、親の補助名と同名の宣言を子で追加しても
+保存対象に残ります。
+
+[比較試験](../tools/olean_origin_probe.rb) は上のモジュールを一時ディレクトリで作成し、
+公式の `getModuleIdxFor?` と `find?` を使って両方の結果を確認します。
+
+```sh
+ruby tools/olean_origin_probe.rb
+```
+
 ## 再現試験と範囲
 
 `ruby tools/olean_probe.rb` は Lean が単独で作ったファイルの読み込み、

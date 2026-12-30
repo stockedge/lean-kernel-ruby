@@ -6,6 +6,19 @@ require_relative "../tools/olean_probe"
 class OleanTest < Minitest::Test
   include MiniLean::Terms
 
+  def test_local_declaration_with_an_imported_codegen_name_is_written
+    checker = MiniLean::Checker.new(module_names: ["Tokens"])
+    name = "choose._boxed"
+    checker.record_extra_origin(name, 0)
+    assert_nil checker.find_constant(name)
+    checker.declare(name, sort(1))
+    assert_equal "Tokens", checker.module_name_for(name)
+    refute checker.imported_declaration?(name)
+    rows = []
+    MiniLean::Olean::Declarations.new(checker, local_only: true).each { |row| rows << row }
+    assert_equal [["choose", "_boxed"]], rows.map { |row| row.fetch(:name) }
+  end
+
   def test_emit_source_declarations_and_preserve_name_components
     rows = []
     MiniLean::Olean::Declarations.new(OleanProbe.example).each { |row| rows << row }
