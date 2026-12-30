@@ -90,7 +90,7 @@ class ExprEqualityTest < Minitest::Test
     left = ["lam", ["sort", 0], ["var", 0], "x", "default"]
     right = ["lam", ["sort", 0], ["var", 0], "y", "default"]
     assert_equal :exhausted, MiniLean::Terms.expr_equal_budgeted(left, right, 0)
-    assert_equal :false, MiniLean::Terms.expr_equal_budgeted(left, right, 1)
+    assert_equal :false, MiniLean::Terms.expr_equal_budgeted(left, right, 4_000)
     assert_equal :true, MiniLean::Terms.expr_eqv_budgeted(left, right, 1)
   end
 
@@ -178,5 +178,64 @@ class ExprEqualityTest < Minitest::Test
     tagged_string = ["mdata", [["value", { "ofString" => { "v" => "x" } }]], ["sort", 0]]
     arbitrary_array = ["mdata", [["value", ["ofString", "x"]]], ["sort", 0]]
     refute MiniLean::Terms.expr_equal?(tagged_string, arbitrary_array)
+  end
+
+  def test_budgeted_equality_handles_very_deep_terms_iteratively
+    depth = 6_000
+    left_leaf = ["const", "deep", []]
+    right_leaf = ["const", "deep", []]
+    left = right = nil
+    depth.times do
+      left_leaf = ["app", left_leaf, ["sort", 0]]
+      right_leaf = ["app", right_leaf, ["sort", 0]]
+    end
+    left = left_leaf
+    right = right_leaf
+
+    assert_equal :true, MiniLean::Terms.expr_equal_budgeted(left, right, depth + 1)
+    assert_equal :exhausted, MiniLean::Terms.expr_equal_budgeted(left, right, depth)
+  end
+
+  def test_budgeted_equality_handles_shared_expression_dags_without_expansion
+    left = ["const", "leaf", []]
+    right = ["const", "leaf", []]
+    28.times do
+      left = ["app", left, left]
+      right = ["app", right, right]
+    end
+
+    exact_cost = 28 * 29 / 2 + 1
+    assert_equal :true, MiniLean::Terms.expr_equal_budgeted(left, right, exact_cost)
+    assert_equal :exhausted, MiniLean::Terms.expr_equal_budgeted(left, right, exact_cost - 1)
+  end
+
+  def test_deep_syntax_metadata_comparison_is_iterative
+    assert MiniLean::MetadataSyntax.syntax_equal?("missing".dup, "missing".dup)
+    syntax = "missing"
+    4_000.times do
+      syntax = { "node" => { "info" => "none", "kind" => "anonymous", "args" => [syntax] } }
+    end
+    left = ["mdata", [["syntax", { "ofSyntax" => { "v" => syntax } }]], ["sort", 0]]
+    right_syntax = "missing"
+    4_000.times do
+      right_syntax = { "node" => { "info" => "none", "kind" => "anonymous", "args" => [right_syntax] } }
+    end
+    right = ["mdata", [["syntax", { "ofSyntax" => { "v" => right_syntax } }]], ["sort", 0]]
+
+    assert_equal :true, MiniLean::Terms.expr_equal_budgeted(left, right, 100_000)
+    assert MiniLean::MetadataSyntax.syntax_equal?(syntax, right_syntax)
+    assert MiniLean::Terms.expr_equal?(left, right)
+  end
+
+  def test_deep_lambda_body_traversal_is_iterative
+    left = ["sort", 0]
+    right = ["sort", 0]
+    4_000.times do |index|
+      left = ["lam", ["sort", 0], left, "x#{index}", "default"]
+      right = ["lam", ["sort", 0], right, "y#{index}", "default"]
+    end
+
+    assert_equal :true, MiniLean::Terms.expr_eqv_budgeted(left, right, 4_000)
+    assert_equal :false, MiniLean::Terms.expr_equal_budgeted(left, right, 4_000)
   end
 end

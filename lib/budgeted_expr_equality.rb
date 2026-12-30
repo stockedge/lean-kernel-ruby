@@ -47,69 +47,91 @@ module MiniLean
     end
 
     def apply(a, b, root: false)
-      return true if a.equal?(b)
-      # Lean checks the cached Expr hash before the kind and before charging.
-      # ExprHash mirrors that 32-bit field; equality of hashes is only a hint.
-      return false if expression_hash(a) != expression_hash(b)
-      return false unless a.is_a?(Array) && b.is_a?(Array)
-      return false unless a.first == b.first
+      # Explicit frames preserve Lean's left-to-right short circuit while
+      # avoiding Ruby stack growth on deep expressions.
+      stack = [[:pair, a, b, root]]
+      until stack.empty?
+        frame = stack.pop
+        case frame[0]
+        when :pair
+          _, left, right, is_root = frame
+          next if left.equal?(right)
+          return false if expression_hash(left) != expression_hash(right)
+          return false unless left.is_a?(Array) && right.is_a?(Array) && left.first == right.first
 
-      tag = a.first
-      # Lean's simple leaf cases are compared before the node budget is charged.
-      case tag
-      when "var" then return a[1] == b[1]
-      when "nat" then return a[1] == b[1]
-      when "str" then return string_literal_equal?(a[1], b[1])
-      when "fvar", "mvar" then return a[1] == b[1]
-      when "sort" then return a[1] == b[1]
-      end
-      return false if !%w[lam pi let].include?(tag) && a.size != b.size
+          tag = left.first
+          case tag
+          when "var", "nat", "fvar", "mvar", "sort"
+            return false unless left[1] == right[1]
+            next
+          when "str"
+            return false unless string_literal_equal?(left[1], right[1])
+            next
+          end
+          return false if !%w[lam pi let].include?(tag) && left.size != right.size
 
-      unless root
-        if (right_ids = @pairs[a]) && right_ids.key?(b)
-          return true
-        end
-        (@pairs[a] ||= {}.compare_by_identity)[b] = true
-      end
-      return false unless consume
-
-      case tag
-      when "const"
-        # Lean compares universe level lists with ordinary equality; they do
-        # not consume expression-comparison budget.
-        a[1] == b[1] && a[2] == b[2]
-      when "app"
-        return false unless apply(a[2], b[2])
-        left_fn = a[1]
-        right_fn = b[1]
-        while left_fn.is_a?(Array) && left_fn.first == "app"
-          return false unless right_fn.is_a?(Array) && right_fn.first == "app"
+          unless is_root
+            next if (right_ids = @pairs[left]) && right_ids.key?(right)
+            (@pairs[left] ||= {}.compare_by_identity)[right] = true
+          end
           return false unless consume
-          return false unless apply(left_fn[2], right_fn[2])
-          left_fn = left_fn[1]
-          right_fn = right_fn[1]
-        end
-        apply(left_fn, right_fn)
-      when "lam", "pi"
-        return false unless apply(a[1], b[1]) && apply(a[2], b[2])
-        !@compare_binder_info || ((a[3] || "_") == (b[3] || "_") && (a[4] || "default") == (b[4] || "default"))
-      when "let"
-        return false unless apply(a[1], b[1]) && apply(a[2], b[2]) && apply(a[3], b[3])
-        return false if !!a[5] != !!b[5]
-        !@compare_binder_info || (a[4] || "_") == (b[4] || "_")
-      when "mdata"
-        apply(a[2], b[2]) && metadata_equal(a[1], b[1])
-      when "proj"
-        apply(a[3], b[3]) && a[1] == b[1] && a[2] == b[2]
-      else
-        # Unknown composite forms are compared structurally but remain bounded.
-        list_equal(a.drop(1), b.drop(1))
-      end
-    end
 
-    def list_equal(a, b)
-      return false unless a.is_a?(Array) && b.is_a?(Array) && a.length == b.length
-      a.each_index.all? { |i| apply(a[i], b[i]) }
+          case tag
+          when "const"
+            return false unless left[1] == right[1] && left[2] == right[2]
+          when "app"
+            stack << [:app_spine, left[1], right[1]]
+            stack << [:pair, left[2], right[2], false]
+          when "lam", "pi"
+            stack << [:binder, tag, left, right]
+            stack << [:pair, left[2], right[2], false]
+            stack << [:pair, left[1], right[1], false]
+          when "let"
+            stack << [:let_binder, left, right]
+            stack << [:pair, left[3], right[3], false]
+            stack << [:pair, left[2], right[2], false]
+            stack << [:pair, left[1], right[1], false]
+          when "mdata"
+            stack << [:metadata, left[1], right[1]]
+            stack << [:pair, left[2], right[2], false]
+          when "proj"
+            stack << [:proj, left, right]
+            stack << [:pair, left[3], right[3], false]
+          else
+            litems = left.drop(1)
+            ritems = right.drop(1)
+            return false unless litems.length == ritems.length
+            (ritems.length - 1).downto(0) do |i|
+              stack << [:pair, litems[i], ritems[i], false]
+            end
+          end
+        when :app_spine
+          left_fn, right_fn = frame[1], frame[2]
+          if left_fn.is_a?(Array) && left_fn.first == "app"
+            return false unless right_fn.is_a?(Array) && right_fn.first == "app"
+            return false unless consume
+            stack << [:app_spine, left_fn[1], right_fn[1]]
+            stack << [:pair, left_fn[2], right_fn[2], false]
+          else
+            stack << [:pair, left_fn, right_fn, false]
+          end
+        when :binder
+          _, tag, left, right = frame
+          next unless @compare_binder_info
+          same = (left[3] || "_") == (right[3] || "_")
+          same &&= (left[4] || "default") == (right[4] || "default")
+          return false unless same
+        when :let_binder
+          _, left, right = frame
+          return false if !!left[5] != !!right[5]
+          return false if @compare_binder_info && (left[4] || "_") != (right[4] || "_")
+        when :metadata
+          return false unless metadata_equal(frame[1], frame[2])
+        when :proj
+          return false unless frame[1][1] == frame[2][1] && frame[1][2] == frame[2][2]
+        end
+      end
+      true
     end
 
     # Expr literals are checked before the expression-node charge. Lean charges
@@ -188,44 +210,50 @@ module MiniLean
     end
 
     def charge_syntax(syntax)
-      return false unless syntax.is_a?(Hash) && syntax.length == 1
-      tag, fields = syntax.first
-      return true if tag == "missing"
-      return false unless fields.is_a?(Hash)
+      stack = [syntax]
+      until stack.empty?
+        current = stack.pop
+        next if current == "missing"
+        return false unless current.is_a?(Hash) && current.length == 1
+        tag, fields = current.first
+        next if tag == "missing"
+        return false unless fields.is_a?(Hash)
 
-      case tag
-      when "atom"
-        info = fields["info"]
-        value = fields["val"]
-        return false unless value.is_a?(String)
-        count = 1 + (source_info_object?(info) ? 1 : 0)
-        consume(count) && (!source_info_object?(info) || charge_source_info(info)) && consume(value.bytesize + 1)
-      when "node"
-        info = fields["info"]
-        kind = fields["kind"]
-        args = fields["args"]
-        return false unless args.is_a?(Array)
-        count = 1 + (source_info_object?(info) ? 1 : 0) + (name_object?(kind) ? 1 : 0)
-        return false unless consume(count)
-        return false if source_info_object?(info) && !charge_source_info(info)
-        return false if name_object?(kind) && !charge_name(kind)
-        consume(args.length) && args.all? { |child| charge_syntax(child) }
-      when "ident"
-        info = fields["info"]
-        raw = fields["rawVal"]
-        name = fields["val"]
-        resolved = fields["preresolved"]
-        return false unless raw.is_a?(Hash) && resolved.is_a?(Array)
-        # Syntax.ident stores the preresolved list field even when it is nil.
-        count = 1 + (source_info_object?(info) ? 1 : 0) + (name_object?(name) ? 1 : 0) + 1
-        return false unless consume(count)
-        return false if source_info_object?(info) && !charge_source_info(info)
-        return false unless charge_substring(raw)
-        return false if name_object?(name) && !charge_name(name)
-        charge_preresolved_list(resolved)
-      else
-        unrepresentable_payload
+        case tag
+        when "atom"
+          info = fields["info"]
+          value = fields["val"]
+          return false unless value.is_a?(String)
+          count = 1 + (source_info_object?(info) ? 1 : 0)
+          return false unless consume(count) && (!source_info_object?(info) || charge_source_info(info)) && consume(value.bytesize + 1)
+        when "node"
+          info = fields["info"]
+          kind = fields["kind"]
+          args = fields["args"]
+          return false unless args.is_a?(Array)
+          count = 1 + (source_info_object?(info) ? 1 : 0) + (name_object?(kind) ? 1 : 0)
+          return false unless consume(count)
+          return false if source_info_object?(info) && !charge_source_info(info)
+          return false if name_object?(kind) && !charge_name(kind)
+          return false unless consume(args.length)
+          args.reverse_each { |child| stack << child }
+        when "ident"
+          info = fields["info"]
+          raw = fields["rawVal"]
+          name = fields["val"]
+          resolved = fields["preresolved"]
+          return false unless raw.is_a?(Hash) && resolved.is_a?(Array)
+          count = 1 + (source_info_object?(info) ? 1 : 0) + (name_object?(name) ? 1 : 0) + 1
+          return false unless consume(count)
+          return false if source_info_object?(info) && !charge_source_info(info)
+          return false unless charge_substring(raw)
+          return false if name_object?(name) && !charge_name(name)
+          return false unless charge_preresolved_list(resolved)
+        else
+          return unrepresentable_payload
+        end
       end
+      true
     end
 
     def source_info_object?(info)
@@ -288,24 +316,36 @@ module MiniLean
     end
 
     def charge_name(name)
-      return true if name == "anonymous"
-      return false unless name_object?(name)
-      tag, fields = name.first
-      return false unless fields.is_a?(Hash) && fields.key?("pre")
-      parent = fields.fetch("pre")
-      parent_object = name_object?(parent)
-      if tag == "str"
-        text = fields["str"]
-        return false unless text.is_a?(String)
-        consume(1 + (parent_object ? 1 : 0)) &&
-          (!parent_object || charge_name(parent)) && consume(text.bytesize + 1)
-      else
-        number = fields["i"]
-        return false unless number.is_a?(Integer) && number >= 0
-        big_number = large_nat?(number)
-        consume((parent_object ? 1 : 0) + (big_number ? 1 : 0)) &&
-          (!parent_object || charge_name(parent)) && charge_nat(number)
+      stack = [[:name, name]]
+      until stack.empty?
+        action, value = stack.pop
+        case action
+        when :string
+          return false unless consume(value.bytesize + 1)
+        when :nat
+          return false unless charge_nat(value)
+        else
+          next if value == "anonymous"
+          return false unless name_object?(value)
+          tag, fields = value.first
+          return false unless fields.is_a?(Hash) && fields.key?("pre")
+          parent = fields.fetch("pre")
+          parent_object = name_object?(parent)
+          if tag == "str"
+            text = fields["str"]
+            return false unless text.is_a?(String) && consume(1 + (parent_object ? 1 : 0))
+            stack << [:string, text]
+          else
+            number = fields["i"]
+            return false unless number.is_a?(Integer) && number >= 0
+            big_number = large_nat?(number)
+            return false unless consume((parent_object ? 1 : 0) + (big_number ? 1 : 0))
+            stack << [:nat, number]
+          end
+          stack << [:name, parent] if parent_object
+        end
       end
+      true
     end
 
     def charge_preresolved_list(entries)

@@ -20,6 +20,18 @@ def unshared (leftName rightName : String) : Expr :=
 def withMetadata (value : DataValue) : Expr :=
   Expr.mdata (KVMap.empty.insert `key value) (Expr.sort Level.zero)
 
+def deepApps (depth : Nat) (baseName : String) : Expr := Id.run do
+  let mut term := Expr.const (Name.str .anonymous baseName) []
+  for _ in [0:depth] do
+    term := Expr.app term (Expr.sort Level.zero)
+  return term
+
+def sharedDag (depth : Nat) (baseName : String) : Expr := Id.run do
+  let mut term := Expr.const (Name.str .anonymous baseName) []
+  for _ in [0:depth] do
+    term := Expr.app term term
+  return term
+
 def main : IO Unit := do
   -- Separate runtime input allocations exercise string identity fast paths.
   let stdin ← IO.getStdin
@@ -34,6 +46,12 @@ def main : IO Unit := do
   emit "shared-3" sharedLeft sharedRight 3
   emit "unshared-3" unsharedLeft unsharedRight 3
   emit "unshared-4" unsharedLeft unsharedRight 4
+  emitStrict "deep-app-0" (deepApps 512 leftString) (deepApps 512 rightString) 0
+  emitStrict "deep-app-512" (deepApps 512 leftString) (deepApps 512 rightString) 512
+  emitStrict "deep-app-513" (deepApps 512 leftString) (deepApps 512 rightString) 513
+  emitStrict "shared-dag-12-0" (sharedDag 12 leftString) (sharedDag 12 rightString) 0
+  emitStrict "shared-dag-12-78" (sharedDag 12 leftString) (sharedDag 12 rightString) 78
+  emitStrict "shared-dag-12-79" (sharedDag 12 leftString) (sharedDag 12 rightString) 79
   emitStrict "binder-name-0"
     (Expr.lam `x (Expr.sort Level.zero) (Expr.bvar 0) BinderInfo.default)
     (Expr.lam `y (Expr.sort Level.zero) (Expr.bvar 0) BinderInfo.default) 0

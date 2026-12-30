@@ -50,6 +50,28 @@ MiniLean::Terms.expr_equal_budgeted(left, right, 100)
 
 共有部分式の有無とハッシュ不一致の早期判定も、同じ照合 probe の行で確認できます。
 
+## 深い式と共有 DAG
+
+比較処理と Syntax の検査は明示的なスタックで進むため、Ruby の呼び出しスタックの深さに依存しません。
+下図の `app` の関数側をたどる処理はスパインを一段ずつ検査し、同じ式ペアを再訪した場合は同一性キャッシュを使います。
+ただし Lean と同じ予算規則なので、共有 DAG でも各比較で訪れるスパイン分の予算は必要です。
+
+```mermaid
+flowchart LR
+  A[比較ペアをスタックへ] --> B[ハッシュを照合]
+  B -->|不一致| F[false]
+  B -->|一致| C[ノード分の予算を消費]
+  C --> D[子ペアを順番に積む]
+  D --> E{ペアを既に訪問?}
+  E -->|yes| G[保存済み結果を使う]
+  E -->|no| A
+  G --> H[残りの子を調べる]
+```
+
+照合 probe は 512 段の `app` と 12 段の共有 DAG を Lean 4.37.1 に直接渡し、予算が足りない境界と
+最初に成功する予算を Ruby と照合します。Ruby の unit test はさらに 6,000 段の式、4,000 段の lambda と
+Syntax tree を使い、深い右側の子や metadata でも `SystemStackError` が起きないことを確認します。
+
 `expr_equal_budgeted` は binder 名と implicit 指定を含め、`expr_eqv_budgeted` はそれらを無視します。
 どちらも通常の構文比較と同様に metadata を比較します。実装根拠は Lean 4.37.1 の
 `src/kernel/expr_eq_fn.cpp` にある `budgeted_expr_eq_fn` です。

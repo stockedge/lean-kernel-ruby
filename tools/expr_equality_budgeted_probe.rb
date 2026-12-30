@@ -15,6 +15,16 @@ module ExprEqualityBudgetedProbe
     shared_r = ["app", ["app", shared_fn, shared_right], shared_right]
     unshared_l = ["app", ["app", shared_fn, lam.call("x")], lam.call("y")]
     unshared_r = ["app", ["app", shared_fn, lam.call("p")], lam.call("q")]
+    deep_apps = lambda do |depth, base_name|
+      term = ["const", base_name, []]
+      depth.times { term = ["app", term, ["sort", 0]] }
+      term
+    end
+    shared_dag = lambda do |depth, base_name|
+      term = ["const", base_name, []]
+      depth.times { term = ["app", term, term] }
+      term
+    end
     left_string = +"é"
     right_string = +"é"
     data_string = ->(value) { { "ofString" => { "v" => value } } }
@@ -83,6 +93,12 @@ module ExprEqualityBudgetedProbe
       ["shared-3", :eqv, shared_l, shared_r, 3],
       ["unshared-3", :eqv, unshared_l, unshared_r, 3],
       ["unshared-4", :eqv, unshared_l, unshared_r, 4],
+      ["deep-app-0", :equal, deep_apps.call(512, left_string), deep_apps.call(512, right_string), 0],
+      ["deep-app-512", :equal, deep_apps.call(512, left_string), deep_apps.call(512, right_string), 512],
+      ["deep-app-513", :equal, deep_apps.call(512, left_string), deep_apps.call(512, right_string), 513],
+      ["shared-dag-12-0", :equal, shared_dag.call(12, left_string), shared_dag.call(12, right_string), 0],
+      ["shared-dag-12-78", :equal, shared_dag.call(12, left_string), shared_dag.call(12, right_string), 78],
+      ["shared-dag-12-79", :equal, shared_dag.call(12, left_string), shared_dag.call(12, right_string), 79],
       ["binder-name-0", :equal, lam.call("x"), lam.call("y"), 0],
       ["binder-name-1", :equal, lam.call("x"), lam.call("y"), 1],
       ["string-literal-1", :equal, ["str", left_string], ["str", right_string], 1],
