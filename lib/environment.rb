@@ -171,6 +171,18 @@ module MiniLean
       nil
     end
 
+    # Lean.Environment.isConstructor は定数情報の種別だけを見る。
+    def constructor?(name)
+      find_constant(name)&.kind == :constructor
+    end
+
+    # Lean.Environment.isSafeDefinition は safe な通常定義だけを true にする。
+    # theorem、opaque、axiom、unsafe/partial 定義は false。
+    def safe_definition?(name)
+      info = find_constant(name)
+      info&.kind == :definition && info.safety == :safe
+    end
+
     # 宣言時の型と本体を調べる。展開規則を変更せず、呼び出し元には独立した木を渡す。
     def constant_info(name, include_opaque: false)
       read_constant_info(name, include_opaque: include_opaque)
