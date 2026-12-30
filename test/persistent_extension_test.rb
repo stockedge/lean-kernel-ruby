@@ -257,6 +257,37 @@ class PersistentExtensionTest < Minitest::Test
     MiniLean::Olean.unregister_extension(name) if name
   end
 
+  def test_all_lean_option_data_values_round_trip_including_syntax
+    substring = { "str" => "  ident  ", "startPos" => { "byteIdx" => 2 },
+                  "stopPos" => { "byteIdx" => 7 } }
+    syntax = { "node" => {
+      "info" => { "synthetic" => { "pos" => { "byteIdx" => 1 },
+                                    "endPos" => { "byteIdx" => 8 }, "canonical" => true } },
+      "kind" => ["Parser", "quoted", 2],
+      "args" => [
+        "missing",
+        { "atom" => { "info" => { "original" => {
+          "leading" => { "str" => "  ", "startPos" => { "byteIdx" => 0 }, "stopPos" => { "byteIdx" => 2 } },
+          "pos" => { "byteIdx" => 2 }, "trailing" => substring,
+          "endPos" => { "byteIdx" => 7 } } }, "val" => ":=" } },
+        { "ident" => { "info" => "none", "rawVal" => substring,
+          "val" => ["Macro", "generated", 4],
+          "preresolved" => [
+            { "namespace" => ["Macro", "Scope"] },
+            { "decl" => { "name" => ["Macro", "target", 3], "fields" => ["field", "nested"] } }
+          ] } }
+      ]
+    } }
+    options = { "test.bool" => true, "test.string" => "text", "test.nat" => 17,
+                "test.int" => ["int", 17], "test.name" => ["name", ["Name.With.Dot", 6]],
+                "test.syntax" => ["syntax", syntax] }
+
+    expected = JSON.parse(MiniLean::Olean.encode_import_options(options))
+    actual = MiniLean::Olean.round_trip_import_options(options)
+
+    assert_equal expected, actual
+  end
+
   def test_registered_extension_initializer_and_import_state_are_used_by_olean_read
     name = "Registered.ExtensionProbe"
     initial_calls = 0

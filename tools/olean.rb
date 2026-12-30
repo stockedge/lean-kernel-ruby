@@ -186,7 +186,7 @@ module MiniLean
                   when String then ["string", value]
                   when Integer then [value.negative? ? "int" : "nat", value]
                   when Array
-                    if value.size == 2 && %w[bool string nat int name].include?(value[0])
+                    if value.size == 2 && %w[bool string nat int name syntax].include?(value[0])
                       [value[0], value[1]]
                     else
                       raise ArgumentError, "expected a typed import option pair"
@@ -199,11 +199,29 @@ module MiniLean
               when "string" then raw.is_a?(String)
               when "name"
                 raw.is_a?(String) || (raw.is_a?(Array) && raw.all? { |part| part.is_a?(String) || (part.is_a?(Integer) && part >= 0) })
+              when "syntax" then json_value?(raw)
               when "nat" then raw.is_a?(Integer) && raw >= 0
               when "int" then raw.is_a?(Integer)
               end
       raise ArgumentError, "invalid #{type} import option value" unless valid
       [type, raw]
+    end
+
+    def round_trip_import_options(options)
+      output = Dir.mktmpdir("olean-options-") do |dir|
+        bridge(dir, "options-roundtrip", encode_import_options(options), paths: [])
+      end
+      JSON.parse(output.lines.last)
+    end
+
+    def json_value?(value)
+      case value
+      when nil, true, false, Integer, String then true
+      when Float then value.finite?
+      when Array then value.all? { |item| json_value?(item) }
+      when Hash then value.keys.all?(String) && value.values.all? { |item| json_value?(item) }
+      else false
+      end
     end
 
     def decode_module_records(names, records, label:)
@@ -287,6 +305,7 @@ module MiniLean
               "LEAN_PATH" => [dir, ENV["LEAN_PATH"]].compact.join(File::PATH_SEPARATOR) }
       output, status = Open3.capture2e(env, "lean", "--run", script, *args)
       raise Error, output unless status.success?
+      output
     end
 
     # 宣言の順序はハッシュの挿入順に依存させない。構成子や再帰子への参照は、

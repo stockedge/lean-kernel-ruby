@@ -101,31 +101,144 @@ private def declarationOf (row : Json) : Decode Declaration := do
     return .inductDecl h.levelParams (← row.getObjValAs? Nat "params") types restricted
   | _ => throw "invalid declaration"
 
+private partial def nameParts : Name → List Json
+  | .anonymous => []
+  | .str parent part => nameParts parent ++ [.str part]
+  | .num parent part => nameParts parent ++ [toJson part]
+
+private def nameJson (name : Name) : Json := .arr (nameParts name).toArray
+
+private def positionOf (json : Json) : Decode String.Pos.Raw := do
+  let byteIdx ← json.getObjValAs? Nat "byteIdx"
+  return { byteIdx }
+
+private def positionJson (pos : String.Pos.Raw) : Json :=
+  Json.mkObj [("byteIdx", toJson pos.byteIdx)]
+
+private def substringOf (json : Json) : Decode Substring.Raw := do
+  let str ← json.getObjValAs? String "str"
+  let startPos ← positionOf (← json.getObjVal? "startPos")
+  let stopPos ← positionOf (← json.getObjVal? "stopPos")
+  return ⟨str, startPos, stopPos⟩
+
+private def substringJson (value : Substring.Raw) : Json := Json.mkObj [
+  ("str", toJson value.str), ("startPos", positionJson value.startPos),
+  ("stopPos", positionJson value.stopPos)
+]
+
+private def sourceInfoOf (json : Json) : Decode SourceInfo := do
+  if json == .str "none" then return .none
+  if let .ok fields := json.getObjVal? "synthetic" then
+    return .synthetic (← positionOf (← fields.getObjVal? "pos"))
+      (← positionOf (← fields.getObjVal? "endPos"))
+      (← fields.getObjValAs? Bool "canonical")
+  if let .ok fields := json.getObjVal? "original" then
+    return .original (← substringOf (← fields.getObjVal? "leading"))
+      (← positionOf (← fields.getObjVal? "pos"))
+      (← substringOf (← fields.getObjVal? "trailing"))
+      (← positionOf (← fields.getObjVal? "endPos"))
+  throw "invalid Syntax SourceInfo"
+
+private def sourceInfoJson : SourceInfo → Json
+  | .none => .str "none"
+  | .synthetic pos endPos canonical => Json.mkObj [("synthetic", Json.mkObj [
+      ("pos", positionJson pos), ("endPos", positionJson endPos), ("canonical", toJson canonical)])]
+  | .original leading pos trailing endPos => Json.mkObj [("original", Json.mkObj [
+      ("leading", substringJson leading), ("pos", positionJson pos),
+      ("trailing", substringJson trailing), ("endPos", positionJson endPos)])]
+
+private def preResolvedOf (json : Json) : Decode (List Syntax.Preresolved) := do
+  let entries ← json.getArr?
+  entries.toList.mapM fun entry => do
+    if let .ok name := entry.getObjVal? "namespace" then
+      return .namespace (← nameOf name)
+    if let .ok fields := entry.getObjVal? "decl" then
+      return .decl (← nameOf (← fields.getObjVal? "name"))
+        (← fields.getObjValAs? (List String) "fields")
+    throw "invalid Syntax pre-resolved entry"
+
+private def preResolvedJson : Syntax.Preresolved → Json
+  | .namespace name => Json.mkObj [("namespace", nameJson name)]
+  | .decl name fields => Json.mkObj [("decl", Json.mkObj [
+      ("name", nameJson name), ("fields", toJson fields)])]
+
+private partial def syntaxOf (json : Json) : Decode Syntax := do
+  if json == .str "missing" then return .missing
+  let object ← json.getObj?
+  if object.size != 1 then throw "invalid Syntax value"
+  let (tag, fields) := object.toList.head!
+  match tag with
+  | "atom" => do
+    let info ← sourceInfoOf (← fields.getObjVal? "info")
+    let val ← fields.getObjValAs? String "val"
+    return .atom info val
+  | "node" => do
+    let info ← sourceInfoOf (← fields.getObjVal? "info")
+    let kind ← nameOf (← fields.getObjVal? "kind")
+    let args ← (← fields.getObjValAs? (Array Json) "args").mapM syntaxOf
+    return .node info kind args
+  | "ident" => do
+    let info ← sourceInfoOf (← fields.getObjVal? "info")
+    let rawVal ← substringOf (← fields.getObjVal? "rawVal")
+    let val ← nameOf (← fields.getObjVal? "val")
+    let preresolved ← preResolvedOf (← fields.getObjVal? "preresolved")
+    return .ident info rawVal val preresolved
+  | _ => throw "invalid Syntax constructor"
+
+private partial def syntaxJson : Syntax → Json
+  | .missing => .str "missing"
+  | .atom info val => Json.mkObj [("atom", Json.mkObj [
+      ("info", sourceInfoJson info), ("val", toJson val)])]
+  | .node info kind args => Json.mkObj [("node", Json.mkObj [
+      ("info", sourceInfoJson info), ("kind", nameJson kind),
+      ("args", toJson (args.map syntaxJson))])]
+  | .ident info rawVal val preresolved => Json.mkObj [("ident", Json.mkObj [
+      ("info", sourceInfoJson info), ("rawVal", substringJson rawVal),
+      ("val", nameJson val), ("preresolved", toJson (preresolved.map preResolvedJson))])]
+
+private def optionValueOf (json : Json) : Decode DataValue := do
+  let pair ← json.getArr?
+  if pair.size != 2 then throw "invalid option value"
+  let kind := pair[0]!
+  let raw := pair[1]!
+  match kind with
+  | .str "bool" => return .ofBool (← raw.getBool?)
+  | .str "string" => return .ofString (← raw.getStr?)
+  | .str "nat" => return .ofNat (← raw.getNat?)
+  | .str "int" => return .ofInt (← raw.getInt?)
+  | .str "name" =>
+    let name ← match raw with
+      | .str parts => pure <| (parts.splitOn ".").foldl (fun n part => Name.str n part) Name.anonymous
+      | .arr parts => parts.toList.foldlM (init := Name.anonymous) fun n part => do
+          match part with
+          | .str s => pure <| Name.str n s
+          | .num _ => pure <| Name.num n (← part.getNat?)
+          | _ => throw "invalid Name option component"
+      | _ => throw "invalid Name option value"
+    return .ofName name
+  | .str "syntax" => return .ofSyntax (← syntaxOf raw)
+  | _ => throw "unknown option value type"
+
+private def optionValueJson : DataValue → Json
+  | .ofBool value => Json.arr #[.str "bool", toJson value]
+  | .ofString value => Json.arr #[.str "string", toJson value]
+  | .ofNat value => Json.arr #[.str "nat", toJson value]
+  | .ofInt value => Json.arr #[.str "int", toJson value]
+  | .ofName value => Json.arr #[.str "name", nameJson value]
+  | .ofSyntax value => Json.arr #[.str "syntax", syntaxJson value]
+
+private def encodeOptions (options : Options) : IO Json := do
+  let mut fields := []
+  for (name, value) in options do
+    fields := (name.toString, optionValueJson value) :: fields
+  return Json.mkObj fields
+
 private def optionsOf (json : String) : IO Options := do
   let obj ← IO.ofExcept (Json.parse json >>= Json.getObj?)
   let mut opts : Options := {}
   for (key, value) in obj.toList do
     let name := (key.splitOn ".").foldl (fun n part => Name.str n part) Name.anonymous
-    let pair ← IO.ofExcept (value.getArr?)
-    if pair.size != 2 then throw <| IO.userError s!"invalid option value for {key}"
-    let kind := pair[0]!
-    let raw := pair[1]!
-    match kind with
-    | .str "bool" => opts := opts.set name (← IO.ofExcept raw.getBool?)
-    | .str "string" => opts := opts.set name (← IO.ofExcept raw.getStr?)
-    | .str "nat" => opts := opts.set name (← IO.ofExcept raw.getNat?)
-    | .str "int" => opts := opts.set name (← IO.ofExcept raw.getInt?)
-    | .str "name" =>
-      let value ← match raw with
-        | .str parts => pure <| (parts.splitOn ".").foldl (fun n part => Name.str n part) Name.anonymous
-        | .arr parts => parts.foldlM (init := Name.anonymous) fun n part => do
-            match part with
-            | .str s => pure <| Name.str n s
-            | .num _ => pure <| Name.num n (← IO.ofExcept part.getNat?)
-            | _ => throw <| IO.userError s!"invalid name option component for {key}"
-        | _ => throw <| IO.userError s!"invalid name option value for {key}"
-      opts := opts.set name value
-    | _ => throw <| IO.userError s!"unknown option value type for {key}"
+    opts := opts.insert name (← IO.ofExcept (optionValueOf value))
   return opts
 
 private def loadImports (imports : Array Import) (level := OLeanLevel.private)
@@ -300,6 +413,9 @@ unsafe def read (source target moduleName view optionsJson : String) : IO Unit :
     extras (exportedEntries.push (readRubyEntries moduleBase))
     (serverEntries.push (readRubyEntries moduleServer)) irEntries (parts[0]?.map Prod.fst)
 
+unsafe def optionsRoundTrip (optionsJson : String) : IO Unit := do
+  IO.println (← encodeOptions (← optionsOf optionsJson)).compress
+
 end RubyModule
 
 unsafe def main (args : List String) : IO Unit := do
@@ -307,4 +423,5 @@ unsafe def main (args : List String) : IO Unit := do
   | ["save", source, target, mod] => RubyModule.save source target mod
   | ["read", source, target, mod, view, optionsJson] => RubyModule.read source target mod view optionsJson
   | ["import", target, view, optionsJson] => RubyModule.load target view optionsJson
+  | ["options-roundtrip", optionsJson] => RubyModule.optionsRoundTrip optionsJson
   | _ => throw <| IO.userError "invalid module arguments"

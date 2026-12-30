@@ -127,14 +127,19 @@ Lean の `addImportedFn` は `ImportM` の中で実行されるため、モジ�
 名前は `"trace.Meta"` のようなドット区切り文字列です。Bool、String、非負 Integer はそれぞれ
 Bool、String、Nat として渡り、負の Integer は Int になります。正の Int、Name など型を明示する
 場合は `["int", 5]`、`["name", "My.Option"]` のようなタグ付き pair を指定します。Name の
-数値成分やドットを含む成分は `["name", ["Part.With.Dot", 2]]` として渡せます。Lean の
-`DataValue` が持つ Syntax 値は Ruby の JSON bridge では表現しません。
+数値成分やドットを含む成分は `["name", ["Part.With.Dot", 2]]` として渡せます。
+Syntax 値は `["syntax", tree]` で渡します。`tree` は `"missing"`、または `node`、`atom`、
+`ident` の constructor 名をキーにした object です。node の `kind` と ident の `val` は Name
+component 配列、ident の `rawVal` と `SourceInfo.original` の部分文字列は `str`、`startPos`、
+`stopPos` を含みます。`SourceInfo` は `"none"`、`synthetic`、`original` のいずれも保持し、
+ident の `preresolved` には namespace と decl (Name と fields) の候補を渡せます。
+`Olean.round_trip_import_options` は Lean 4.37.1 の Options/`DataValue` codec を直接往復検査します。
 
 ```mermaid
 flowchart LR
   M["依存モジュール別の entries"] --> C["add_imported(modules, env, options)"]
   E["読み込み中の Environment"] --> C
-  O["Lean Options"] --> C
+  O["Lean Options: DataValue / Syntax"] --> C
   C --> S["拡張 state"]
 ```
 
