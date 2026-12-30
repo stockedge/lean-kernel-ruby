@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "terms"
+require_relative "expr_public"
 require_relative "resources"
 require_relative "context"
 require_relative "binders"
@@ -24,6 +25,7 @@ module MiniLean
     prepend Resources
     prepend UnfoldDiagnostics
     include Terms
+    include ExprPublic
     include Context
     include Diagnostics
     include Environment

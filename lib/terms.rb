@@ -187,5 +187,189 @@ module MiniLean
         end
       end
     end
+
+    # Replaces bvar 0, bvar 1, ... with the substitutions in that order.
+    # A substitution is lifted by the number of binders around its occurrence.
+    def instantiate(term, substitutions)
+      instantiate_range(term, 0, substitutions.length, substitutions)
+    end
+
+    # As in Lean.Expr.instantiateRev, the first substitution replaces the
+    # outermost loose variable and the last replaces bvar 0.
+    def instantiate_rev(term, substitutions)
+      instantiate_rev_range(term, 0, substitutions.length, substitutions)
+    end
+
+    def instantiate_range(term, begin_index, end_index, substitutions)
+      instantiate_substitution_range(term, begin_index, end_index, substitutions, reverse: false)
+    end
+
+    def instantiate_rev_range(term, begin_index, end_index, substitutions)
+      instantiate_substitution_range(term, begin_index, end_index, substitutions, reverse: true)
+    end
+
+    # `variables` is ordered from the outermost to the innermost abstracted
+    # variable. Metavariables follow the same identity rule as free variables.
+    def abstract(term, variables)
+      abstract_range(term, variables.length, variables)
+    end
+
+    def abstract_range(term, count, variables)
+      unless count.is_a?(Integer) && count >= 0 && variables.is_a?(Array)
+        raise ArgumentError, "abstract range must be a natural number and an Array"
+      end
+
+      selected = variables.take([count, variables.length].min)
+      rewrite_atoms(term, 0, {}) do |atom, depth|
+        next atom unless atom.is_a?(Array) && %w[fvar mvar].include?(atom.first)
+
+        index = selected.rindex { |candidate| candidate.is_a?(Array) && candidate.first == atom.first && candidate[1] == atom[1] }
+        index ? var(depth + selected.length - index - 1) : atom
+      end
+    end
+
+    # Lean.Expr.replace: return nil to descend into a node; return an Expr to
+    # replace it and prune that node's children.
+    def replace_expr(root, &replace)
+      raise ArgumentError, "replace_expr requires a block" unless replace
+
+      cache = {}.compare_by_identity
+      stack = [[root, false]]
+      until stack.empty?
+        term, rebuild = stack.pop
+        next if cache.key?(term)
+
+        unless rebuild
+          replacement = replace.call(term)
+          if replacement
+            cache[term] = replacement
+            next
+          end
+          children = VARIABLE_CHILDREN[term.first]
+          unless children
+            cache[term] = term
+            next
+          end
+          stack << [term, true]
+          children.reverse_each { |index, _increment| stack << [term[index], false] }
+          next
+        end
+
+        child_values = VARIABLE_CHILDREN.fetch(term.first).map { |index, _increment| cache.fetch(term[index]) }
+        changed = child_values.each_with_index.any? { |child, i| !child.equal?(term[VARIABLE_CHILDREN.fetch(term.first)[i][0]]) }
+        unless changed
+          cache[term] = term
+          next
+        end
+        copy = term.dup
+        VARIABLE_CHILDREN.fetch(term.first).each_with_index { |(index, _increment), i| copy[index] = child_values[i] }
+        cache[term] = copy
+      end
+      cache.fetch(root)
+    end
+
+    # Lean's for_each callback returns true to visit children, false to prune
+    # them. Applications optionally include all partial application nodes.
+    def for_each_expr(root, with_offset: true, partial_apps: true)
+      raise ArgumentError, "for_each_expr requires a block" unless block_given?
+
+      seen = {}.compare_by_identity
+      stack = [[root, 0, :node]]
+      until stack.empty?
+        term, depth, mode = stack.pop
+        if mode == :function
+          if term.first == "app"
+            stack << [term[2], depth, :node]
+            stack << [term[1], depth, :function]
+          else
+            stack << [term, depth, :node]
+          end
+          next
+        end
+
+        atomic = %w[const var sort].include?(term.first)
+        layer = with_offset ? (seen[depth] ||= {}.compare_by_identity) : seen
+        next if !atomic && layer.key?(term)
+        layer[term] = true unless atomic
+        should_visit = with_offset ? yield(term, depth) : yield(term)
+        next unless should_visit
+
+        case term.first
+        when "mdata", "proj"
+          stack << [term[term.first == "mdata" ? 2 : 3], depth, :node]
+        when "app"
+          stack << [term[2], depth, :node]
+          stack << [term[1], depth, partial_apps ? :node : :function]
+        when "lam", "pi"
+          stack << [term[2], depth + 1, :node]
+          stack << [term[1], depth, :node]
+        when "let"
+          stack << [term[3], depth + 1, :node]
+          stack << [term[2], depth, :node]
+          stack << [term[1], depth, :node]
+        end
+      end
+      nil
+    end
+
+    def find_expr(root, &predicate)
+      raise ArgumentError, "find_expr requires a block" unless predicate
+
+      found = nil
+      for_each_expr(root, with_offset: false) do |term|
+        next false if found
+        if predicate.call(term)
+          found = term
+          false
+        else
+          true
+        end
+      end
+      found
+    end
+
+    # The callback returns :found, :visit, or :done. Partial application nodes
+    # are deliberately omitted, as in Lean.Expr.findExt?.
+    def find_ext_expr(root, &step)
+      raise ArgumentError, "find_ext_expr requires a block" unless step
+
+      found = nil
+      for_each_expr(root, with_offset: false, partial_apps: false) do |term|
+        next false if found
+        case step.call(term)
+        when :found
+          found = term
+          false
+        when :visit then true
+        when :done then false
+        else raise ArgumentError, "find_ext_expr block must return :found, :visit, or :done"
+        end
+      end
+      found
+    end
+
+    private
+
+    def instantiate_substitution_range(term, begin_index, end_index, substitutions, reverse:)
+      unless substitutions.is_a?(Array) && begin_index.is_a?(Integer) && end_index.is_a?(Integer) &&
+             begin_index >= 0 && begin_index <= end_index && end_index <= substitutions.length
+        raise ArgumentError, "instantiate range must satisfy 0 <= begin <= end <= substitutions.length"
+      end
+      count = end_index - begin_index
+      return term if count.zero?
+
+      selected = substitutions[begin_index...end_index]
+      map_vars(term, 0, { skip_bound: true }) do |index, depth|
+        if index < depth
+          var(index)
+        elsif index < depth + count
+          position = index - depth
+          position = count - position - 1 if reverse
+          shift(selected.fetch(position), depth)
+        else
+          var(index - count)
+        end
+      end
+    end
   end
 end

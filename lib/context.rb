@@ -7,6 +7,178 @@ module MiniLean
     LocalAssumption = Struct.new(:type, :name, :info)
     LocalDefinition = Struct.new(:type, :value, :name)
 
+    # Lean.LocalContext と同じく、宣言 ID の検索表と挿入順 slot を分けて持つ。
+    # erase は ID を検索表から除き、slot は末尾以外なら空きのまま残す。
+    class LocalContext
+      include Terms
+
+      LocalDecl = Data.define(:index, :fvar_id, :user_name, :type, :binder_info,
+                              :value, :nondep, :kind) do
+        def is_let(allow_nondep: false)
+          !value.nil? && (!nondep || allow_nondep)
+        end
+
+        def value?(allow_nondep: false)
+          value if is_let(allow_nondep: allow_nondep)
+        end
+
+        def set_index(index)
+          with(index: index)
+        end
+      end
+
+      attr_reader :slots
+
+      def self.empty
+        new([], {})
+      end
+
+      def initialize(slots = [], by_id = nil)
+        @slots = slots.dup.freeze
+        @by_id = (by_id || slots.compact.to_h { |decl| [decl.fvar_id, decl] }).dup.freeze
+        freeze
+      end
+
+      def empty?
+        @by_id.empty?
+      end
+
+      def num_indices
+        @slots.size
+      end
+
+      # fvar_id は free variable の ID (MiniLean の式なら ["fvar", id])。
+      def find?(fvar_id)
+        @by_id[id_of(fvar_id)]
+      end
+      alias find_local_decl find?
+
+      def get!(fvar_id)
+        find?(fvar_id) || raise(Error, "unknown free variable")
+      end
+      alias get_local_decl get!
+
+      def get_type(fvar_id)
+        get!(fvar_id).type
+      end
+
+      def get_at?(index)
+        unless index.is_a?(Integer) && index >= 0 && index < @slots.size
+          raise IndexError, "local context index out of bounds"
+        end
+
+        @slots[index]
+      end
+
+      def get_fvar_ids
+        @slots.filter_map { |decl| decl&.fvar_id }.freeze
+      end
+
+      def get_fvars
+        @slots.filter_map { |decl| ["fvar", decl.fvar_id].freeze if decl }.freeze
+      end
+
+      def find_from_user_name?(user_name)
+        @slots.reverse_each.find { |decl| decl && decl.user_name == user_name }
+      end
+
+      def mk_local_decl(fvar_id, user_name, type, binder_info: :default, kind: :default)
+        add_decl(LocalDecl.new(num_indices, id_of(fvar_id), user_name, type, binder_info, nil, false, kind))
+      end
+
+      def mk_let_decl(fvar_id, user_name, type, value, nondep: false, kind: :default)
+        add_decl(LocalDecl.new(num_indices, id_of(fvar_id), user_name, type, :default, value, nondep, kind))
+      end
+
+      def add_decl(decl)
+        id = id_of(decl.fvar_id)
+        indexed = decl.with(fvar_id: id).set_index(num_indices)
+        self.class.new([*@slots, indexed], @by_id.merge(id => indexed))
+      end
+
+      def erase(fvar_id)
+        id = id_of(fvar_id)
+        decl = @by_id[id]
+        return self unless decl
+
+        slots = @slots.dup
+        slots[decl.index] = nil
+        slots.pop while !slots.empty? && slots.last.nil?
+        by_id = @by_id.dup
+        by_id.delete(id)
+        self.class.new(slots, by_id)
+      end
+
+      def to_local_entries
+        @slots.compact.map do |decl|
+          DiagnosticScope::Entry.new(
+            variable: ["fvar", decl.fvar_id].freeze,
+            name: decl.user_name,
+            info: decl.binder_info.to_s,
+            type: decl.type,
+            value: decl.value,
+            nondep: decl.nondep
+          )
+        end.freeze
+      end
+
+      def pop
+        return self if @slots.empty?
+
+        last = @slots.last
+        return self if last.nil?
+
+        erase(last.fvar_id)
+      end
+
+      def mk_lambda(fvars, body, remove_dead_let: false, generalize_nondep_let: false)
+        mk_binding(fvars, body, lambda: true, remove_dead_let: remove_dead_let,
+                   generalize_nondep_let: generalize_nondep_let)
+      end
+
+      def mk_pi(fvars, body, remove_dead_let: false, generalize_nondep_let: false)
+        mk_binding(fvars, body, lambda: false, remove_dead_let: remove_dead_let,
+                   generalize_nondep_let: generalize_nondep_let)
+      end
+
+      private
+
+      def mk_binding(fvars, body, lambda:, remove_dead_let:, generalize_nondep_let:)
+        result = body
+        fvars.reverse_each do |fvar|
+          decl = get!(fvar)
+          result = abstract_local(result, ["fvar", decl.fvar_id])
+          generalized = decl.nondep && generalize_nondep_let
+          value = decl.value unless generalized
+          next if remove_dead_let && value && !uses_loose_bvar_zero?(result)
+
+          name = decl.user_name
+          name = name.to_s unless name.nil?
+          result = if value
+                     bind(decl.type, value, result, name: name, nondep: decl.nondep)
+                   elsif lambda
+                     lam(decl.type, result, name: name, info: decl.binder_info)
+                   else
+                     pi(decl.type, result, name: name, info: decl.binder_info)
+                   end
+        end
+        result
+      end
+
+      def uses_loose_bvar_zero?(term)
+        found = false
+        map_vars(term) do |index, depth|
+          found ||= index == depth
+          var(index)
+        end
+        found
+      end
+
+      def id_of(fvar_id)
+        fvar_id.is_a?(Array) && fvar_id.first == "fvar" ? fvar_id.fetch(1) : fvar_id
+      end
+    end
+
     # 失敗した項を、Lean の LocalContext と同じく自由変数を使う形で読む。
     # 検査中には構築せず、診断を表示するときだけ外側から順に束縛を開く。
     class DiagnosticScope
@@ -53,6 +225,7 @@ module MiniLean
 
     # 外側から順に検査して専用の環境に入れる。元の環境には変数を残さない。
     def in_local_context(entries)
+      entries = entries.to_local_entries if entries.is_a?(LocalContext)
       branch = dup
       branch.with_levels(nil) do
         entries.each { |entry| branch.send(:install_local, entry) }
