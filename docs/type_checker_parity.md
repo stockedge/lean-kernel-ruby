@@ -69,17 +69,84 @@ Nat witness を取り出す projection は infer-only と checked の両方で�
 
 ## 公式 probe の範囲
 
-`tools/type_checker_parity_probe.rb` は Lean 4.37.1 の `Environment.addDeclCore` で実際の declaration
-check を行います。型違いの application、未宣言 universe parameter、Prop からの data projection が
-拒否され、proof field projection が受理されることを照合します。不一致があれば probe は失敗します。
+`tools/type_checker_infer_parity_probe.rb` は公式 Lean 4.37.1 の C++ `type_checker::infer` を直接呼びます。
+公式側と Ruby 側が同等の式と期待型を個別に構築し、各側で推論結果と期待型を比較して出したコード列を
+照合します。13ケースは
+不正適用、λ/Π、let、metadata、universe、loose bvar、依存 let を含みます。最後の2ケースは期待型の
+binder 名だけ、または binder info だけを変え、C++ がコード2（推論成功・型不一致）を返すことも
+assert します。C++ 側の式比較は `lean_expr_equal` を使うため、Lean の `Expr ==` が無視する binder
+annotation も比較対象です。コード0は kernel rejection、1は厳密一致、2は推論成功後の不一致、3は
+stack-space exception です。予期しない例外は probe を異常終了させます。
 
-この Lean 側 probe は declaration check を使います。配布中の Lean スクリプト API は C++
-`type_checker::infer` を直接呼ぶ入口を公開していません。そのため infer-only の戻り値そのものは
-公式 probe の実測値として扱いません。公式 C++ `type_checker::infer` と Ruby の
-`kernel_infer_type` の契約を照合し、同じ入力の公式 checked declaration の受理・拒否は native probe
-で確認します。
+```mermaid
+flowchart TD
+  subgraph Native[公式 Lean/C++]
+    A[Lean main が入力と期待型を構築] --> B[type_checker::infer]
+    B --> C[推論型と期待型を厳密比較]
+    C --> D[公式コード列]
+  end
+  subgraph Ruby[Ruby]
+    E[Ruby が同等入力と期待型を構築] --> F[kernel_infer_type]
+    F --> G[推論型と期待型を比較]
+    G --> H[Rubyコード列]
+  end
+  D --> I[2つのコード列を照合]
+  H --> I
+```
+
+### C++ probe のビルド再現
+
+前提は Lean 4.37.1 の公式インストール、同梱 `lean`/`leanc`/`clang`、`git` と clang のターゲット
+`x86_64-w64-mingw32` 用 GCC/MinGW ヘッダーです。Lean の C++ 標準ライブラリヘッダーは配布物に
+含まれないため、LLVM `llvmorg-23.1.3` の `libcxx/include` を使います。Lean ソースは tag
+`v4.37.1`（commit `6be762c4573d467cf3159beda61a8e74cc269a36`）、LLVM headers は tag
+`llvmorg-23.1.3` を使います。下記の source checkout と生成物は一時依存で、リポジトリには含めません。
+
+PowerShell で checkout と libc++ の設定ファイルを用意します。
+
+```powershell
+$scratch = Join-Path $env:LOCALAPPDATA "Temp\lean-infer-parity"
+New-Item -ItemType Directory -Force $scratch | Out-Null
+$leanSource = Join-Path $scratch "lean4-v4.37.1"
+$llvmSource = Join-Path $scratch "llvm-project-23.1.3"
+git clone --depth 1 --branch v4.37.1 https://github.com/leanprover/lean4.git $leanSource
+git clone --filter=blob:none --no-checkout --branch llvmorg-23.1.3 https://github.com/llvm/llvm-project.git $llvmSource
+git -C $llvmSource sparse-checkout init --cone
+git -C $llvmSource sparse-checkout set libcxx/include
+git -C $llvmSource checkout
+$libcxx = Join-Path $llvmSource "libcxx\include"
+@'
+#define _LIBCPP_HARDENING_MODE_DEFAULT 2
+#define _LIBCPP_ASSERTION_SEMANTIC_DEFAULT 4
+#define _LIBCPP_ASSERTION_HANDLER(message) ((void)0)
+#define _LIBCPP_HAS_LOCALIZATION 1
+#define _LIBCPP_HAS_WIDE_CHARACTERS 1
+'@ | Set-Content -Encoding ascii (Join-Path $libcxx "__config_site")
+New-Item -ItemType File -Force (Join-Path $libcxx "__assertion_handler") | Out-Null
+```
+
+この `__config_site` は調査で使った Lean 配布版 libc++ の hardening 値と Windows localization 設定です。
+続いて、リポジトリにあるビルドスクリプトを実行します。スクリプトはインストール済み Lean の prefix と
+GCC/MinGW の include/lib を検出し、C/C++ を別々にコンパイルして Lean runtime と静的リンクします。
+
+```powershell
+.\tools\build_type_checker_infer_native.ps1 -LeanSourceRoot $leanSource -LibcxxInclude $libcxx
+ruby tools/type_checker_infer_parity_probe.rb
+```
+
+Lean main が kernel module と stack runtime を初期化するため、C++ wrapper は再初期化しません。
+全 runtime は同じ executable に静的リンクします。
+
+実行 probe は既定で `tmp/type_checker_infer_native.exe` を呼びます。別パスなら
+`$env:LEAN_INFER_NATIVE` を設定します。C++ source checkout と libc++ headers のパス、MinGW の
+system include はコンパイル時だけ必要です。
+
+旧 `tools/type_checker_parity_probe.rb` は Lean `Environment.addDeclCore` を使った declaration check
+の比較です。infer-only の返り値は測りません。こちらも型違いの適用、universe、Prop 消去の受理・拒否を
+照合し、不一致時に失敗します。
 
 ```sh
+ruby tools/type_checker_infer_parity_probe.rb
 ruby -Itools -e 'require_relative "tools/type_checker_parity_probe"; TypeCheckerParityProbe.compare'
 ruby -Itest test/type_checker_parity_test.rb
 ```

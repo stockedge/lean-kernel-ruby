@@ -124,8 +124,9 @@ module MiniLean
       copy_expression(type, {}.compare_by_identity)
     end
 
-    # Lean.Kernel.inferType は infer_only 経路を使う。適用引数などの
-    # 型検査を省くが、projection 自身の整合性と Prop 消去規則は検査する。
+    # C++ type_checker::infer は infer_type_core(infer_only := true) を使い、
+    # 式の型を返すが式全体の型正しさは検査しない。適用引数・λ の引数型・let の
+    # 値と宣言型の照合を省く一方、Π の Sort 検査や projection の整合性は調べる。
     def kernel_infer_type(term, context = [])
       type = kernel_query(context) do
         with_comparisons { known_type(term, context) }

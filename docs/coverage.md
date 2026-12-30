@@ -12,6 +12,7 @@
 | 自由変数・局所定義・メタデータ・未解決変数の拒否 | [assuming](../lib/context.rb)、[infer](../lib/checker.rb) | [局所文脈](../test/context_test.rb) |
 | 宇宙変数・succ・max・imax | [Levels](../lib/levels.rb) | [多相恒等関数](../test/extended_test.rb) |
 | 公理・定義・定理・不透明定義・多相宣言 | [Environment](../lib/environment.rb) | [不透明性](../test/extended_test.rb) |
+| infer-only 型推論、λ/Π/let の構文・検査境界 | [kernel_infer_type](../lib/checker.rb)、[known_type](../lib/reduction.rb) | [infer-only の比較と入力例](infer_only.md)、[回帰テスト](../test/infer_only_test.rb) |
 | partial・unsafe 相互定義の隔離 | [mutual](../lib/environment.rb) | [安全な宣言からの参照拒否](../test/boundary_test.rb) |
 | β・δ・ζ・ι、関数 η、証明無関係性 | [Reduction](../lib/reduction.rb) | [比較順と公式プローブ](definitional_equality.md)、[公式の証明項](tests.md) |
 | 帰納型、相互帰納型、関数を経由した再帰、正値性、Prop の除去制限 | [Inductive](../lib/inductive.rb) | [受理と拒否](../test/extended_test.rb) |
