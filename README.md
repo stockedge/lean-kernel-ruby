@@ -19,6 +19,9 @@ Ruby の配列とパターンマッチで、証明項を検査する仕組みを
 [式ハッシュの照合](docs/expr_hash.md) と [予算付き式比較](docs/expr_equality_budgeted.md) では、Lean 4.37.1 の構文ハッシュ、共有による予算消費、三値比較を確認できます。
 [局所文脈と自由変数](docs/local_context_parity.md)、[δ簡約と関数η](docs/delta_eta_parity.md)、[例外に含まれる情報](docs/exception_payload_parity.md)、[帰納型の例外に含まれる情報](docs/inductive_payload_parity.md) には、規則ごとの図と公式版との比較手順があります。
 [組み込み宣言のメタデータ](docs/builtin_type_metadata.md) では依存先を含めて宣言を再検査し、[OLean 読み込み時の Options 往復検査](docs/persistent_extensions.md) では Lean の `DataValue` と Syntax を直接確認します。
+[式の公開操作](docs/expr_public.md) では atomic / have / arrow、loose bvar、型注釈の処理を確認します。[式の置換と走査](docs/expr_traversal.md) は binders 内の深さ、枝刈り、共有ノードの訪問順を Lean と照合します。
+[型検査の各入口](docs/checker_surface.md) では universe parameter 付き `check`、Prop 判定、Sort の WHNF を C++ と比べます。[ネストした上限](docs/nested_limits.md) は heartbeat の累積と再帰深度の復元を図で説明します。
+[Name と macro scope](docs/local_context_parity.md#name-の構造と-macro-scope) では表示名を文字列分割せず、Lean と同じ Name 木で照合します。
 
 | 図解 | 比較用スクリプト・検査 |
 |---|---|
@@ -27,6 +30,12 @@ Ruby の配列とパターンマッチで、証明項を検査する仕組みを
 | [例外に含まれる情報](docs/exception_payload_parity.md) | [exception_payload_parity_probe.rb](tools/exception_payload_parity_probe.rb)、[回帰テスト](test/exception_payload_parity_test.rb) |
 | [帰納型の例外情報](docs/inductive_payload_parity.md) | [inductive_payload_parity_probe.rb](tools/inductive_payload_parity_probe.rb)、[回帰テスト](test/inductive_payload_parity_test.rb) |
 | [組み込み宣言のメタデータ](docs/builtin_type_metadata.md) | [builtin_type_probe.rb](tools/builtin_type_probe.rb)、[回帰テスト](test/builtin_type_test.rb) |
+| [式の公開操作](docs/expr_public.md) | [expr_public_probe.rb](tools/expr_public_probe.rb)、[C++ 比較](tools/expr_public_native_probe.rb)、[回帰テスト](test/expr_public_test.rb) |
+| [式の置換と走査](docs/expr_traversal.md) | [traversal_parity_probe.rb](tools/traversal_parity_probe.rb)、[ネイティブ比較のビルド](tools/build_traversal_native.ps1)、[回帰テスト](test/expr_traversal_test.rb) |
+| [型検査の各入口](docs/checker_surface.md) | [checker_surface_probe.rb](tools/checker_surface_probe.rb)、[回帰テスト](test/checker_surface_test.rb) |
+| [ネストした上限](docs/nested_limits.md) | [回帰テスト](test/nested_budget_test.rb) |
+| [再帰子の計算境界](docs/recursor_helpers.md) | [Lean との8件比較](tools/inductive_whnf_parity_probe.rb)、[回帰テスト](test/inductive_whnf_parity_test.rb) |
+| [Name と macro scope](docs/local_context_parity.md#name-の構造と-macro-scope) | [local_context_slots_probe.rb](tools/local_context_slots_probe.rb)、[回帰テスト](test/local_context_parity_test.rb) |
 | [読み込み時 Options の往復](docs/persistent_extensions.md) | [round_trip_import_options](tools/olean.rb)、[Lean Options の回帰テスト](test/persistent_extension_test.rb#L260) |
 | [トレース設定と出力](docs/kernel_trace.md) | [Lean との19判定比較](tools/trace_parity_probe.rb)、[C++ と Ruby の出力比較](tools/trace_native_probe.rb)、[回帰テスト](test/trace_test.rb) |
 
@@ -46,7 +55,7 @@ flowchart LR
   F --> H["不一致なら例外"]
 ```
 
-Ruby 版の[コミット `286016796ea63feeee5561b513896f68937e9d22`](https://github.com/stockedge/lean-kernel-ruby/commit/286016796ea63feeee5561b513896f68937e9d22) で Lean 4.37.1 を使い、`ruby tools/module_replay.rb Init --steps=2000000` を実行して終了コード 0 を確認しました。69,422宣言・586モジュールを処理し、67,950件を検査、1,456件を生成済み、12件を前提、4件を組み込みとして扱いました。再帰子616件・計算規則843件・コード生成用の補助名22,854件も記録されています。これは Lean 公式ソース revision `6be762c` を使った過去の実行です。現在の作業ツリーや進行中の新しい実行の結果ではなく、全Lean環境の完全な互換性も示しません。[監査範囲と限界](docs/coverage.md#コミット-2860167-での-init-全体再検査)
+Ruby 版の[コミット `286016796ea63feeee5561b513896f68937e9d22`](https://github.com/stockedge/lean-kernel-ruby/commit/286016796ea63feeee5561b513896f68937e9d22) で Lean 4.37.1 を使い、`ruby tools/module_replay.rb Init --steps=2000000` を実行して終了コード 0 を確認しました。69,422宣言・586モジュールを処理し、67,950件を検査、1,456件を生成済み、12件を前提、4件を組み込みとして扱いました。再帰子616件・計算規則843件・コード生成用の補助名22,854件も記録されています。これは Lean 公式ソースのコミット `6be762c` を使った過去の実行です。現在の作業ツリーや進行中の新しい実行の結果ではなく、全Lean環境の完全な互換性も示しません。[監査範囲と限界](docs/coverage.md#コミット-2860167-での-init-全体再検査)
 
 `MiniLean::Prelude.new` は読みやすい教材用環境です。公式 export を検査して作る環境は `ModuleReplay.checked_environment` で別に構築します。両者は用途と登録宣言が異なるため、教材用の結果を公式宣言の再検査結果として扱いません。
 
@@ -61,6 +70,8 @@ ruby test/all.rb
 ```
 
 デモでは各項の構造、型、計算結果を順に表示します。最後の `type` は `["const", "Nat", []]`、`whnf` は `["nat", 7]` になります。
+
+全テストの履歴として、コミット `3bdc3c0` では 602 runs・3,185 assertions、失敗・エラー・skip なしを確認しました。これは同コミット時点の結果で、現在の作業ツリーの実行結果ではありません。
 
 | 読む順序 | ファイル | 着目点 |
 |---|---|---|
