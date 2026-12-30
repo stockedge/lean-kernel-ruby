@@ -37,13 +37,16 @@ module MiniLean
     include Reduction
 
     # 空の環境では Nat.add という名前だけを根拠に再帰規則を補わない。
-    def initialize(lean_nat: true, nat_max_bytes: NatSize.configured_bytes, module_names: [], module_imports: {}, extensions: [])
+    def initialize(lean_nat: true, nat_max_bytes: NatSize.configured_bytes, module_names: [], module_imports: {}, main_module: "[anonymous]", extensions: [])
+      raise TypeError, "main module must be a name string" unless main_module.is_a?(String)
+
       register_extensions(extensions)
       @module_names = module_names.map { |name| name.dup.freeze }.freeze
       @module_imports = module_imports.to_h do |name, edges|
         rows = edges.map { |target, *flags| [target.dup.freeze, *flags].freeze }
         [name.dup.freeze, rows.freeze]
       end.freeze
+      @main_module = main_module.dup.freeze
       @origins = {}
       @import_visibility = {}
       @exported_proofs = {}

@@ -4,6 +4,23 @@ module MiniLean
   module Environment
     attr_reader :module_names, :module_imports
 
+    # Lean.Environment.mainModule / setMainModule に対応するヘッダー照会。
+    def main_module
+      @main_module
+    end
+
+    # 環境を破壊的に変えず、新しい main module を持つ枝を返す。
+    def set_main_module(name)
+      raise TypeError, "main module must be a name string" unless name.is_a?(String)
+
+      extend_environment { |branch| branch.instance_variable_set(:@main_module, name.dup.freeze) }
+    end
+
+    # Lean.Environment.getModuleIdx? に対応する。header の moduleNames 配列と同じ添字。
+    def module_index_for_module(name)
+      @module_names.rindex(name)
+    end
+
     # Kernel.Environment.constants に対応する名前の一覧。コード生成用の補助名は
     # 含めない。固定した宇宙引数ごとに登録された定数も、名前は一度だけ返す。
     def constant_names
