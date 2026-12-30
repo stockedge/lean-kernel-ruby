@@ -96,7 +96,9 @@ module LimitProbe
       twoArgBeta: call_fn.call(app(first_type, fn, n)),
       bareFn: call_fn.call(fn), taggedFn: call_fn.call(tag.call(fn)),
       doubleTaggedFn: call_fn.call(tag.call(tag.call(fn))),
-      lambda: [fn, id], apply: [n, app(id, z)], let: [n, bind(n, succ, x)],
+                 simpleCombine: [n, app(const("combine"), z, z)],
+                 simpleNatAdd: [n, app(const("Nat.add"), z, z)],
+                 lambda: [fn, id], apply: [n, app(id, z)], let: [n, bind(n, succ, x)],
       shared: [n, twice.call(succ)], nested: [n, twice.call(twice.call(succ))],
       letShared: [n, bind(n, succ, twice.call(succ))],
       body: [fn, lam(n, twice.call(app(const("Nat.succ"), x)))],
@@ -142,7 +144,50 @@ module LimitProbe
     end
     declarations.map do |label, kind, decl|
       measure_cost(k, label, kind, decl)
-    end + recursor_costs + projection_costs + delta_costs + eta_costs + level_costs + numeral_costs + inductive_costs
+    end + heartbeat_cache_costs + recursor_costs + projection_costs + delta_costs + eta_costs + level_costs + numeral_costs + inductive_costs
+  end
+
+  # キャッシュ済み定数、入れ子let、射影を一つの検査式に重ねて測る。
+  def heartbeat_cache_costs
+    k = MiniLean::Prelude.new
+    n = const("Nat")
+    pair_type = const("HeartbeatPair")
+    k.inductive({ "HeartbeatPair" => [sort(1), {
+      "HeartbeatPair.mk" => pi(n, pi(n, pair_type))
+    }] })
+    k.declare("heartbeatAlias", n, app(const("Nat.succ"), nat(0)))
+    alias_value = const("heartbeatAlias")
+    add = ->(left, right) { app(const("Nat.add"), left, right) }
+    succ = ->(value) { app(const("Nat.succ"), value) }
+    pair = ->(left, right) { app(const("HeartbeatPair.mk"), left, right) }
+    field = ->(index, value) { proj("HeartbeatPair", index, value) }
+    nest = ->(value) { add.call(add.call(value, value), add.call(value, value)) }
+    cases = {
+      cacheNestedLet: bind(n, add.call(alias_value, alias_value),
+        bind(n, add.call(var(0), var(0)), add.call(var(0), var(0)), name: "y"), name: "x"),
+      cacheLetProjection: bind(pair_type, pair.call(add.call(alias_value, alias_value), add.call(alias_value, alias_value)),
+        bind(n, field.call(0, var(0)), add.call(var(0), field.call(1, var(1))), name: "x"), name: "p"),
+      cacheProjectionAlias: bind(pair_type, pair.call(alias_value, succ.call(alias_value)),
+        add.call(field.call(0, var(0)), field.call(1, var(0))), name: "p"),
+      cacheSingleProjection: bind(pair_type, pair.call(alias_value, succ.call(alias_value)),
+        field.call(0, var(0)), name: "p"),
+      cacheProjectionSame: bind(pair_type, pair.call(alias_value, succ.call(alias_value)),
+        add.call(field.call(0, var(0)), field.call(0, var(0))), name: "p"),
+      cacheProjectionReuse: bind(pair_type, pair.call(alias_value, succ.call(alias_value)),
+        add.call(add.call(field.call(0, var(0)), field.call(1, var(0))),
+                 add.call(field.call(0, var(0)), field.call(1, var(0)))), name: "p"),
+      cacheBetaProjection: app(lam(pair_type,
+        add.call(field.call(0, var(0)), field.call(1, var(0))), name: "p"),
+        pair.call(add.call(alias_value, alias_value), add.call(alias_value, alias_value))),
+      cacheReusedProjection: bind(pair_type,
+        pair.call(add.call(alias_value, alias_value), add.call(alias_value, alias_value)),
+        add.call(add.call(field.call(0, var(0)), field.call(1, var(0))),
+                 add.call(field.call(0, var(0)), field.call(1, var(0)))), name: "p")
+    }
+    cases.map do |label, value|
+      measure_cost(k, label, :definition,
+                   { name: "beatProbe", type: n, value: value, hint: :opaque })
+    end
   end
 
   def inductive_costs

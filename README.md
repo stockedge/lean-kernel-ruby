@@ -11,6 +11,7 @@ Ruby の配列とパターンマッチで、証明項を検査する仕組みを
 [型推論と型検査の照合](docs/type_checker_parity.md) では、公式 `infer_type` と `check` の違い、依存射影と Prop 消去を比較します。
 [宇宙レベルの照合](docs/levels_parity.md) では、`imax`・`max`・`succ`・parameter の混在式を公式 Lean と比較します。
 [公式カーネル診断](docs/official_diagnostics.md) では、既存のRuby例外と公式 `Kernel.Exception` 表示を切り替えて読めます。
+[heartbeat境界の照合](docs/heartbeat_parity.md) では、共有let・定数展開・射影を含む型検査の消費量を公式Leanと比較します。
 [弱頭簡約と計算予算の図解](docs/whnf_budget.md) では、同じ数値の 3 でも式の作り方で計算量が変わる理由を調べます。
 教材用の `MiniLean::Prelude.new` は [Nat.rec で定義した加算](docs/advanced.md#187-加算の再帰を式として読む) を登録します。
 [公理だけの環境で証明の判定が変わる例](docs/advanced.md#186-加算の型だけでどこまで証明できるか) で違いを確認できます。

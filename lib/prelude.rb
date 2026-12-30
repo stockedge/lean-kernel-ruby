@@ -45,7 +45,11 @@ module MiniLean
           iterate_nat(n, y, x) { |_, sum| app(const("Nat.succ"), sum) }
         end
       end
-      polymorphic("Nat.add", [], pi(n, pi(n, n)), body, hint: 1)
+      # Lean の Nat.add 型に残る kernel annotation。型検査では本体を通常の教育用
+      # 再帰定義のまま使い、引数照合とキャッシュでは注釈付きの型を保持する。
+      borrowed_key = { "str" => { "pre" => "anonymous", "str" => "borrowed" } }
+      borrowed = ["mdata", [[borrowed_key, { "ofBool" => { "v" => true } }]], n]
+      polymorphic("Nat.add", [], pi(borrowed, pi(borrowed, n)), body, hint: 1)
       @textbook_add = true
     end
 

@@ -54,6 +54,12 @@ structure ProbeTypes where
 structure ProbeHolder where
   item : ProbeTypes
 
+structure HeartbeatPair where
+  first : Nat
+  second : Nat
+
+def heartbeatAlias : Nat := Nat.succ 0
+
 axiom probePair : ProbeTypes
 axiom otherPair : ProbeTypes
 axiom IndexedByPair : ProbeTypes → Type
@@ -184,6 +190,51 @@ axiom UnitIndex : UnitAlias → Type
     callFn "twoArgBeta" (mkApp2 firstType fn n),
     callFn "bareFn" fn, callFn "taggedFn" (tag fn), callFn "doubleTaggedFn" (tag (tag fn)),
     ("lambda", fn, id), ("apply", n, mkApp id z), ("let", n, letx succ x),
+    ("simpleCombine", n, mkApp2 (mkConst `combine) z z),
+    ("simpleNatAdd", n, mkApp2 (mkConst ``Nat.add) z z),
+    ("cacheNestedLet", n, mkLet `x n (mkApp2 (mkConst ``Nat.add) (mkConst `heartbeatAlias) (mkConst `heartbeatAlias))
+      (mkLet `y n (mkApp2 (mkConst ``Nat.add) (mkBVar 0) (mkBVar 0))
+        (mkApp2 (mkConst ``Nat.add) (mkBVar 0) (mkBVar 0)))),
+    ("cacheLetProjection", n, mkLet `p (mkConst ``HeartbeatPair)
+      (mkApp2 (mkConst ``HeartbeatPair.mk)
+        (mkApp2 (mkConst ``Nat.add) (mkConst `heartbeatAlias) (mkConst `heartbeatAlias))
+        (mkApp2 (mkConst ``Nat.add) (mkConst `heartbeatAlias) (mkConst `heartbeatAlias)))
+      (mkLet `x n (mkProj ``HeartbeatPair 0 (mkBVar 0))
+        (mkApp2 (mkConst ``Nat.add) (mkBVar 0) (mkProj ``HeartbeatPair 1 (mkBVar 1))))),
+    ("cacheProjectionAlias", n, mkLet `p (mkConst ``HeartbeatPair)
+      (mkApp2 (mkConst ``HeartbeatPair.mk) (mkConst `heartbeatAlias)
+        (mkApp (mkConst ``Nat.succ) (mkConst `heartbeatAlias)))
+      (mkApp2 (mkConst ``Nat.add) (mkProj ``HeartbeatPair 0 (mkBVar 0))
+        (mkProj ``HeartbeatPair 1 (mkBVar 0)))),
+    ("cacheSingleProjection", n, mkLet `p (mkConst ``HeartbeatPair)
+      (mkApp2 (mkConst ``HeartbeatPair.mk) (mkConst `heartbeatAlias)
+        (mkApp (mkConst ``Nat.succ) (mkConst `heartbeatAlias)))
+      (mkProj ``HeartbeatPair 0 (mkBVar 0))),
+    ("cacheProjectionSame", n, mkLet `p (mkConst ``HeartbeatPair)
+      (mkApp2 (mkConst ``HeartbeatPair.mk) (mkConst `heartbeatAlias)
+        (mkApp (mkConst ``Nat.succ) (mkConst `heartbeatAlias)))
+      (mkApp2 (mkConst ``Nat.add) (mkProj ``HeartbeatPair 0 (mkBVar 0))
+        (mkProj ``HeartbeatPair 0 (mkBVar 0)))),
+    ("cacheProjectionReuse", n, mkLet `p (mkConst ``HeartbeatPair)
+      (mkApp2 (mkConst ``HeartbeatPair.mk) (mkConst `heartbeatAlias)
+        (mkApp (mkConst ``Nat.succ) (mkConst `heartbeatAlias)))
+      (mkApp2 (mkConst ``Nat.add)
+        (mkApp2 (mkConst ``Nat.add) (mkProj ``HeartbeatPair 0 (mkBVar 0)) (mkProj ``HeartbeatPair 1 (mkBVar 0)))
+        (mkApp2 (mkConst ``Nat.add) (mkProj ``HeartbeatPair 0 (mkBVar 0)) (mkProj ``HeartbeatPair 1 (mkBVar 0))))),
+    ("cacheBetaProjection", n, mkApp
+      (mkLambda `p .default (mkConst ``HeartbeatPair)
+        (mkApp2 (mkConst ``Nat.add) (mkProj ``HeartbeatPair 0 (mkBVar 0))
+          (mkProj ``HeartbeatPair 1 (mkBVar 0))))
+      (mkApp2 (mkConst ``HeartbeatPair.mk)
+        (mkApp2 (mkConst ``Nat.add) (mkConst `heartbeatAlias) (mkConst `heartbeatAlias))
+        (mkApp2 (mkConst ``Nat.add) (mkConst `heartbeatAlias) (mkConst `heartbeatAlias)))),
+    ("cacheReusedProjection", n, mkLet `p (mkConst ``HeartbeatPair)
+      (mkApp2 (mkConst ``HeartbeatPair.mk)
+        (mkApp2 (mkConst ``Nat.add) (mkConst `heartbeatAlias) (mkConst `heartbeatAlias))
+        (mkApp2 (mkConst ``Nat.add) (mkConst `heartbeatAlias) (mkConst `heartbeatAlias)))
+      (mkApp2 (mkConst ``Nat.add)
+        (mkApp2 (mkConst ``Nat.add) (mkProj ``HeartbeatPair 0 (mkBVar 0)) (mkProj ``HeartbeatPair 1 (mkBVar 0)))
+        (mkApp2 (mkConst ``Nat.add) (mkProj ``HeartbeatPair 0 (mkBVar 0)) (mkProj ``HeartbeatPair 1 (mkBVar 0))))),
     ("shared", n, twice succ), ("nested", n, twice (twice succ)),
     ("letShared", n, letx succ (twice succ)),
     ("body", fn, mkLambda `x .default n (twice (mkApp (mkConst ``Nat.succ) x))),
