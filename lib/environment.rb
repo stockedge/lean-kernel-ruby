@@ -21,7 +21,8 @@ module MiniLean
       @schemes.key?(name) || @types.each_key.any? { |key| key[1] == name }
     end
 
-    # 検査を通過した宣言だけに読み込み元を結び付ける。
+    # 宣言本体と出所は別表で持つ。信頼済み上書きでは定数情報が変わっても
+    # Lean の constants.map₁ に残る import 元 index を維持する。
     def record_module_origin(name, index, visibility: :full, public_type: nil, internal_type: nil)
       validate_module_index(index)
       unless contains_constant?(name)

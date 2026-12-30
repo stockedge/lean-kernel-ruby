@@ -150,11 +150,18 @@ module MiniLean
       end
     end
 
+    def decode_module_records(names, records, label:)
+      unless records.is_a?(Array) && records.size == names.size
+        raise Error, "incomplete #{label} module table"
+      end
+      names.zip(records).to_h.transform_values { |lines| lines.map { |line| JSON.parse(line) } }
+    end
+
     def replay_modules(extensions, roots)
       Dir.mktmpdir("olean-") do |dir|
         target = File.join(dir, "constants.jsonl")
         yield dir, target
-        replay, modules, ir_modules = read_declarations(target, extensions, roots)
+        replay, modules, ir_modules, module_entries_by_level = read_declarations(target, extensions, roots)
         replay.run(compare_metadata: true).each do |name, (status, reason)|
           next if %w[checked assumed generated primitive].include?(status)
           raise Error, "#{name}: #{status} #{reason}"
@@ -162,7 +169,8 @@ module MiniLean
         # 再検査中にフラグを立てると、本物の quotDecl の登録まで省略してしまう。
         replay.checker.send(:finalize_quotient_import, has_imports: !roots.empty?)
         replay.checker.persistent_extensions.reduce(replay.checker) do |env, extension|
-          extension.restore(env, modules, ir_modules: ir_modules)
+          extension.restore(env, modules, ir_modules: ir_modules,
+                            module_entries_by_level: module_entries_by_level)
         end
       end
     end
@@ -170,15 +178,20 @@ module MiniLean
     def read_declarations(target, extensions, roots)
       origins = {}
       header = File.open(target, "rb", &:readline)
-      names, (edges, (records, (ir_records, extras))) = JSON.parse(header, freeze: true)
-      unless names.size == edges.size && names.size == records.size && names.size == ir_records.size
-        raise Error, "incomplete import table"
-      end
+      data = JSON.parse(header, freeze: true)
+      names = data.fetch("names")
+      edges = data.fetch("edges")
+      raise Error, "incomplete import table" unless edges.size == names.size
+      extras = data.fetch("extras")
       # 同名の補助名が複数のモジュールにあれば、先に読み込んだ方を残す。
       extra_origins = {}
       extras.each { |name, index| extra_origins[name] ||= index }
-      modules = names.zip(records).to_h.transform_values { |lines| lines.map { |line| JSON.parse(line) } }
-      ir_modules = names.zip(ir_records).to_h.transform_values { |lines| lines.map { |line| JSON.parse(line) } }
+      modules = decode_module_records(names, data.fetch("entries"), label: "default")
+      module_entries_by_level = {
+        exported: decode_module_records(names, data.fetch("exportedEntries"), label: "exported"),
+        server: decode_module_records(names, data.fetch("serverEntries"), label: "server")
+      }
+      ir_modules = decode_module_records(names, data.fetch("irEntries"), label: "IR")
       # 公開経路だけをたどる。import all は内部で読める範囲だけを広げる。
       dependencies = names.zip(edges).to_h
       # 例として入力の 007 と公式出力の «007» は同じ文字列成分を指す。
@@ -198,7 +211,7 @@ module MiniLean
       replay = ModuleReplay.new(entries, module_names: names, module_imports: dependencies,
                                 origins: origins, extra_origins: extra_origins,
                                 preserve_levels: true, extensions: extensions)
-      [replay, modules, ir_modules]
+      [replay, modules, ir_modules, module_entries_by_level]
     end
 
     def bridge(dir, *args, paths:)

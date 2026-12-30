@@ -37,6 +37,22 @@ private def member (safety : DefinitionSafety) (value : Expr) : DefinitionVal :=
   let env := empty.toKernelEnv
   IO.println s!"IMPORT missingEq {(env.addDeclCore 0 1000 .quotDecl none).isOk} {(env.addDeclWithoutChecking .quotDecl).isOk} false"
 
+-- 定数表は新しい値に置き換わるが、import 元の module index は別表に残る。
+#eval show CoreM Unit from do
+  let env ← getEnv
+  let name := `Nat.zero
+  let before := env.find? name
+  let owner := env.getModuleIdxFor? name
+  let replacement := Declaration.axiomDecl {
+    name, levelParams := [], type := mkConst ``Bool, isUnsafe := false}
+  let .ok direct := env.toKernelEnv.addDeclWithoutChecking replacement | throwError "kernel overwrite failed"
+  let .ok next := env.addDeclCore 0 1000 replacement none false | throwError "overwrite failed"
+  let directAfter := direct.find? name
+  let after := next.find? name
+  let kernelAfter := next.toKernelEnv.find? name
+  IO.println s!"OVERWRITE {before.isSome} {directAfter.any (·.type == mkConst ``Bool)} {owner == next.getModuleIdxFor? name}"
+  IO.println s!"OVERWRITE_VIEW {after.any (·.type == mkConst ``Bool)} {kernelAfter.any (·.type == mkConst ``Bool)}"
+
 -- 宣言内の直接参照と、既存の型を比較するための展開を分けて観察する。
 #eval show CoreM Unit from do
   let base := (← getEnv).toKernelEnv

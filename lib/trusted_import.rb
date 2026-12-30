@@ -41,6 +41,11 @@ module MiniLean
       @values.delete_if { |key, _| key[1] == name }
       [@priorities, @restrictions, @hidden_values, @family_details,
        @recursors, @records, @projections, @containers].each { |table| table.delete(name) }
+      # 新しい宣言に合わせて可視性と署名を更新する。Lean の getModuleIdxFor? は
+      # 定数の置換後も import 済みの map₁ を参照するため、@origins は維持する。
+      [@import_visibility, @public_types, @internal_types, @exported_proofs].each do |table|
+        table.delete(name)
+      end
       @declaration_kinds[name] = kind
       @declaration_groups.delete(name)
       remember_group(name, all)

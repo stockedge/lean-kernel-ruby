@@ -36,6 +36,10 @@ module PersistentExtensionProbe
         let child := wordCounter.addEntry (wordCounter.setState env inherited) "ruby"
         let (total, n) := wordCounter.getState child
         IO.println (toJson #[parts.exported, parts.server, parts.private, #[total, n]]).compress
+        let idx := (env.getModuleIdx? `Notes).get!
+        for (label, level) in #[("exported", OLeanLevel.exported),
+                                ("server", OLeanLevel.server), ("private", OLeanLevel.private)] do
+          IO.println (toJson (label, rubyEntries.getModuleEntries env idx level)).compress
         let rows := rubyEntries.getModuleIREntries env (env.getModuleIdx? `Notes).get!
         IO.println (toJson rows).compress
         for row in rubyEntries.getModuleEntries env (env.getModuleIdx? `Notes).get! do
@@ -71,27 +75,49 @@ module PersistentExtensionProbe
       values = levels.map { |level| { "key" => level.to_s } }
       levels.zip(values).each { |level, value| env = ext.add_entry(env, value, visibility: level) }
       path = MiniLean::Olean.write(env, File.join(dir, "Notes.olean"), module_name: "Notes", exports: {})
-      native = native_rows(dir)
+      native = native_rows(dir, level: :server)
       public_rows, server_rows, private_rows, child_state = native.shift
-      ir_by_level = { exported: native.shift.map { |line| JSON.parse(line) } }
+      native_by_level = native.shift(3).to_h do |label, lines|
+        [label.to_sym, lines.map { |line| JSON.parse(line) }]
+      end
+      expected_by_level = native_by_level.transform_values do |rows|
+        rows.filter_map { |row| row[2] if row[0] == "Demo" }
+      end
+      ir_rows = native.shift.map { |line| JSON.parse(line) }
+      ir_values = ir_rows.filter_map { |row| row[2] if row[0] == "Demo" }
       raise "native extension mismatch" unless native == [["Demo", "exported", values.first]]
+      raise "unexpected API level mapping" unless expected_by_level == {
+        exported: values.take(1), server: values.take(2), private: values.take(2)
+      }
+      raise "unexpected server environment IR entries" unless ir_values == values.take(1)
 
       reader = MiniLean::PersistentEnvExtension.new("Demo")
       levels.each_with_index do |level, i|
-        if level != :exported
-          native_level = native_rows(dir, level: level)
-          native_level.shift
-          ir_by_level[level] = native_level.shift.map { |line| JSON.parse(line) }
-        end
-        expected_ir = ir_by_level.fetch(level)
-        expected_ir_values = expected_ir.filter_map { |row| row[2] if row[0] == "Demo" }
         env = MiniLean::Olean.read(path, view: level, extensions: [reader, count])
         expected = [public_rows, server_rows, private_rows].fetch(i)
-        raise "counter export" unless count.get_module_entries(env, "Notes") == expected
+        raise "counter export" unless count.get_module_entries(env, "Notes", level: :selected) == expected
         raise "counter import" unless count.get_state(env) == { total: expected.sum, local: 0 }
-        raise "unexpected #{level} entries" unless reader.get_module_entries(env, "Notes") == values.take(i + 1)
+        unless reader.get_module_entries(env, "Notes", level: :selected) == values.take(i + 1)
+          raise "unexpected selected #{level} entries"
+        end
+        expected_default = level == :private ? values : values.take(1)
+        unless reader.get_module_entries(env, "Notes") == expected_default
+          raise "unexpected default exported entries at #{level}"
+        end
+        expected_ir_values = level == :private ? values : values.take(1)
         unless reader.get_module_ir_entries(env, "Notes") == expected_ir_values
-          raise "unexpected #{level} IR entries: expected #{expected_ir_values.inspect}, got #{reader.get_module_ir_entries(env, "Notes").inspect}"
+          raise "unexpected #{level} IR entries"
+        end
+        current_level_entries = case level
+                                when :exported then { exported: values.take(1), server: values.take(1), private: values.take(1) }
+                                when :server then expected_by_level
+                                when :private then { exported: values, server: values, private: values }
+                                end
+        %i[exported server private].each do |entry_level|
+          expected_level = current_level_entries.fetch(entry_level)
+          unless reader.get_module_entries(env, "Notes", level: entry_level) == expected_level
+            raise "unexpected #{level} environment at #{entry_level}"
+          end
         end
       end
       child = reader.add_entry(env, "child")

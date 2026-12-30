@@ -190,15 +190,25 @@ private unsafe def fileDataExtras (source : System.FilePath) (parts : Array (Mod
 -- 内部用の宣言を再検査する場合も、各モジュールの公開表を個別に参照する。
 private unsafe def dump (target : String) (names : Array Name) (parts : Array ModuleData)
     (extras : Array (String × Nat))
+    (exportedEntries serverEntries : Array (Array String))
     (irEntries : Array (Array String))
     (surface : Option ModuleData := none) : IO Unit := do
   unless names.size == parts.size do throw <| IO.userError "module table size mismatch"
-  unless names.size == irEntries.size do throw <| IO.userError "IR module table size mismatch"
+  unless names.size == exportedEntries.size && names.size == serverEntries.size && names.size == irEntries.size do
+    throw <| IO.userError "extension module table size mismatch"
   IO.FS.withFile target .write fun out => do
     let edges := parts.map fun part => part.imports.map fun i =>
       Json.arr #[toJson (exportName i.module), toJson i.isExported, toJson i.importAll, toJson i.isMeta]
     let entries := parts.map readRubyEntries
-    out.putStrLn (toJson (names.map exportName, (edges, (entries, (irEntries, extras))))).compress
+    out.putStrLn (Json.mkObj [
+      ("names", toJson (names.map exportName)),
+      ("edges", toJson edges),
+      ("entries", toJson entries),
+      ("exportedEntries", toJson exportedEntries),
+      ("serverEntries", toJson serverEntries),
+      ("irEntries", toJson irEntries),
+      ("extras", toJson extras)
+    ]).compress
     for part in parts, name in names, idx in [:names.size] do
       let mut access : NameMap String := {}
       if part.isModule then
@@ -223,9 +233,14 @@ unsafe def load (target view : String) : IO Unit := do
   let roots ← readRoots (target ++ ".roots")
   let level ← viewOf view
   let env ← loadImports roots level
+  let exportedEntries := env.header.moduleNames.mapIdx fun idx _ =>
+    rubyEntries.getModuleEntries env idx .exported
+  let serverEntries := env.header.moduleNames.mapIdx fun idx _ =>
+    rubyEntries.getModuleEntries env idx .server
   let irEntries := env.header.moduleNames.mapIdx fun idx _ =>
     rubyEntries.getModuleIREntries env idx
-  dump target env.header.moduleNames env.header.moduleData (importedExtras env) irEntries
+  dump target env.header.moduleNames env.header.moduleData (importedExtras env)
+    exportedEntries serverEntries irEntries
 
 unsafe def read (source target moduleName view : String) : IO Unit := do
   let mod ← IO.ofExcept (Json.parse moduleName >>= nameOf)
@@ -247,8 +262,13 @@ unsafe def read (source target moduleName view : String) : IO Unit := do
   let extras := importedExtras deps ++ localNames.map (fun name => (exportName name, names.size))
   let importedIR := names.mapIdx fun idx _ => rubyEntries.getModuleIREntries deps idx
   let irEntries := importedIR.push (readRubyIREntries sourceIR)
+  let moduleBase := if level == .private then data else (parts[0]?.map Prod.fst).getD data
+  let moduleServer := if level == .server then data else moduleBase
+  let exportedEntries := names.mapIdx fun idx _ => rubyEntries.getModuleEntries deps idx .exported
+  let serverEntries := names.mapIdx fun idx _ => rubyEntries.getModuleEntries deps idx .server
   dump target (names.push mod) (deps.header.moduleData.push data)
-    extras irEntries (parts[0]?.map Prod.fst)
+    extras (exportedEntries.push (readRubyEntries moduleBase))
+    (serverEntries.push (readRubyEntries moduleServer)) irEntries (parts[0]?.map Prod.fst)
 
 end RubyModule
 

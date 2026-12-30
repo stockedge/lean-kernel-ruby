@@ -59,6 +59,26 @@ class PersistentExtensionTest < Minitest::Test
     assert_equal ["ordinary", "local"], @notes.entries(changed)
   end
 
+  def test_module_entries_can_select_official_levels_in_one_environment
+    env = @notes.restore(@base,
+      { "Parent" => [["Notes", "server", "legacy-selected"]] },
+      module_entries_by_level: {
+        exported: { "Parent" => [["Notes", "exported", "public"]] },
+        server: { "Parent" => [["Notes", "server", "server"], ["Notes", "private", "private"]] }
+      })
+
+    assert_equal ["public"], @notes.get_module_entries(env, "Parent")
+    assert_equal ["legacy-selected"], @notes.get_module_entries(env, "Parent", level: :selected)
+    assert_equal ["public"], @notes.get_module_entries(env, "Parent", level: :exported)
+    assert_equal ["server", "private"], @notes.get_module_entries(env, "Parent", level: :server)
+    assert_equal ["server", "private"], @notes.get_module_entries(env, "Parent", level: :private)
+    assert_raises(ArgumentError) { @notes.get_module_entries(env, "Parent", level: :unknown) }
+
+    changed = @notes.set_state(env, [[:exported, "local"]])
+    assert_equal ["public"], @notes.get_module_entries(changed, "Parent", level: :exported)
+    assert_equal ["server", "private"], @notes.get_module_entries(changed, "Parent", level: :server)
+  end
+
   def test_custom_callbacks_receive_module_boundaries_and_frozen_state
     ext = MiniLean::CustomPersistentExtension.new("Sizes",
       initial: [], track_gen: true,

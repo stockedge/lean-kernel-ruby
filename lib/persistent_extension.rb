@@ -30,8 +30,14 @@ module MiniLean
       modify_state(env, **options) { |state| state + [[visibility, value]] }
     end
 
-    def get_module_entries(env, source)
-      imported_records(env).fetch(source, []).map(&:last)
+    def get_module_entries(env, source, level: :exported)
+      rows = case level
+             when :exported then module_entries_by_level(env).fetch(:exported, imported_records(env))
+             when :server, :private then module_entries_by_level(env).fetch(:server, imported_records(env))
+             when :selected then imported_records(env)
+             else raise ArgumentError, "invalid module entry level"
+             end
+      rows.fetch(source, []).map(&:last)
     end
 
     # Lean ではインタプリタ用 IR の記録を通常の拡張状態と分けて保持する。
@@ -58,10 +64,18 @@ module MiniLean
       end
     end
 
-    def restore(env, modules, ir_modules: {})
+    def restore(env, modules, ir_modules: {}, module_entries_by_level: {})
       imported = restore_module_records(modules)
       ir_imported = restore_module_records(ir_modules)
-      data = snapshot({ imported: imported, ir_imported: ir_imported })
+      unless module_entries_by_level.is_a?(Hash) &&
+          module_entries_by_level.keys.all? { |level| %i[exported server].include?(level) }
+        raise ArgumentError, "expected exported and server module entry tables"
+      end
+      level_records = module_entries_by_level.to_h do |level, rows|
+        [level, restore_module_records(rows)]
+      end
+      data = snapshot({ imported: imported, ir_imported: ir_imported,
+                        module_entries_by_level: level_records })
       state = add_imported(data.fetch(:imported).values.map { |rows| rows.map(&:last).freeze }.freeze)
       entry = Entry.new(snapshot(data.merge(state: state)), initial_entry.generation)
       env.extend_environment { |branch| branch.send(:write_extension, self, entry, entry) }
@@ -73,6 +87,7 @@ module MiniLean
     def add_imported(_modules) = initial_state
     def imported_records(env) = env.extension_entry(self, mode: @mode).state.fetch(:imported)
     def ir_imported_records(env) = env.extension_entry(self, mode: @mode).state.fetch(:ir_imported, {})
+    def module_entries_by_level(env) = env.extension_entry(self, mode: @mode).state.fetch(:module_entries_by_level, {})
 
     def restore_module_records(modules)
       raise ArgumentError, "expected module records" unless modules.is_a?(Hash)

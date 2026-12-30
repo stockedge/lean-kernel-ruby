@@ -168,6 +168,35 @@ Ruby の `restore` に `ir_modules:` を直接渡す場合、呼び出し側が�
 通常 entries から推測して補うこともしません。空の登録済みモジュールと記録のないモジュールは、
 どちらも公式 API と同じく空配列になります。拡張自体が環境に登録されていない場合は通常の状態参照と同様にエラーです。
 
+## `getModuleEntries` の level
+
+公式の `getModuleEntries` は `level := .exported` のとき `env.base.private.extensions` を読みます。
+`:server` と `:private` はどちらも `env.serverBaseExts` を読みます。どの記録がその配列に入るかは
+環境の import 範囲で決まります。たとえば server 範囲の環境では exported は公開表、server と
+private は server 表を返します。private 範囲で取り込んだ環境では serverBaseExts も private の
+main 表を使うため、server と private の結果は同じです。
+
+Ruby でも `get_module_entries(env, module, level: ...)` で同じ環境の表を選べます。
+公式 Lean API と同じく、Ruby も level 省略時は `:exported` を使います。
+`Olean.read` が選んだ単一の表を読む従来動作が必要な場合は `level: :selected` を指定します。
+直接 `restore` する場合は `module_entries_by_level: { exported: ..., server: ... }` に公式 API から
+得たモジュール記録を渡します。`:private` は `:server` と同じ表を参照します。
+
+```mermaid
+flowchart LR
+  E["同じ Environment"] --> X["extensions の imported entries"]
+  E --> S["serverBaseExts の imported entries"]
+  L1["省略 / level: exported"] -->|読む| X
+  L2["level: server"] -->|読む| S
+  L3["level: private"] -->|読む| S
+  X --> R1["get_module_entries"]
+  S --> R2["get_module_entries"]
+```
+
+`tools/persistent_extension_probe.rb` は一つの Lean 環境に対して3つの level を指定し、公式 API の
+実測結果を Ruby の3つの呼び出しと照合します。通常の `.olean` の exported/server/private 表を
+読み分けるテストも行います。
+
 ## 実装を追う順番
 
 1. [Ruby の状態管理](../lib/persistent_extension.rb) で、追加と復元が更新する欄を見比べます。

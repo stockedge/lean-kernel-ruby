@@ -107,4 +107,9 @@ class TrustedImportTest < Minitest::Test
     assert_includes rows, "IMPORT inductive false false false"
     assert_includes rows, "IMPORT missingEq false false false"
   end
+
+  def test_unchecked_overwrite_replaces_declaration_metadata_but_keeps_import_owner
+    assert_equal ["OVERWRITE true true true", "OVERWRITE_METADATA true true", "OVERWRITE_PROOF true"],
+                 TrustedImportProbe.overwrite_cases
+  end
 end

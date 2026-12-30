@@ -63,13 +63,49 @@ module TrustedImportProbe
     end
   end
 
+  def overwrite_cases
+    env = MiniLean::Checker.new(module_names: ["Imported"])
+    env.declare("x", sort(1))
+    env.record_module_origin("x", 0, visibility: :full,
+                             public_type: sort(1), internal_type: sort(1))
+    env.declare("hidden", sort(1))
+    env.record_module_origin("hidden", 0, visibility: :hidden)
+    replaced = env.add_decl_without_checking(:axiom, name: "x", type: sort(2))
+    hidden = replaced.add_decl_without_checking(:definition, name: "hidden", type: sort(2), value: nat(0))
+    theorem_env = MiniLean::Checker.new(module_names: ["Imported"])
+    theorem_env.declare("P", sort(0))
+    claim = const("P")
+    %w[p q r].each { |name| theorem_env.declare(name, claim) }
+    theorem_env.theorem("t", claim, const("p"), alternatives: [const("q")], exported_alternative: 0)
+    theorem_env.record_module_origin("t", 0, visibility: :full, public_type: claim, internal_type: claim)
+    replaced_theorem = theorem_env.add_decl_without_checking(:theorem, name: "t", type: claim, value: const("r"))
+    ["OVERWRITE #{env.find_constant('x') != nil} " \
+     "#{replaced.find_constant('x').type == sort(2)} " \
+     "#{replaced.module_name_for('x') == 'Imported'}",
+     "OVERWRITE_METADATA #{hidden.exported_constant?('hidden')} " \
+     "#{hidden.find_exported_constant('hidden')&.type == sort(2)}",
+     "OVERWRITE_PROOF #{replaced_theorem.find_exported_constant('t')&.value == const('r')}"]
+  end
+
   def compare
     out, status = Open3.capture2e("lean", File.join(__dir__, "TrustedImport.lean"))
     abort out unless status.success?
     official = out.lines.grep(/^(IMPORT|ACCESS) /).map(&:strip)
+    replacement = out.lines.grep(/^OVERWRITE /).map(&:strip)
+    view = out.lines.grep(/^OVERWRITE_VIEW /).map(&:strip)
     ruby = cases + access_cases
     abort "Lean only: #{official - ruby}, Ruby only: #{ruby - official}" unless official == ruby
+    ruby_overwrite = overwrite_cases
+    expected = ["OVERWRITE true true true", "OVERWRITE_METADATA true true", "OVERWRITE_PROOF true"]
+    abort "Ruby overwrite mismatch: #{ruby_overwrite} != #{expected}" unless ruby_overwrite == expected
+    unless replacement == [ruby_overwrite.first]
+      abort "Lean/Ruby overwrite mismatch: #{replacement} != #{ruby_overwrite.first}"
+    end
+    expected_view = ["OVERWRITE_VIEW false true"]
+    abort "Lean lookup mismatch: #{view} != #{expected_view}" unless view == expected_view
+    puts ruby_overwrite
     puts official
+    puts view
   end
 end
 

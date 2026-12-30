@@ -2386,6 +2386,26 @@ flowchart TD
 たとえば `IMPORT duplicate false true true` は、通常は拒否、検査省略なら受理、
 同名の定義のうち最後に渡した本体 0 が残った、という意味だ。
 
+同名上書きでは、宣言の情報と import 元の番号を別々に扱う。
+公式カーネルの `constants.insert` は新しい定数情報を返す環境に登録する一方、
+`getModuleIdxFor?` は import した `constants.map₁` を調べるため、置換前の所属先が残る。
+Lean 4.37.1 の比較では `OVERWRITE true true true` となり、元の名前が存在したこと、
+カーネル側で新しい型に置き換わったこと、import 元 index が保持されたことを示す。
+Ruby 側も本体・型・公開用の別型・可視性を新しい宣言に合わせて更新し、所属先だけを保持する。
+
+```mermaid
+flowchart TD
+  A["Imported の x と所属 index 0"] --> B["信頼済み入口で x を再登録"]
+  B --> C["定数表: 新しい型・本体"]
+  B --> D["import 表: index 0 を保持"]
+  C --> E["Ruby の公開/内部型と可視性を初期化"]
+  D --> F["module_name_for(x) は Imported"]
+```
+
+比較用コードでは高レベル `Environment.find?` と `toKernelEnv.find?` も別々に出力する。
+実測では前者は以前の値を返し、後者は置き換え後の値を返す。この差を含め、
+再検査用 Ruby 環境の照会は公式カーネル環境の定数表に合わせている。
+
 ## 67. 宣言を一つ加えた新しい環境を返す
 
 公式の Kernel.Environment.addDeclCore に対応する入口が
