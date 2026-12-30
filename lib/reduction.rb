@@ -18,7 +18,8 @@ module MiniLean
         term = body
       end
       # 束縛を開いた教材用の local も、値を持たない局所変数。
-      return term if %w[sort pi nat str local].include?(term.first)
+      # 未解決のメタ変数もここでは停止する。型検査での拒否は infer が担当する。
+      return term if %w[sort pi nat str local mvar].include?(term.first)
       return term if term.first == "var" && !ctx[term[1]].is_a?(Context::LocalDefinition)
       return term if term.first == "fvar" && !@locals[term]&.at(1)
 

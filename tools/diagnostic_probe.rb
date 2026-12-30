@@ -211,6 +211,39 @@ module DiagnosticProbe
     end
   end
 
+  def whnf_budget_cases
+    checker = MiniLean::Checker.new
+    hole = ["mvar", :hole]
+    prop = sort(0)
+    identity = lam(prop, var(0))
+    numeral = app(const("OfNat.ofNat", 0), const("Nat"), nat(3), app(const("instOfNatNat"), nat(3)))
+    terms = {
+      hole: hole, annotated: ["mdata", {}, hole], sort: prop, pi: pi(prop, prop),
+      bound: var(0), free: ["fvar", :x], nat: nat(3), ofNat: numeral, string: string("abc"),
+      lambda: identity, beta: app(identity, hole), const: const("Unknown"),
+      let: bind(prop, hole, var(0)), projection: proj("Box", 0, hole)
+    }
+    terms.map do |name, term|
+      # スレッド全体のカウンタを変更せず、使い切った予算だけを再現する。
+      checker.with_limits(max_heartbeats: 1, counter: MiniLean::Budget::Counter.new(1)) do
+        expected = term.first == "mdata" ? term.last : term
+        result = checker.kernel_whnf(term) == expected ? "same" : "changed"
+        "#{name} #{result}"
+      end
+    rescue MiniLean::HeartbeatExceeded
+      "#{name} timeout"
+    end
+  end
+
+  def compare_whnf_budget
+    out, status = Open3.capture2e("lean", "--run", File.join(__dir__, "WhnfBudget.lean"))
+    abort out unless status.success?
+    expected = out.lines.map(&:strip)
+    actual = whnf_budget_cases
+    abort "whnf budget: #{expected - actual} vs #{actual - expected}" unless actual == expected
+    puts "WHNF budget: #{actual.size} cases"
+  end
+
   def hole_cases
     k = MiniLean::Prelude.new
     u = [:mvar, "hole"]
@@ -234,6 +267,7 @@ module DiagnosticProbe
   end
 
   def compare
+    compare_whnf_budget
     out, status = Open3.capture2e("lean", File.join(__dir__, "Diagnostics.lean"))
     abort out unless status.success?
     expected_order = out.lines.grep(/^ORDER /).map(&:strip)

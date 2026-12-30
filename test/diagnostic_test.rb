@@ -10,6 +10,13 @@ require_relative "../tools/nat_size_probe"
 class DiagnosticTest < Minitest::Test
   include MiniLean::Terms
 
+  def test_whnf_with_exhausted_budget
+    same = %w[hole annotated sort pi bound free nat string]
+    timeout = %w[ofNat lambda beta const let projection]
+    expected = same.map { |name| "#{name} same" } + timeout.map { |name| "#{name} timeout" }
+    assert_equal expected.sort, DiagnosticProbe.whnf_budget_cases.sort
+  end
+
   def test_prop_checks_skip_normalization_of_the_discarded_imax_branch
     checker = MiniLean::Checker.new
     checker.polymorphic("P", [], sort([:imax, [:max, 1, 2], 0]))
