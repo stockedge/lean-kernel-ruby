@@ -28,6 +28,10 @@ axiom probeStruct : ProbeStruct
     ("extra", mkAppN natPrefix #[zero, zero], mkApp zero zero),
     ("k", trueRec, zero),
     ("eta", structRec, mkProj ``ProbeStruct 0 (mkConst ``probeStruct)),
+    ("major-projection", mkApp natPrefix (mkProj ``ProbeStruct 0
+      (mkApp (mkConst ``ProbeStruct.mk) (mkRawNatLit 1))), zero),
+    ("stuck-projection", mkApp natPrefix (mkProj ``ProbeStruct 0 (mkConst ``probeStruct)),
+      mkApp natPrefix (mkProj ``ProbeStruct 0 (mkConst ``probeStruct))),
     ("stuck", mkApp natPrefix (mkConst ``stuckNat), mkApp natPrefix (mkConst ``stuckNat))
   ]
   for (label, term, expected) in cases do

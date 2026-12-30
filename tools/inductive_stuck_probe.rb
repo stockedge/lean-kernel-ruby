@@ -96,6 +96,10 @@ module InductiveStuckProbe
       extra: [app(rec, zero, zero), app(zero, zero)],
       k: [true_rec, zero],
       eta: [struct_rec, proj("ProbeStruct", 0, const("probeStruct"))],
+      "major-projection": [app(rec, proj("ProbeStruct", 0,
+        app(const("ProbeStruct.mk"), nat(1)))), const("Nat.zero")],
+      "stuck-projection": [app(rec, proj("ProbeStruct", 0, const("probeStruct"))),
+        app(rec, proj("ProbeStruct", 0, const("probeStruct")))],
       stuck: [app(rec, const("stuckNat")), app(rec, const("stuckNat"))]
     }
     cases.map do |label, (term, expected)|

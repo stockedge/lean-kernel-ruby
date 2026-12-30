@@ -15,7 +15,7 @@ ruby = capture!(RbConfig.ruby, "tools/inductive_stuck_probe.rb")
 
 parse_whnf = lambda do |output, source|
   output.lines.filter_map do |line|
-    match = line.match(/^IWHNF (\w+) (true|false)$/)
+    match = line.match(/^IWHNF ([\w.-]+) (true|false)$/)
     [match[1], match[2]] if match
   end.to_h.tap do |rows|
     raise "#{source} emitted no IWHNF rows" if rows.empty?
