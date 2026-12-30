@@ -53,7 +53,7 @@ module MiniLean
     def same_head?(f, g)
       return true if f.equal?(g)
       return false unless f[1] == g[1] && f[2].size == g[2].size
-      f[2].zip(g[2]).all? { |u, v| Levels.equal?(u, v) }
+      f[2].zip(g[2]).all? { |u, v| Levels.equal?(u, v, budget: @budget) }
     end
 
     # レコードから関数を取り出せるなら、反対側の定義をまだ展開しない。

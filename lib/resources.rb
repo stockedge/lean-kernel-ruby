@@ -137,6 +137,12 @@ module MiniLean
       raise HeartbeatExceeded, "deterministic timeout" if @max_steps.positive? && total > @max_steps
     end
 
+    # Some Lean check_system sites request stack/memory checks without checking
+    # cancellation or heartbeat. Level equivalence uses this memory-only path.
+    def check_memory_only
+      check_memory
+    end
+
     def enter
       raise DepthExceeded, "deep recursion detected" if @max_depth.positive? && @depth >= @max_depth
       tick

@@ -8,6 +8,13 @@ opaque kernelLevelNormalize (level : @& Level) : Level
 @[extern "lean_ruby_kernel_level_relations"]
 opaque kernelLevelRelations (left right : @& Level) : UInt8
 
+@[extern "lean_ruby_kernel_level_equiv_over_heartbeat_limit"]
+opaque kernelLevelEquivOverHeartbeatLimit (left right : @& Level) : UInt8
+
+@[extern "lean_ruby_kernel_expr_defeq_with_heartbeat_limit"]
+opaque kernelExprDefEqWithHeartbeatLimit
+  (env : @& Kernel.Environment) (left right : @& Expr) (maxHeartbeat : UInt64) : UInt8
+
 private partial def encodeLevel : Level → Json
   | .zero => toJson (0 : Nat)
   | .succ u => Json.arr #[.str "succ", encodeLevel u]
@@ -54,6 +61,15 @@ unsafe def main : IO Unit := do
   levels := levels.push (.imax u .one) |>.push (mkLevelIMax' u .one)
 
   let env ← mkEmptyEnvironment
+  let budgetedAxiom : Declaration := .axiomDecl {
+    name := `Budgeted
+    levelParams := [`u]
+    type := mkSort (.succ u)
+    isUnsafe := false
+  }
+  let .ok env := env.addDeclCore 1000 1000 budgetedAxiom none false
+    | throw <| IO.userError "could not install Budgeted test axiom"
+  let kernelEnv := env.toKernelEnv
   let mut result := #[]
   for a in levels do
     let mut pairs := #[]
@@ -67,3 +83,15 @@ unsafe def main : IO Unit := do
     result := result.push <| Json.arr #[encodeLevel a, encodeLevel a.normalize,
       encodeLevel (kernelLevelNormalize a), .arr pairs]
   IO.println ("LEVELPARITY " ++ (Json.arr result).compress)
+  IO.println s!"LEVELBUDGET same {kernelLevelEquivOverHeartbeatLimit u u}"
+  IO.println s!"LEVELBUDGET raw-imax-smart-max {kernelLevelEquivOverHeartbeatLimit (Level.imax u .one) (mkLevelIMax' u .one)}"
+  let rawMax := Level.max u .zero
+  let sortLeft := mkSort rawMax
+  let sortRight := mkSort u
+  let constLeft := mkConst `Budgeted [rawMax]
+  let constRight := mkConst `Budgeted [u]
+  for limit in [1, 2, 3, 4, 5, 6] do
+    let sortResult := kernelExprDefEqWithHeartbeatLimit kernelEnv sortLeft sortRight limit
+    let constResult := kernelExprDefEqWithHeartbeatLimit kernelEnv constLeft constRight limit
+    IO.println s!"LEVELDEFBUDGET sort {limit} {sortResult}"
+    IO.println s!"LEVELDEFBUDGET const {limit} {constResult}"

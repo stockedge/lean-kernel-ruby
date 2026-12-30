@@ -269,7 +269,7 @@ module MiniLean
       indices, result = telescope(rest) { |part| whnf(part) }
       reject(:typeExpected, "expected a type", term: result) unless result.first == "sort"
       level = result.last
-      if expected_level && !Levels.equal?(level, expected_level)
+      if expected_level && !Levels.equal?(level, expected_level, budget: @budget)
         raise Error, "mutually inductive types must live in the same universe"
       end
       [indices, level]

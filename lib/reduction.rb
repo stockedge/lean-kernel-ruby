@@ -136,7 +136,7 @@ module MiniLean
         # 同じリテラルなら構造比較で既に成功している。
         return false
       in [["sort", u], ["sort", v]]
-        return Levels.equal?(u, v)
+        return Levels.equal?(u, v, budget: @budget)
       in [[tag, d, x, *], [^tag, e, y, *]] if %w[lam pi].include?(tag)
         return compare_binders(left, right, ctx)
       in [["mdata", _, x], ["mdata", _, y]]
@@ -216,7 +216,7 @@ module MiniLean
       return unit_types if unit_types
       case [a, b]
       in [["sort", u], ["sort", v]]
-        Levels.equal?(u, v)
+        Levels.equal?(u, v, budget: @budget)
       in [[tag, d, x, *], [^tag, e, y, *]] if %w[lam pi].include?(tag)
         compare_binders(a, b, ctx)
       else false
@@ -241,13 +241,14 @@ module MiniLean
         when :compare
           unless a.first == b.first && %w[pi lam mdata].include?(a.first)
             # f (fun x => f (fun y => ...)) では、適用の比較から再びここに戻る。
-            # 束縛を抜けるところで戻り先を保存し、Ruby のスタックだけを分ける。
+            # equal_terms? が is_def_eq_core 相当の system check を行う。
             matched = @comparisons.with_comparison_branch { equal_terms?(a, b, context) }
             return false unless matched
             next
           end
 
-          # equal_terms? の呼び出し一回分。注釈も深さを一段使う。
+          # ここへ来た binder/domain または metadata の pair は Lean の
+          # 再帰 is_def_eq 呼び出しに対応するため、inline で一回進める。
           depth = @budget&.depth
           @budget&.enter
           if @comparisons.known_equal?(a, b, context)

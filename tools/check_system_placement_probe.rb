@@ -64,10 +64,6 @@ module CheckSystemPlacementProbe
     end.value
   end
 
-  def status_code(status)
-    { ok: 0, error: 1, timeout: 2, interrupted: 3, depth: 4 }.fetch(status)
-  end
-
   def ruby_defeq_rows
     checker = MiniLean::Prelude.new
     sort = ["sort", 0]

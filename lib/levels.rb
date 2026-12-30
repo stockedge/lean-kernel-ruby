@@ -326,7 +326,12 @@ module MiniLean
       true
     end
 
-    def equal?(a, b) = same_tree?(a, b) || same_tree?(normal(a), normal(b))
+    # C++ level::is_equivalent calls check_system("level constraints") before
+    # comparing. That overload checks stack/memory, not heartbeat/cancellation.
+    def equal?(a, b, budget: nil)
+      budget&.check_memory_only
+      same_tree?(a, b) || same_tree?(normal(a), normal(b))
+    end
 
     def leq?(left, right)
       normalized = {}.compare_by_identity

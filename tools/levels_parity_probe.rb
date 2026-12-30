@@ -2,6 +2,7 @@
 
 require "json"
 require "open3"
+require_relative "../lib/checker"
 require_relative "../lib/levels"
 
 module LevelsParityProbe
@@ -50,11 +51,50 @@ module LevelsParityProbe
     end
   end
 
+  def ruby_defeq_with_heartbeat(checker, left, right, max_heartbeat)
+    counter = MiniLean::Budget::Counter.new(0)
+    result = checker.with_limits(max_heartbeats: max_heartbeat, counter: counter) do
+      checker.kernel_is_def_eq?(left, right)
+    end
+    result ? 1 : 2
+  rescue MiniLean::HeartbeatExceeded
+    0
+  end
+
   def compare!(binary: ENV.fetch("LEAN_LEVELS_NATIVE", File.expand_path("../tmp/levels_native.exe", __dir__)))
     output, status = Open3.capture2(binary)
     raise "official C++ level probe failed (#{status.exitstatus}): #{output.lines.first(8).join}" unless status.success?
     line = output.lines.find { |row| row.start_with?("LEVELPARITY ") } or raise "missing official level result"
     official = JSON.parse(line.delete_prefix("LEVELPARITY "))
+    native_budget = output.lines.filter_map do |row|
+      match = row.match(/\ALEVELBUDGET (same|raw-imax-smart-max) (\d+)\s*\z/)
+      [match[1], match[2].to_i] if match
+    end.to_h
+    expected_budget = { "same" => 1, "raw-imax-smart-max" => 2 }
+    unless native_budget == expected_budget
+      raise "standalone Level.is_equivalent heartbeat check mismatch: #{native_budget.inspect}"
+    end
+    native_defeq_budget = output.lines.filter_map do |row|
+      match = row.match(/\ALEVELDEFBUDGET (sort|const) (\d+) (\d+)\s*\z/)
+      [[match[1], match[2].to_i], match[3].to_i] if match
+    end.to_h
+    expected_defeq_budget = (1..6).to_h do |limit|
+      [["sort", limit], 1]
+    end.merge((1..6).to_h do |limit|
+      [["const", limit], limit >= 5 ? 1 : 0]
+    end)
+    checker = MiniLean::Checker.new
+    checker.polymorphic("Budgeted", [:u], ["sort", [:succ, :u]])
+    ruby_defeq_budget = (1..6).to_h do |limit|
+      [["sort", limit], ruby_defeq_with_heartbeat(
+        checker, ["sort", [:max, :u, 0]], ["sort", :u], limit)]
+    end.merge((1..6).to_h do |limit|
+      [["const", limit], ruby_defeq_with_heartbeat(
+        checker, ["const", "Budgeted", [[:max, :u, 0]]], ["const", "Budgeted", [:u]], limit)]
+    end)
+    unless native_defeq_budget == expected_defeq_budget && ruby_defeq_budget == native_defeq_budget
+      raise "sort/constant defeq heartbeat boundary mismatch: #{native_defeq_budget.inspect}"
+    end
     inputs = cases
     raise "official input count differs: #{official.length} vs #{inputs.length}" unless official.length == inputs.length
 
@@ -104,6 +144,8 @@ module LevelsParityProbe
     puts "公式 C++ level.cpp と Ruby が一致: #{normalized_count}正規化、#{relation_count}組"
     puts "Lean Level.normalize と C++ normalize の構文差: #{lean_port_normalization_differences.length}件"
     puts "Lean Level.geq と C++ is_geq の判定差: #{lean_port_order_difference_count}件"
+    puts "C++ Level.is_equivalent は超過済み heartbeat 下でも完了"
+    puts "C++ sort / constant defeq の heartbeat 境界: sort=1, constant=5"
     puts "正規化差の例: #{lean_port_normalization_differences.first(2).inspect}" unless lean_port_normalization_differences.empty?
     puts "順序差の例: #{lean_port_order_differences.first(2).inspect}" unless lean_port_order_differences.empty?
     true

@@ -41,6 +41,29 @@ C++ `level.cpp` の結果を使います。
 `max 1 u` に並べ替えます。そのため C++ `is_equivalent` はこの二つを同値としません。Lean の高水準
 `Level.normalize` は raw imax も `max 1 u` に正規化するので、こちらとは結果が異なります。
 
+## `check_system` と heartbeat
+
+Lean 4.37.1 の `level::is_equivalent` は `check_system("level constraints")` を呼びます。この呼び出しは
+既定の `do_check_interrupted=false` を使うため、スタックとメモリを確認しますが、heartbeat と cancel token は
+確認しません。Ruby の `Levels.equal?` は渡された有効 budget で同じメモリ確認を行い、heartbeat は増やしません。
+
+sort や同名 constant の defeq は `type_checker::is_def_eq_core` 側の `check_system(..., true)` で heartbeat を
+確認します。その外側の check が 1 heartbeat を消費し、内側の universe level 比較は追加分を消費しません。
+native probe は既に上限を超えた heartbeat の下で `is_equivalent` を直接呼び、同一 level と raw imax / smart max の
+両方が例外なしに true / false を返すことを確認します。さらに polymorphic axiom `Budgeted.{u}` を環境に登録し、
+`sort (max u 0)` / `sort u` は上限 1 で、`Budgeted (max u 0)` / `Budgeted u` は上限 5 で通ることを native と
+Ruby で照合します。constant の比較は他の型検査 check も行うので必要な総数は 5 ですが、level equivalence 自身は
+heartbeat を追加しません。Ruby tests は level comparison がメモリ check を維持することも検査します。
+
+```mermaid
+flowchart TD
+  A[sort / constant defeq] --> B[type_checker check_system true]
+  B --> C[heartbeat / cancel / memory]
+  B --> D[level is_equivalent]
+  D --> E[stack / memory only]
+  D -. heartbeat は増やさない .-> F[比較結果]
+```
+
 ```mermaid
 flowchart LR
   A[入力 a] --> C[C++ normalize a]
