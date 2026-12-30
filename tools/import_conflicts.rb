@@ -38,6 +38,19 @@ class ImportConflicts
                                     entry.fetch("levels"), nodes: entry["nodes"]).type
   end
 
+  # 再検査環境では採用した宣言の宇宙パラメーター名をそのまま保つ。
+  # 衝突候補は同じ名前・順序のパラメーター列でのみ統合できるため、ここで置換しない。
+  # Levels.replace の恒等置換も表現を変える場合がある。
+  def type_for_replay(entry, target_levels)
+    source_levels = entry.fetch("levels")
+    unless source_levels == target_levels
+      raise "universe parameter mismatch for #{entry.fetch('name')}"
+    end
+    type = Signature.new(entry.fetch("name"), entry.fetch("type"), source_levels,
+                         nodes: entry["nodes"], preserve_levels: true).type
+    type
+  end
+
   private
 
   def subsumes?(candidate, previous)

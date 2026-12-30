@@ -48,8 +48,9 @@ class ModuleReplay
         merged["visibility"] = mode
       end
       merged["exportedAlternative"] = alternatives.index(published) if published["kind"] == "theorem" && published != selected
-      merged["publicType"] = conflicts.type_of(published) unless published.equal?(selected)
-      merged["internalType"] = conflicts.type_of(internal) unless internal.equal?(selected)
+      target_levels = selected.fetch("levels")
+      merged["publicType"] = conflicts.type_for_replay(published, target_levels) unless published.equal?(selected)
+      merged["internalType"] = conflicts.type_for_replay(internal, target_levels) unless internal.equal?(selected)
       merged
     end
   end

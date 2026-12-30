@@ -48,6 +48,7 @@ module ImportGraphProbe
     name = "List.drop.eq_def"
     visible = "Init.Data.Array.GetLit"
     private_source = "Init.Data.List.TakeDrop"
+    native = compare_native_theorem_views
     roots = [[visible, true, false], [private_source, false, false]]
     [roots, roots.reverse].each do |imports|
       rows, = ModuleReplay.export(visible, imports: imports)
@@ -60,14 +61,34 @@ module ImportGraphProbe
       internal = env.find_constant(name)
       published = env.set_exporting(true).find_constant(name)
       raise "expected two proofs" if internal.value == published.value
+      unless internal.levels.map(&:to_s) == native.fetch(:levels) &&
+          published.levels.map(&:to_s) == native.fetch(:levels) &&
+          (internal.type == published.type) == native.fetch(:types_equal) &&
+          (internal.value == published.value) == native.fetch(:proofs_equal)
+        raise "native Lean import views differ from Ruby"
+      end
       { visible => published, private_source => internal }.each do |source, info|
         _, entry = rows.find { |mod, row| mod == source && row["name"] == name }
         expected = Signature.new(name, entry.fetch("type"), entry.fetch("levels"),
-                                 entry.fetch("body"), nodes: entry.fetch("nodes"))
+                                 entry.fetch("body"), nodes: entry.fetch("nodes"), preserve_levels: true)
         raise "wrong proof from #{source}" unless info.type == expected.type && info.value == expected.proof
       end
       puts "IMPORTPROOF #{imports.first.first} #{name} #{results.size} declarations"
     end
+  end
+
+  # Ask Lean's real imported Environment for both lookup views with the same import flags.
+  def compare_native_theorem_views
+    output, status = Open3.capture2e("lean", "tools/import_graph_theorem_views.lean")
+    raise "Lean theorem-view probe failed: #{output}" unless status.success?
+
+    line = output.lines.find { |candidate| candidate.start_with?("IGVIEW ") }
+    match = line&.match(/\AIGVIEW internal=\[(.*?)\] public=\[(.*?)\] typeEq=(true|false) proofEq=(true|false)\s*\z/)
+    raise "malformed Lean theorem-view probe: #{output}" unless match
+    raise "native Lean has differing universe parameter names" unless match[1] == match[2]
+
+    { levels: match[1].empty? ? [] : match[1].split(",").map(&:strip),
+      types_equal: match[3] == "true", proofs_equal: match[4] == "true" }
   end
 
   def lean_reductions

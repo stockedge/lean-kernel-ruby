@@ -503,6 +503,61 @@ class ModuleReplayTest < Minitest::Test
     assert_equal "wrong public proof: t", error.message
   end
 
+  def test_public_and_internal_theorem_views_align_universe_names_by_position
+    levels = %w[level1 level0]
+    theorem_type = ["ref", 2]
+    nodes = [
+      ["sort", ["param", "level0", 0]],
+      ["const", "P", []],
+      ["pi", ["ref", 0], ["ref", 1], "A", "default"]
+    ]
+    proof = ["lam", ["sort", ["param", "level0", 0]], ["const", "p", []], "A", "default"]
+    p = row("P", "axiom", sort(0))
+    value = row("p", "axiom", const("P"), nil, ["P"])
+    visible = row("shared", "theorem", theorem_type, ["mdata", [], proof], %w[P p]).merge(
+      "levels" => levels, "nodes" => nodes, "visibility" => "full", "internal" => "full",
+      "origin" => 0, "importedOrigin" => 0, "group" => ["shared"]
+    )
+    private = row("shared", "theorem", theorem_type, proof, %w[P p]).merge(
+      "levels" => levels, "nodes" => nodes, "visibility" => "hidden", "internal" => "full",
+      "origin" => 1, "importedOrigin" => 1, "group" => ["shared"]
+    )
+    entries = ModuleReplay.merge_modules([["Prelude", p], ["Prelude", value], ["Public", visible], ["Private", private]])
+    replay = ModuleReplay.new(entries, module_names: %w[Public Private], origins: { "shared" => 1 })
+
+    assert_equal ["checked"], replay.run.fetch("shared")
+    checked = replay.checker.find_constant("shared")
+    published = replay.checker.find_exported_constant("shared")
+    expected_type = Signature.new("shared", theorem_type, levels, proof, nodes: nodes,
+                                  preserve_levels: true).type
+    assert_equal [:level1, :level0], checked.levels
+    assert_equal [:level1, :level0], published.levels
+    assert_equal expected_type, checked.type
+    assert_equal expected_type, published.type
+    refute_equal checked.value, published.value
+    expected_proof = Signature.new("shared", theorem_type, levels, proof, nodes: nodes,
+                                   preserve_levels: true).proof
+    assert_equal expected_proof, checked.value
+    assert_equal ["mdata", [], expected_proof], published.value
+    assert_raises(MiniLean::Error) do
+      replay.checker.record_module_origin("shared", 1, public_type: sort(1))
+    end
+    assert_raises(MiniLean::Error) do
+      replay.checker.record_module_origin("shared", 1, internal_type: sort(1))
+    end
+
+    reordered_nodes = nodes.dup
+    reordered_nodes[0] = ["sort", ["param", "level1", 0]]
+    reordered = private.merge(
+      "levels" => levels.reverse,
+      "nodes" => reordered_nodes,
+      "body" => ["lam", ["sort", ["param", "level1", 0]], ["const", "p", []], "A", "default"]
+    )
+    assert_raises(RuntimeError) do
+      ModuleReplay.merge_modules([["Public", visible], ["Other", reordered]])
+    end
+  end
+
   def test_theorem_import_compares_binders_and_keeps_the_checked_proof
     type = pi(sort(0), pi(var(0), var(1)), name: "P")
     proof = lam(sort(0), lam(var(0), var(0)))
