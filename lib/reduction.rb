@@ -4,12 +4,14 @@ require_relative "nat_reduction"
 require_relative "delta"
 require_relative "comparison_cache"
 require_relative "kernel_reduction"
+require_relative "kernel_reduction_api"
 
 module MiniLean
   module Reduction
     include NatReduction
     include Delta
     include KernelReduction
+    include KernelReductionAPI
 
     # 弱頭正規形。λ の内側には入らず、関数の形が見えたら止まる。
     def whnf(term, ctx = [])
@@ -24,7 +26,7 @@ module MiniLean
       return term if term.first == "fvar" && !@locals[term]&.at(1)
 
       with_comparisons do |cache|
-        cache.reduced_head(term, ctx) { whnf_core(term, ctx) }
+        cache.reduced_head(term, ctx) { whnf_full(term, ctx) }
       end
     end
 

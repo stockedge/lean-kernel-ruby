@@ -5,7 +5,17 @@ module MiniLean
     private
 
     # 外側のループだけが定義の本体を開く。各周回は同じ深さから始まる。
-    def whnf_core(term, ctx)
+    def whnf_core(term, ctx, cheap_rec: false, cheap_proj: false)
+      core_step(term, ctx, cheap_rec: cheap_rec, cheap_proj: cheap_proj)
+    end
+
+    def whnf_full(term, ctx)
+      return whnf_full_loop(term, ctx) unless @budget
+
+      @budget.frame { whnf_full_loop(term, ctx) }
+    end
+
+    def whnf_full_loop(term, ctx)
       seen = nil
       loop do
         term = core_step(term, ctx)
@@ -33,81 +43,81 @@ module MiniLean
       end
     end
 
-    def core_child(term, ctx, cheap_proj = false)
+    def core_child(term, ctx, cheap_proj = false, cheap_rec: false)
       @comparisons.core_frame(term, ctx) do
-        @budget ? @budget.frame { core_step(term, ctx, cheap_proj) } : core_step(term, ctx, cheap_proj)
+        @budget ? @budget.frame { core_step(term, ctx, cheap_rec: cheap_rec, cheap_proj: cheap_proj) } : core_step(term, ctx, cheap_rec: cheap_rec, cheap_proj: cheap_proj)
       end
     end
 
-    def core_step(term, ctx, cheap_proj = false)
+    def core_step(term, ctx, cheap_rec: false, cheap_proj: false)
       case term
       in ["mdata", _, body]
-        under_metadata(body) { |inner| core_child(inner, ctx, cheap_proj) }
+        under_metadata(body) { |inner| core_child(inner, ctx, cheap_proj, cheap_rec: cheap_rec) }
       in ["var", i] if ctx[i].is_a?(Context::LocalDefinition)
-        core_child(shift(ctx[i].value, i + 1), ctx, cheap_proj)
+        core_child(shift(ctx[i].value, i + 1), ctx, cheap_proj, cheap_rec: cheap_rec)
       in ["fvar", _]
         value = @locals[term]&.at(1)
-        value ? core_child(value, ctx, cheap_proj) : term
+        value ? core_child(value, ctx, cheap_proj, cheap_rec: cheap_rec) : term
       in ["let", _, _, _, *]
-        core_lets(term, ctx, cheap_proj)
+        core_lets(term, ctx, cheap_rec, cheap_proj)
       in ["proj", name, index, value]
-        @comparisons.core_head(term, ctx, cheap_proj) do
+        @comparisons.core_head(term, ctx, cheap_rec, cheap_proj) do
           field = if cheap_proj && projection_index?(index)
-                    constructor_field(name, index, core_child(value, ctx, true))
+                    constructor_field(name, index, core_child(value, ctx, true, cheap_rec: cheap_rec))
                   else
-                    reduce_projection(name, index, value, ctx)
+                    reduce_projection(name, index, value, ctx, normalizer: ->(item) { whnf(item, ctx) })
                   end
-          field ? core_child(field, ctx, cheap_proj) : term
+          field ? core_child(field, ctx, cheap_proj, cheap_rec: cheap_rec) : term
         end
       in ["app", _, _]
-        core_application(term, ctx, cheap_proj)
+        core_application(term, ctx, cheap_rec, cheap_proj)
       else term
       end
     end
 
     # 公式版は let を一つ開くごとに whnf_core を呼ぶ。Ruby では呼び出しの
     # 戻り先を配列に積み、深い let でも Ruby のスタックを使い切らないようにする。
-    def core_lets(term, ctx, cheap_proj)
+    def core_lets(term, ctx, cheap_rec, cheap_proj)
       depth = @budget&.depth
       pending = []
       while term.first == "let"
-        cached = @comparisons.core_head(term, ctx, cheap_proj)
+        cached = @comparisons.core_head(term, ctx, cheap_rec, cheap_proj)
         break if cached
 
-        pending << term unless cheap_proj
+        pending << term unless cheap_rec || cheap_proj
         @budget&.enter
         term = substitute(term[3], term[2])
       end
-      result = cached || core_step(term, ctx, cheap_proj)
+      result = cached || core_step(term, ctx, cheap_rec: cheap_rec, cheap_proj: cheap_proj)
       # 代入済みの内側の式も、外側の式も、同じ弱頭簡約結果を持つ。
-      pending.reverse_each { |entry| @comparisons.core_head(entry, ctx, false) { result } }
+      pending.reverse_each { |entry| @comparisons.core_head(entry, ctx, false, false) { result } }
       result
     ensure
       @budget.restore(depth) if depth
     end
 
-    def core_application(term, ctx, cheap_proj)
-      @comparisons.core_head(term, ctx, cheap_proj) do
+    def core_application(term, ctx, cheap_rec, cheap_proj)
+      @comparisons.core_head(term, ctx, cheap_rec, cheap_proj) do
         head, args = spine(term)
-        fn = core_child(head, ctx, cheap_proj)
+        fn = core_child(head, ctx, cheap_proj, cheap_rec: cheap_rec)
         if fn.first == "lam"
-          core_child(beta_apply(fn, args), ctx, cheap_proj)
+          core_child(beta_apply(fn, args), ctx, cheap_proj, cheap_rec: cheap_rec)
         elsif !@comparisons.same_syntax?(fn, head)
-          core_child(app(fn, *args), ctx, cheap_proj)
+          core_child(app(fn, *args), ctx, cheap_proj, cheap_rec: cheap_rec)
         else
           # 公式版は再帰子そのものと、簡約できない適用をこの表に入れない。
           return term unless head.first == "const"
           name = head[1]
           if (rec = @recursors[name])
             arity = rec.arity
-            result = reduce_recursor(head, args.take(arity), ctx)
+            result = reduce_recursor(head, args.take(arity), ctx, cheap_rec: cheap_rec, cheap_proj: cheap_proj)
           elsif %w[Quot.lift Quot.ind].include?(name)
             arity = name == "Quot.lift" ? 6 : 5
             result = reduce_quotient(name, args.take(arity), ctx)
           end
           return term unless result
           record_unfold(name)
-          return core_child(app(result, *args.drop(arity)), ctx, cheap_proj)
+          return core_child(app(result, *args.drop(arity)), ctx, cheap_proj, cheap_rec: cheap_rec)
         end
       end
     end

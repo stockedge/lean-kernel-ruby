@@ -201,17 +201,22 @@ module MiniLean
       @recursors.key?(name) && @schemes.fetch(name).first.size == levels.size
     end
 
-    def reduce_recursor(head, args, ctx)
+    def reduce_recursor(head, args, ctx, cheap_rec: false, cheap_proj: false)
       rec = @recursors.fetch(head[1])
       return if args.size < rec.arity
+      normalize_major = if cheap_rec
+                          ->(term) { whnf_core(term, ctx, cheap_rec: true, cheap_proj: cheap_proj) }
+                        else
+                          ->(term) { whnf(term, ctx) }
+                        end
       record = rec.family
       major_index = rec.arity - 1
       subject = args.fetch(major_index)
       # K は主引数を構成子で置き換える。分岐の適用は通常の計算規則に任せる。
-      subject = k_constructor(subject, rec, ctx) || subject if rec.k
+      subject = k_constructor(subject, rec, ctx, normalize_major: normalize_major) || subject if rec.k
       type = known_type(subject, ctx)
       # 証明を展開せずに、構成子の形または構造体の η 規則を使う。
-      subject = whnf(subject, ctx) unless proposition?(type, ctx)
+      subject = normalize_major.call(subject) unless proposition?(type, ctx)
       # 公式版ではリテラル変換と構造体の η 展開は別々の分岐。
       # String.ofList が構成子まで簡約できなくても、続けて η 展開はしない。
       literal = %w[nat str].include?(subject.first)
@@ -231,7 +236,7 @@ module MiniLean
       elsif !literal && @records.key?(record)
         # η 展開の可否は簡約後の主引数で調べる。別の構成子は展開しない。
         return if ctor.first == "const" && @declaration_kinds[ctor[1]] == :constructor
-        type_head = spine(whnf(known_type(subject, ctx), ctx)).first
+        type_head = spine(normalize_major.call(known_type(subject, ctx))).first
         return unless type_head.first == "const" && type_head[1] == record && rec.large
         rule = rec.rules.values.first
         fields = Array.new(rule.fetch(:fields)) { |i| proj(record, i, subject) }
@@ -248,8 +253,8 @@ module MiniLean
     end
 
     # K は再帰子に渡された添字ではなく、証明の型と構成子の型を比較する。
-    def k_constructor(subject, rec, ctx)
-      actual = whnf(known_type(subject, ctx), ctx)
+    def k_constructor(subject, rec, ctx, normalize_major: ->(term) { whnf(term, ctx) })
+      actual = normalize_major.call(known_type(subject, ctx))
       head, args = spine(actual)
       return unless head.first == "const" && head[1] == rec.family && args.size >= rec.parameters
 
@@ -315,9 +320,9 @@ module MiniLean
       false
     end
 
-    def reduce_projection(name, index, value, ctx)
+    def reduce_projection(name, index, value, ctx, normalizer: nil)
       return unless projection_index?(index)
-      constructor_field(name, index, whnf(value, ctx))
+      constructor_field(name, index, (normalizer || ->(term) { whnf(term, ctx) }).call(value))
     end
 
     # 64 ビット版 Lean の小さい Nat はタグを除く 63 ビットに収まる。

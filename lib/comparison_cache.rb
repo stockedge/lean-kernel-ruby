@@ -67,14 +67,14 @@ module MiniLean
     end
 
     # δ 簡約の手前まで進めた結果だけを保存する。
-    def core_head(term, context, cheap_proj)
+    def core_head(term, context, cheap_rec, cheap_proj)
       key, skip = term_key(term, context)
       return shift(@core_heads[key], skip) if @core_heads.key?(key)
       # 連続する let をたどる間は、ブロックなしで既存の結果だけを探す。
       return unless block_given?
       # 射影の対象を展開せずに止まった結果は、通常の簡約に流用できない。
       result = yield
-      @core_heads[key] = shift(result, -skip) unless cheap_proj
+      @core_heads[key] = shift(result, -skip) unless cheap_rec || cheap_proj
       result
     end
 
