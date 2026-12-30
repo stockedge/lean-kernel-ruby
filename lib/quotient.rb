@@ -7,6 +7,23 @@ module MiniLean
     # 同名の公理を登録しても、商型の計算規則は有効にならない。
     def quotient_initialized? = !!@quotient_initialized
 
+    # quot_is_stuck と同様に、majorをwhnfしてから判定callbackへ渡す。
+    # callbackの結果はそのまま返す。この補助判定は計算規則の初期化状態を参照しない。
+    def quotient_is_stuck(term, ctx = [], whnf: nil, is_stuck: nil, &callback)
+      callback = is_stuck || callback
+      raise ArgumentError, "expected an is_stuck callback" unless callback.respond_to?(:call)
+
+      head, args = spine(term)
+      return unless head.first == "const" && %w[Quot.lift Quot.ind].include?(head[1])
+
+      major_index = head[1] == "Quot.lift" ? 5 : 4
+      return if args.size <= major_index
+
+      normalize = whnf || ->(major) { self.whnf(major, ctx) }
+      callback.call(normalize.call(args[major_index]))
+    end
+    alias quot_is_stuck quotient_is_stuck
+
     # 公式の quotDecl は四つの定数を一度だけ登録する。
     # 教材用 Prelude では、別の公理 Quot.sound も同時に用意する。
     def install_quotient(include_sound: true)
