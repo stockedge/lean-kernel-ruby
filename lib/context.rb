@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "terms"
+require_relative "names"
 
 module MiniLean
   module Context
@@ -126,6 +127,19 @@ module MiniLean
       end
 
       def get_unused_name(suggestion)
+        if suggestion.is_a?(Names::StructuredName)
+          suggestion = suggestion.erase_macro_scopes
+          return suggestion unless uses_user_name?(suggestion)
+
+          suffix = 1
+          loop do
+            candidate = suggestion.append_index_after(suffix)
+            return candidate unless uses_user_name?(candidate)
+
+            suffix += 1
+          end
+        end
+
         suggestion = suggestion.to_s
         return suggestion unless uses_user_name?(suggestion)
 
@@ -315,6 +329,8 @@ module MiniLean
       end
 
       def append_index_after(name, index)
+        return name.append_index_after(index) if name.is_a?(Names::StructuredName)
+
         "#{name}_#{index}"
       end
 
@@ -328,7 +344,7 @@ module MiniLean
           next if remove_dead_let && value && !uses_loose_bvar_zero?(result)
 
           name = decl.user_name
-          name = name.to_s unless name.nil?
+          name = name.to_s unless name.nil? || name.is_a?(Names::StructuredName)
           result = if value
                      bind(decl.type, value, result, name: name, nondep: decl.nondep)
                    elsif lambda

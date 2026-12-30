@@ -13,6 +13,11 @@ private def findIndex? (lctx : LocalContext) (id : FVarId) : String :=
 
 private def nm (s : String) : Name := Name.mkSimple s
 
+private partial def nameShape : Name → String
+  | .anonymous => "A"
+  | .str parent text => s!"S({nameShape parent},{text})"
+  | .num parent index => s!"N({nameShape parent},{index})"
+
 #eval show CoreM Unit from do
   let nat := mkConst (nm "Nat")
   let zero := mkRawNatLit 0
@@ -79,3 +84,28 @@ private def nm (s : String) : Name := Name.mkSimple s
   IO.println s!"SLOT modify {(updated.get! xId).type == mkSort Level.one} {(updated.get! xId).binderInfo == BinderInfo.implicit} {(updated.get! zId).kind == .implDetail} {(updatedLet.get! yId).value? (allowNondep := true) == some (mkRawNatLit 1)} {(updatedLet.get! yId).isNondep} {modifiedAll.size} {(modifiedAll.get! zId).kind == .implDetail}"
   let modifiedSparse := three.erase yId |>.modifyLocalDecls fun decl => decl.setKind .implDetail
   IO.println s!"SLOT modify-sparse {modifiedSparse.numIndices} {(modifiedSparse.getAt? 1).isNone} {modifiedSparse.size} {(modifiedSparse.get! zId).kind == .implDetail}"
+  match (nm "shared").appendIndexAfter 1 with
+  | .str parent text => IO.println s!"NAME str {parent} {text}"
+  | .num parent index => IO.println s!"NAME num {parent} {index}"
+  | .anonymous => IO.println "NAME anonymous"
+  let dotted : Name := .str .anonymous "literal.dot"
+  let hierarchical : Name := .str (.str .anonymous "literal") "dot"
+  let ctxA : Name := .str .anonymous "CtxA"
+  let ctxB : Name := .str .anonymous "CtxB"
+  let ctxNested : Name := .str (.str .anonymous "CtxA") "Nested"
+  let macro1 := addMacroScope ctxA dotted 2
+  let macro2 := addMacroScope ctxA macro1 3
+  let macro3 := addMacroScope ctxB macro2 4
+  let macro4 := addMacroScope ctxNested macro3 8
+  let literalAt : Name := .str .anonymous "prefix_@suffix"
+  let literalHyg : Name := .str .anonymous "prefix_hygSuffix"
+  let literalBoth : Name := .str (.str .anonymous "prefix_@suffix") "prefix_hygSuffix"
+  let macroAt := addMacroScope ctxA literalAt 5
+  let macroHyg := addMacroScope ctxA literalHyg 6
+  let macroBoth := addMacroScope ctxA literalBoth 7
+  let macroCtx : LocalContext := empty.mkLocalDecl xId macro1 nat
+  let unusedCtx := empty.mkLocalDecl xId dotted nat
+    |>.mkLocalDecl yId (dotted.appendIndexAfter 1) nat
+  let unused := unusedCtx.getUnusedName macro3
+  IO.println s!"NAME macro {dotted != hierarchical} {macro1 != dotted} {macro2 != macro1} {macro3.eraseMacroScopes == dotted} {(macroCtx.findFromUserName? macro1).isSome} {(macroCtx.findFromUserName? dotted).isNone} {unused == dotted.appendIndexAfter 2} {macroAt.eraseMacroScopes == literalAt} {macroHyg.eraseMacroScopes == literalHyg} {macroBoth.eraseMacroScopes == literalBoth}"
+  IO.println s!"NAME exact {nameShape macro1} {nameShape macro2} {nameShape macro3} {nameShape macro4} {nameShape unused}"

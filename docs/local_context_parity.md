@@ -43,7 +43,23 @@ Lean の mkLocalDecl は FVarId が一意であることを前提にしていま
 
 Ruby は補助宣言と完全名の対応表、ID または表示名による名前変更、未使用名の生成を実装しています。宣言更新 API は FVarId と index を変えない前提を検査してから、slot と検索表の両方を更新します。Lean と同じく FVarId は一意である前提です。Lean の LocalDecl.setBinderInfo は let 宣言で panic します。Ruby はこれを Error として拒否します。
 
-名前の入出力は Ruby 側では文字列です。通常の名前に対する appendIndexAfter の末尾 _1, _2 … は直接比較していますが、Lean の Name.eraseMacroScopes が扱う hygienic macro scope は Ruby の文字列名では表現していません。
+## Name の構造と macro scope
+
+局所宣言の user name は Lean では文字列ではなく `Name` の木です。Ruby では従来の文字列名もそのまま使えます。構成要素を区別して照合する場合は `MiniLean::Names::StructuredName` を使います。文字列構成要素の中のドットや数字を分割しないため、`"a.b"` 一成分と `a` の子 `b` は別の名前です。文字列と構造化名も同一視しません。
+
+```mermaid
+flowchart LR
+  A[元の Name] --> B[Lean addMacroScope]
+  B --> C[context と scope を持つ Name]
+  C --> D[eraseMacroScopes]
+  D -->|元の Name に戻る| A
+  C --> E[LocalContext の user name 検索]
+  E -->|構造全体で比較| F[一致する宣言だけを返す]
+```
+
+`StructuredName.add_macro_scope` は Lean 4.37.1 の `Name.addMacroScope` と同じ木を作り、同じ context への追加、context A から B への切替、複数成分からなる nested context、`erase_macro_scopes` を照合します。`get_unused_name` は入力名の macro scope を消してから検索し、衝突があれば Lean の `appendIndexAfter` と同じく末尾の文字列成分へ `_1`, `_2` を付けます。表示文字列を正規表現で分割して名前の同一性を判断することはありません。
+
+`mk_lambda` / `mk_pi` は構造化名を項の binder 名にもそのまま渡します。既存の文字列利用は従来どおりです。数値成分は自然数に限定しています。
 
 ## 射影と検査入口
 
@@ -53,4 +69,4 @@ Ruby は補助宣言と完全名の対応表、ID または表示名による名
 
 `ruby tools/local_context_parity_probe.rb` は `tools/LocalContextParity.lean` の `Kernel.check`、`Kernel.whnf`、`Kernel.isDefEqGuarded` の結果を Ruby と照合します。重複する表示名、匿名・内部 ID、文脈外の変数、通常・`nondep` let、依存 let、局所変数上の射影と不正な射影を扱います。固定期待値の回帰は `ruby test/local_context_parity_test.rb` です。
 
-`ruby tools/local_context_slots_probe.rb` は Lean 4.37.1 の LocalContext と Ruby を15行で照合します。位置の欠番、末尾の詰め戻し、番号を再利用しないこと、同じ表示名、重複 ID の前提外の挙動、let の可視性、mkForall / mkLambda に対応する束縛項の構築、補助宣言名、名前変更と未使用名、単一・一括の宣言更新を確認します。検査環境へ変換した後に kernel_check と kernel_whnf でも使えることを確認します。
+`ruby tools/local_context_slots_probe.rb` は Lean 4.37.1 の LocalContext と Ruby を17行で照合します。位置の欠番、末尾の詰め戻し、番号を再利用しないこと、同じ表示名、重複 ID の前提外の挙動、let の可視性、mkForall / mkLambda に対応する束縛項の構築、補助宣言名、名前変更と未使用名、単一・一括の宣言更新、macro scope を含む構造化名を確認します。名前比較は Lean と Ruby の Name 木の各成分を直接出力して行い、context A から B へ切り替えるときの既存 scope 番号も照合します。`_@` や `_hyg` を含む通常の文字列成分が、予約成分と取り違えられないことも確認します。検査環境へ変換した後に kernel_check と kernel_whnf でも使えることを確認します。

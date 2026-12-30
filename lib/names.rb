@@ -4,6 +4,105 @@ module MiniLean
   module Names
     module_function
 
+    # Lean.Name を正確に表す木。表示文字列を分割しないため、文字列成分中の
+    # ドットや数字を階層・数値成分と取り違えない。
+    class StructuredName
+      attr_reader :kind, :parent, :value
+
+      def self.anonymous
+        @anonymous ||= new(:anonymous, nil, nil)
+      end
+
+      def self.str(parent, value)
+        new(:str, parent, String(value).dup.freeze)
+      end
+
+      def self.num(parent, value)
+        value = Integer(value)
+        raise ArgumentError, "Lean Name numeric components are natural numbers" if value.negative?
+        new(:num, parent, value)
+      end
+
+      def initialize(kind, parent, value)
+        @kind, @parent, @value = kind, parent, value
+        freeze
+      end
+
+      def ==(other)
+        other.is_a?(StructuredName) && [kind, parent, value] == [other.kind, other.parent, other.value]
+      end
+      alias eql? ==
+
+      def hash
+        [kind, parent, value].hash
+      end
+
+      def components
+        kind == :anonymous ? [] : [*parent.components, [kind, value]]
+      end
+
+      def self.from_components(parts)
+        parts.reduce(anonymous) do |name, (kind, value)|
+          kind == :num ? num(name, value) : str(name, value)
+        end
+      end
+
+      def erase_macro_scopes
+        parts = components
+        hygiene = parts.rindex { |kind, value| kind == :str && value == "_hyg" }
+        return self unless hygiene
+
+        boundary = parts.take(hygiene).rindex { |kind, value| kind == :str && value == "_@" }
+        boundary ? self.class.from_components(parts.take(boundary)) : self
+      end
+
+      # Lean.addMacroScope の Name 木を構築する。既存のスコープ列は
+      # 現在の macro context に続けて保ち、context が変わればその前に移す。
+      def self.add_macro_scope(context, name, scope)
+        parts = name.components
+        hygiene = parts.rindex { |kind, value| kind == :str && value == "_hyg" }
+        marker = hygiene && parts.take(hygiene).rindex { |kind, value| kind == :str && value == "_@" }
+        if marker && hygiene
+          context_parts = context.components
+          context_start = hygiene - context_parts.length
+          if context_start >= marker + 1 && parts[context_start...hygiene] == context_parts
+            return num(name, scope)
+          end
+          # _hyg の後ろにある scope 番号を既存 context の直後へ移す。
+          prior = parts.take(hygiene) + parts.drop(hygiene + 1)
+          scoped = from_components(prior)
+          context_parts.each { |part| scoped = part[0] == :num ? num(scoped, part[1]) : str(scoped, part[1]) }
+          return num(str(scoped, "_hyg"), scope)
+        end
+
+        scoped = str(name, "_@")
+        context.components.each do |kind, value|
+          scoped = kind == :num ? num(scoped, value) : str(scoped, value)
+        end
+        num(str(scoped, "_hyg"), scope)
+      end
+
+      def append_index_after(index)
+        index = Integer(index)
+        raise ArgumentError, "Lean Name index must be a natural number" if index.negative?
+        suffix = "_#{index}"
+        kind == :str ? self.class.str(parent, "#{value}#{suffix}") : self.class.str(self, suffix)
+      end
+
+      def to_s
+        components.map do |kind, value|
+          kind == :num ? value.to_s :
+            (value.empty? || value.include?(".") || value.match?(/\A\d+\z/) ? "«#{value}»" : value)
+        end.then { |parts| parts.empty? ? "[anonymous]" : parts.join(".") }
+      end
+
+      def shape
+        return "A" if kind == :anonymous
+
+        "#{kind == :num ? 'N' : 'S'}(#{parent.shape},#{value})"
+      end
+    end
+
     # C++ の display_name_core に合わせる。空文字だけは引用符を残す。
     # 表示すると成分の境界が失われるので、環境のキーには使わない。
     def kernel_display(name)
