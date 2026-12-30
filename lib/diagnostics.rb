@@ -59,10 +59,190 @@ module MiniLean
       end
     end
 
+    # 既存の message はRuby独自の短い説明として保ち、公式 Lean の表示は別に取得する。
+    def official_message
+      KernelDiagnosticFormatter.format(self)
+    end
+
     def initialize(message = nil, kind: :other, **details)
       @kind = kind
       @details = details
       super(message)
+    end
+  end
+
+  # Lean.Message の Kernel.Exception.toMessageData に対応する教育用表示。
+  # 詳細値は引き続き details/kernel_arguments に保持し、表示時にだけ整形する。
+  module KernelDiagnosticFormatter
+    module_function
+
+    def format(error)
+      details = error.details
+      arguments = error.kernel_arguments
+      scoped = %i[funExpected typeExpected letTypeMismatch exprTypeMismatch appTypeMismatch invalidProj].include?(error.kind)
+      scope = scoped ? [arguments.fetch(1), []] : nil
+      if scoped
+        case error.kind
+        when :funExpected then details = details.merge(application: arguments.fetch(2))
+        when :typeExpected then details = details.merge(term: arguments.fetch(2))
+        when :letTypeMismatch
+          details = details.merge(name: arguments.fetch(2), actual: arguments.fetch(3), expected: arguments.fetch(4))
+        when :exprTypeMismatch
+          details = details.merge(term: arguments.fetch(2), expected: arguments.fetch(3))
+        when :appTypeMismatch
+          details = details.merge(application: arguments.fetch(2), fun_type: arguments.fetch(3), actual: arguments.fetch(4))
+        when :invalidProj then details = details.merge(projection: arguments.fetch(2))
+        end
+      end
+      case error.kind
+      when :unknownConstant
+        "(kernel) unknown constant '#{name(details.fetch(:name))}'"
+      when :alreadyDeclared
+        "(kernel) constant has already been declared '#{name(details.fetch(:name))}'"
+      when :declTypeMismatch
+        decl = error.declaration || {}
+        return "(kernel) declaration type mismatch" unless %i[definition theorem].include?(decl[:kind])
+
+        "(kernel) declaration type mismatch, '#{name(decl.fetch(:name))}' has type#{indent(details.fetch(:actual))}" \
+          "\nbut it is expected to have type#{indent(decl.fetch(:type))}"
+      when :declHasMVars
+        "(kernel) declaration has metavariables '#{name(details.fetch(:name))}'"
+      when :declHasFVars
+        "(kernel) declaration has free variables '#{name(details.fetch(:name))}', expression: #{indent(details.fetch(:term), scope)}"
+      when :funExpected
+        "(kernel) function expected#{indent(details.fetch(:application), scope)}"
+      when :typeExpected
+        "(kernel) type expected#{indent(details.fetch(:term), scope)}"
+      when :letTypeMismatch
+        "(kernel) let-declaration type mismatch '#{name(details.fetch(:name))}'"
+      when :exprTypeMismatch
+        "(kernel) type mismatch at#{indent(details.fetch(:term), scope)}"
+      when :appTypeMismatch
+        "(kernel) application type mismatch#{indent(details.fetch(:application), scope)}" \
+          "\nargument has type#{indent(details.fetch(:actual), scope)}" \
+          "\nbut function has type#{indent(details.fetch(:fun_type), scope)}"
+      when :invalidProj
+        "(kernel) invalid projection#{indent(details.fetch(:projection), scope)}"
+      when :thmTypeIsNotProp
+        "(kernel) type of theorem '#{name(details.fetch(:name))}' is not a proposition#{indent(details.fetch(:term), scope)}"
+      when :deterministicTimeout then "(kernel) deterministic timeout"
+      when :excessiveMemory then "(kernel) excessive memory consumption detected"
+      when :deepRecursion then "(kernel) deep recursion detected, use `set_option maxRecDepth <num>` to increase the limit"
+      when :interrupted then "(kernel) interrupted"
+      when :other then "(kernel) #{error.message}"
+      else raise ArgumentError, "unknown kernel exception: #{error.kind}"
+      end
+    end
+
+    def name(value) = Names.kernel_display(value)
+
+    def indent(term, scope = nil)
+      "\n  #{expression(term, scope)}"
+    end
+
+    def expression(term, scope = nil)
+      return term.inspect unless term.is_a?(Array)
+
+      case term
+      in ["sort", 0] then "Prop"
+      in ["sort", 1] then "Type"
+      in ["sort", Integer => level] then "Type #{level - 1}"
+      in ["sort", level] then "Sort #{level_text(level)}"
+      in ["const", String => const_name, _levels] then name(const_name)
+      in ["nat", Integer => value] then value.to_s
+      in ["str", String => value] then value.inspect
+      in ["fvar", _] then local_name(term, scope) || "_"
+      in ["mvar", id] then "?#{name(id)}"
+      in ["var", Integer => index] then local_index_name(index, scope) || "#{index}"
+      in ["mdata", _, body] then expression(body, scope)
+      in ["app", _, _] then application(term, scope)
+      in ["proj", _, Integer => index, body] then "#{atomic(body, scope)}.#{index + 1}"
+      in ["pi", domain, body, String => binder, _info]
+        forall_expression(term, scope)
+      in ["pi", domain, body]
+        "#{atomic(domain, scope)} → #{expression(body, push_name(scope, nil))}"
+      in ["lam", domain, body, String => binder, _info]
+        "fun (#{binder} : #{expression(domain, scope)}) => #{expression(body, push_name(scope, binder))}"
+      in ["lam", domain, body]
+        "fun (_ : #{expression(domain, scope)}) => #{expression(body, push_name(scope, nil))}"
+      in ["let", type, value, body, String => binder, *_]
+        "let #{binder} : #{expression(type, scope)} := #{expression(value, scope)}; #{expression(body, push_name(scope, binder))}"
+      in ["let", type, value, body]
+        "let _ : #{expression(type, scope)} := #{expression(value, scope)}; #{expression(body, push_name(scope, nil))}"
+      else term.inspect
+      end
+    end
+
+    def application(term, scope)
+      head, args = [], []
+      node = term
+      while node.is_a?(Array) && node.first == "app"
+        args.unshift(node[2])
+        node = node[1]
+      end
+      if node.is_a?(Array) && node[0] == "const" && node[1] == "Eq" && args.size == 3
+        return "#{expression(args[1], scope)} = #{expression(args[2], scope)}"
+      end
+      fn = expression(node, scope)
+      return "@#{fn} #{args.map { |arg| atomic(arg, scope) }.join(' ')}" if node.first == "nat"
+
+      ([fn] + args.map { |arg| atomic(arg, scope) }).join(" ")
+    end
+
+    def forall_expression(term, scope)
+      binders = []
+      current_scope = scope
+      current = term
+      info = term.size > 4 ? term[4] : "default"
+      while current.is_a?(Array) && current.first == "pi" && (current.size == 3 || current[4] == info)
+        binder = current.size > 3 ? current[3] : "_"
+        binders << "(#{binder} : #{expression(current[1], current_scope)})"
+        current_scope = push_name(current_scope, binder == "_" ? nil : binder)
+        current = current[2]
+      end
+      return "#{atomic(term[1], scope)} → #{expression(term[2], push_name(scope, nil))}" if binders.length == 1 && term[3] == "_"
+
+      "∀ #{binders.join(' ')}, #{expression(current, current_scope)}"
+    end
+
+    def atomic(term, scope)
+      return expression(term, scope) unless term.is_a?(Array)
+      return "(#{expression(term, scope)})" if %w[app pi lam let].include?(term.first)
+
+      expression(term, scope)
+    end
+
+    def level_text(level)
+      case level
+      in Symbol then level.to_s
+      in [:succ, inner] then "#{level_text(inner)} + 1"
+      in [:max, left, right] then "max #{level_text(left)} #{level_text(right)}"
+      in [:imax, left, right] then "imax #{level_text(left)} #{level_text(right)}"
+      else level.inspect
+      end
+    end
+
+    def local_name(term, scope)
+      entries = scope&.first
+      entry = entries&.find { |candidate| candidate.variable == term }
+      return name(entry.name) if entry&.name
+
+      id = term[1]
+      name(id) if id.is_a?(String) || id.is_a?(Symbol)
+    end
+
+    def local_index_name(index, scope)
+      return unless scope && index >= 0
+      names = scope[1]
+      return name(names.reverse[index]) if names.length > index && names.reverse[index]
+      entry = scope[0].reverse[index]
+      entry&.name&.then { |value| name(value) }
+    end
+
+    def push_name(scope, binder)
+      entries = scope ? scope[0] : []
+      names = scope ? scope[1] : []
+      [entries, [*names, binder]]
     end
   end
 

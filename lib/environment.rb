@@ -370,6 +370,9 @@ module MiniLean
       @declaration_kinds[name] = :theorem
       register_hint(name, :opaque)
       const(name, *levels)
+    rescue Error => error
+      error.capture_declaration(:theorem, { name: name, type: type })
+      raise
     end
 
     # 生成された宣言の型を同じ安全性区分で照合する。宣言を追加する権限は渡さない。

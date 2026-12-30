@@ -3,14 +3,17 @@
 module MiniLean
   # Lean.Kernel.Environment.addDeclCore と同様、成功したときだけ新しい環境を返す。
   module Declaration
-    def add_decl_core(kind, max_heartbeats: 0, max_rec_depth: 0, cancelled: nil, **data)
+    def add_decl_core(kind, max_heartbeats: 0, max_rec_depth: 0, max_memory: 0, cancelled: nil,
+                      memory_usage: nil, memory_counter: nil, **data)
       # Lean 側の引数は USize。教材用 with_limits は Ruby の整数のまま扱う。
       max_heartbeats = kernel_usize(max_heartbeats)
       max_rec_depth = kernel_usize(max_rec_depth)
+      max_memory = kernel_usize(max_memory)
       data = declaration_snapshot(data)
       extend_environment do |branch|
-        branch.with_limits(max_heartbeats: max_heartbeats, max_rec_depth: max_rec_depth,
-                           cancelled: cancelled, counter: Budget.kernel_counter) do
+        branch.with_limits(max_heartbeats: max_heartbeats, max_rec_depth: max_rec_depth, max_memory: max_memory,
+                           cancelled: cancelled, counter: Budget.kernel_counter,
+                           memory_usage: memory_usage, memory_counter: memory_counter) do
           branch.send(:check_declaration, kind, data)
         end
       rescue Error => error

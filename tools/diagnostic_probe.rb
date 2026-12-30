@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "open3"
+require "json"
 require_relative "../lib/prelude"
 require_relative "module_replay"
 
@@ -13,7 +14,7 @@ module DiagnosticProbe
     z = nat(0)
     f = ["fvar", :f]
     m = ["mvar", :m]
-    statement = pi(sort(:u), pi(var(0), app(const("Eq", :u), var(1), var(0), var(0))))
+    statement = pi(sort(:u), pi(var(0), app(const("Eq", :u), var(1), var(0), var(0)), name: "x"), name: "α")
     proof = lam(sort(:u), lam(var(0), app(const("Eq.refl", :u), var(1), var(0))))
     {
       polyRefl: [statement, proof], polyMismatch: [statement, z], polyNotProp: [sort(:u), proof],
@@ -42,7 +43,7 @@ module DiagnosticProbe
       dependent: ["ProbeDependent", 1, const("ProbeDependent"), eq_zero],
       independent: ["ProbeIndependent", 1, const("ProbeIndependent"), eq_zero]
     }.transform_values do |name, index, domain, result|
-      [pi(domain, result), lam(domain, proj(name, index, var(0)))]
+      [pi(domain, result), lam(domain, proj(name, index, var(0)), name: "x")]
     end
   end
 
@@ -122,6 +123,16 @@ module DiagnosticProbe
                   end
         break "DETAIL #{label} #{matches}"
       end
+    end
+  end
+
+  def message_cases
+    cases.filter_map do |label, (type, value)|
+      message = nil
+      diagnose(label, type, value) do |error|
+        message = error.official_message
+      end
+      "MESSAGE #{label} #{JSON.generate(message)}" if message
     end
   end
 
@@ -282,6 +293,10 @@ module DiagnosticProbe
     ruby = cases.map { |label, args| "DIAG #{label} #{diagnose(label, *args)}" }
     abort "Lean only: #{official - ruby}, Ruby only: #{ruby - official}" unless official.sort == ruby.sort
     puts official
+    official_messages = out.lines.grep(/^MESSAGE /).map(&:strip)
+    ruby_messages = message_cases
+    abort "official exception messages: #{official_messages - ruby_messages} vs #{ruby_messages - official_messages}" unless official_messages.sort == ruby_messages.sort
+    puts "OFFICIAL MESSAGES #{official_messages.size} cases"
     details = out.lines.grep(/^DETAIL /).map(&:strip)
     actual = detail_cases
     actual.insert(1, "DETAIL mutual #{mutual_detail}")

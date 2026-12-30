@@ -66,6 +66,9 @@ private def diagnose (label : String) (decl : Declaration) : CoreM Unit := do
     | .ok _ => "ok"
     | .error e => category e
   IO.println s!"DIAG {label} {kind}"
+  if let .error e := result then
+    let msg ← e.toMessageData (← getOptions) |>.toString
+    IO.println ("MESSAGE " ++ label ++ " " ++ (toJson msg).compress)
   if let .defnDecl d := decl then
     match result with
     | .error (.declTypeMismatch env (.defnDecl bad) given) =>
