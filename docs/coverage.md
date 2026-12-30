@@ -21,6 +21,7 @@
 | 公式モジュールの宣言再検査とメタデータ | [ModuleReplay](../tools/module_replay.rb)、[ModuleEntry](../tools/ModuleEntry.lean) | [`Init.Prelude` と `Init.Core` の実行結果](#実測したモジュール再検査の範囲)、[検査の図解](replay_path.md) |
 | 組み込み宣言19件の種類・安全性・展開ヒント・宇宙レベル・型・本体 | [ModuleReplay](../tools/module_replay.rb) | [依存先を含む再検査スクリプト](../tools/builtin_type_probe.rb)、[Ruby回帰](../test/builtin_type_test.rb)、[メタデータの図](builtin_type_metadata.md) |
 | モジュール読込時の Lean Options 値 (Bool / String / Nat / Int / Name / Syntax) | [OLean オプション変換](../tools/olean.rb) | [Lean Options の直接往復テスト](../test/persistent_extension_test.rb#L260)、[拡張 callback の図](persistent_extensions.md) |
+| トレースオプションの Boolean 判定、親設定の継承、出力と例外時の復元 | [MiniLean::Trace](../lib/trace.rb) | [Lean の19判定との直接比較](../tools/trace_parity_probe.rb)、[出力・例外の回帰テスト](../test/trace_test.rb)、[図解](kernel_trace.md)。標準エラー出力を Lean C++ と直接照合する試験は未実施。 |
 | 公理・定義・定理・不透明定義・多相宣言 | [Environment](../lib/environment.rb) | [不透明性](../test/extended_test.rb) |
 | `addDeclCore` の unsafe / partial 再帰と mutual 安全性 | [Declaration](../lib/declaration.rb)、[Environment](../lib/environment.rb) | [Lean 4.37.1 との比較用スクリプト](../tools/declaration_core_audit_probe.rb)、[Ruby回帰](../test/declaration_core_audit_test.rb)、[図解](declaration_core_audit.md) |
 | 宣言登録の heartbeat 境界とキャンセル順序 | [Declaration](../lib/declaration.rb)、[Budget](../lib/resources.rb) | [300行の Lean 4.37.1 直接比較](../tools/declaration_add_probe.rb)、[Ruby回帰](../test/declaration_add_placement_test.rb)、[説明](declaration_add_heartbeat.md) |

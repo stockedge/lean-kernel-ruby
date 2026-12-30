@@ -17,6 +17,7 @@ require_relative "strings"
 require_relative "nat_size"
 require_relative "primitives"
 require_relative "reduction"
+require_relative "trace"
 
 module MiniLean
   class Checker
