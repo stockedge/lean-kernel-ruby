@@ -79,6 +79,7 @@ module MiniLean
     def format(error)
       details = error.details
       arguments = error.kernel_arguments
+      environment = error.environment
       scoped = %i[funExpected typeExpected letTypeMismatch exprTypeMismatch appTypeMismatch invalidProj].include?(error.kind)
       scope = scoped ? [arguments.fetch(1), []] : nil
       if scoped
@@ -103,28 +104,28 @@ module MiniLean
         decl = error.declaration || {}
         return "(kernel) declaration type mismatch" unless %i[definition theorem].include?(decl[:kind])
 
-        "(kernel) declaration type mismatch, '#{name(decl.fetch(:name))}' has type#{indent(details.fetch(:actual))}" \
-          "\nbut it is expected to have type#{indent(decl.fetch(:type))}"
+        "(kernel) declaration type mismatch, '#{name(decl.fetch(:name))}' has type#{indent(details.fetch(:actual), nil, environment)}" \
+          "\nbut it is expected to have type#{indent(decl.fetch(:type), nil, environment)}"
       when :declHasMVars
         "(kernel) declaration has metavariables '#{name(details.fetch(:name))}'"
       when :declHasFVars
-        "(kernel) declaration has free variables '#{name(details.fetch(:name))}', expression: #{indent(details.fetch(:term), scope)}"
+        "(kernel) declaration has free variables '#{name(details.fetch(:name))}', expression: #{indent(details.fetch(:term), scope, environment)}"
       when :funExpected
-        "(kernel) function expected#{indent(details.fetch(:application), scope)}"
+        "(kernel) function expected#{indent(details.fetch(:application), scope, environment)}"
       when :typeExpected
-        "(kernel) type expected#{indent(details.fetch(:term), scope)}"
+        "(kernel) type expected#{indent(details.fetch(:term), scope, environment)}"
       when :letTypeMismatch
         "(kernel) let-declaration type mismatch '#{name(details.fetch(:name))}'"
       when :exprTypeMismatch
-        "(kernel) type mismatch at#{indent(details.fetch(:term), scope)}"
+        "(kernel) type mismatch at#{indent(details.fetch(:term), scope, environment)}"
       when :appTypeMismatch
-        "(kernel) application type mismatch#{indent(details.fetch(:application), scope)}" \
-          "\nargument has type#{indent(details.fetch(:actual), scope)}" \
-          "\nbut function has type#{indent(details.fetch(:fun_type), scope)}"
+        "(kernel) application type mismatch#{indent(details.fetch(:application), scope, environment)}" \
+          "\nargument has type#{indent(details.fetch(:actual), scope, environment)}" \
+          "\nbut function has type#{indent(details.fetch(:fun_type), scope, environment)}"
       when :invalidProj
-        "(kernel) invalid projection#{indent(details.fetch(:projection), scope)}"
+        "(kernel) invalid projection#{indent(details.fetch(:projection), scope, environment)}"
       when :thmTypeIsNotProp
-        "(kernel) type of theorem '#{name(details.fetch(:name))}' is not a proposition#{indent(details.fetch(:term), scope)}"
+        "(kernel) type of theorem '#{name(details.fetch(:name))}' is not a proposition#{indent(details.fetch(:term), scope, environment)}"
       when :deterministicTimeout then "(kernel) deterministic timeout"
       when :excessiveMemory then "(kernel) excessive memory consumption detected"
       when :deepRecursion then "(kernel) deep recursion detected, use `set_option maxRecDepth <num>` to increase the limit"
@@ -136,44 +137,44 @@ module MiniLean
 
     def name(value) = Names.kernel_display(value)
 
-    def indent(term, scope = nil)
-      "\n  #{expression(term, scope)}"
+    def indent(term, scope = nil, environment = nil)
+      "\n  #{expression(term, scope, environment)}"
     end
 
-    def expression(term, scope = nil)
+    def expression(term, scope = nil, environment = nil)
       return term.inspect unless term.is_a?(Array)
 
       case term
       in ["sort", 0] then "Prop"
       in ["sort", 1] then "Type"
       in ["sort", Integer => level] then "Type #{level - 1}"
-      in ["sort", level] then "Sort #{level_text(level)}"
+      in ["sort", level] then "Sort #{sort_level_text(level)}"
       in ["const", String => const_name, _levels] then name(const_name)
       in ["nat", Integer => value] then value.to_s
       in ["str", String => value] then value.inspect
       in ["fvar", _] then local_name(term, scope) || "_"
       in ["mvar", id] then "?#{name(id)}"
       in ["var", Integer => index] then local_index_name(index, scope) || "#{index}"
-      in ["mdata", _, body] then expression(body, scope)
-      in ["app", _, _] then application(term, scope)
-      in ["proj", _, Integer => index, body] then "#{atomic(body, scope)}.#{index + 1}"
+      in ["mdata", _, body] then expression(body, scope, environment)
+      in ["app", _, _] then application(term, scope, environment)
+      in ["proj", _, Integer => index, body] then "#{atomic(body, scope, environment)}.#{index + 1}"
       in ["pi", domain, body, String => binder, _info]
-        forall_expression(term, scope)
-      in ["pi", domain, body]
-        "#{atomic(domain, scope)} → #{expression(body, push_name(scope, nil))}"
-      in ["lam", domain, body, String => binder, _info]
-        "fun (#{binder} : #{expression(domain, scope)}) => #{expression(body, push_name(scope, binder))}"
+        forall_expression(term, scope, environment)
+      in ["pi", _, _]
+        forall_expression(term, scope, environment)
+      in ["lam", domain, body, String => binder, info]
+        "fun #{binder_text(binder, info, domain, scope, environment)} => #{expression(body, push_name(scope, binder), environment)}"
       in ["lam", domain, body]
-        "fun (_ : #{expression(domain, scope)}) => #{expression(body, push_name(scope, nil))}"
+        "fun #{binder_text("_", "default", domain, scope, environment)} => #{expression(body, push_name(scope, "_"), environment)}"
       in ["let", type, value, body, String => binder, *_]
-        "let #{binder} : #{expression(type, scope)} := #{expression(value, scope)}; #{expression(body, push_name(scope, binder))}"
+        "let #{binder} : #{expression(type, scope, environment)} := #{expression(value, scope, environment)}; #{expression(body, push_name(scope, binder), environment)}"
       in ["let", type, value, body]
-        "let _ : #{expression(type, scope)} := #{expression(value, scope)}; #{expression(body, push_name(scope, nil))}"
+        "let _ : #{expression(type, scope, environment)} := #{expression(value, scope, environment)}; #{expression(body, push_name(scope, "_"), environment)}"
       else term.inspect
       end
     end
 
-    def application(term, scope)
+    def application(term, scope, environment = nil)
       head, args = [], []
       node = term
       while node.is_a?(Array) && node.first == "app"
@@ -181,45 +182,158 @@ module MiniLean
         node = node[1]
       end
       if node.is_a?(Array) && node[0] == "const" && node[1] == "Eq" && args.size == 3
-        return "#{expression(args[1], scope)} = #{expression(args[2], scope)}"
+        return "#{expression(args[1], scope, environment)} = #{expression(args[2], scope, environment)}"
       end
-      fn = expression(node, scope)
-      return "@#{fn} #{args.map { |arg| atomic(arg, scope) }.join(' ')}" if node.first == "nat"
+      fn = case node
+           in ["lam", domain, body, String => binder, info]
+             "(@fun #{lambda_binder_text(binder, info, domain, scope, environment)} => #{expression(body, push_name(scope, binder), environment)})"
+           in ["lam", _domain, body]
+             "(@fun _ => #{expression(body, push_name(scope, "_"), environment)})"
+           in ["let", _type, value, body, String => binder, *_]
+             "@(let #{binder} := #{expression(value, scope, environment)};\n      #{expression(body, push_name(scope, binder), environment)})"
+           in ["let", _type, value, body]
+             "@(let _ := #{expression(value, scope, environment)};\n      #{expression(body, push_name(scope, "_"), environment)})"
+           else expression(node, scope, environment)
+           end
+      return "@#{fn} #{args.map { |arg| atomic(arg, scope, environment) }.join(' ')}" if node.first == "nat"
 
-      ([fn] + args.map { |arg| atomic(arg, scope) }).join(" ")
+      rendered = ([fn] + args.map { |arg| atomic(arg, scope, environment) }).join(" ")
+      return "#{fn}\n    #{args.map { |arg| atomic(arg, scope, environment) }.join("\n    ")}" if node.first == "let"
+
+      rendered
     end
 
-    def forall_expression(term, scope)
+    def forall_expression(term, scope, environment = nil)
       binders = []
       current_scope = scope
+      local_context = []
       current = term
-      info = term.size > 4 ? term[4] : "default"
-      while current.is_a?(Array) && current.first == "pi" && (current.size == 3 || current[4] == info)
+      while current.is_a?(Array) && current.first == "pi"
         binder = current.size > 3 ? current[3] : "_"
-        binders << "(#{binder} : #{expression(current[1], current_scope)})"
-        current_scope = push_name(current_scope, binder == "_" ? nil : binder)
+        current_info = current.size > 4 ? current[4] : "default"
+        binders << binder_text(binder, current_info, current[1], current_scope, environment)
+        local_context.unshift(Context::LocalAssumption.new(current[1], binder, current_info))
+        current_scope = push_name(current_scope, binder)
         current = current[2]
       end
-      return "#{atomic(term[1], scope)} → #{expression(term[2], push_name(scope, nil))}" if binders.length == 1 && term[3] == "_"
 
-      "∀ #{binders.join(' ')}, #{expression(current, current_scope)}"
+      unless proposition_term?(current, environment, local_context)
+        parts = []
+        current_scope = scope
+        current = term
+        while current.is_a?(Array) && current.first == "pi"
+          binder = current.size > 3 ? current[3] : "_"
+          info = current.size > 4 ? current[4] : "default"
+          uses_binder = uses_bvar?(current[2])
+          piece = if info == "default" && !uses_binder
+                    atomic(current[1], current_scope, environment)
+                  else
+                    binder_text(binder, info, current[1], current_scope, environment)
+                  end
+          parts << piece
+          current_scope = push_name(current_scope, binder)
+          current = current[2]
+        end
+        return "#{parts.join(' → ')} → #{expression(current, current_scope, environment)}"
+      end
+      "∀ #{binders.join(' ')}, #{expression(current, current_scope, environment)}"
     end
 
-    def atomic(term, scope)
-      return expression(term, scope) unless term.is_a?(Array)
-      return "(#{expression(term, scope)})" if %w[app pi lam let].include?(term.first)
+    def binder_text(binder, info, domain, scope, environment = nil)
+      label = binder == "_" ? "_" : name(binder)
+      contents = "#{label} : #{expression(domain, scope, environment)}"
+      case info
+      when "implicit" then "{#{contents}}"
+      when "strictImplicit" then "⦃#{contents}⦄"
+      when "instImplicit" then "[#{contents}]"
+      else "(#{contents})"
+      end
+    end
 
-      expression(term, scope)
+    def lambda_binder_text(binder, info, domain, scope, environment = nil)
+      label = binder == "_" ? "_" : name(binder)
+      case info
+      when "implicit" then "{#{label}}"
+      when "strictImplicit" then "⦃#{label}⦄"
+      when "instImplicit" then "[#{expression(domain, scope, environment)}]"
+      else label
+      end
+    end
+
+    def proposition_term?(term, environment = nil, context = [])
+      if environment
+        branch = environment.dup
+        begin
+          type = branch.with_limits(counter: Budget::Counter.new(0)) do
+            branch.kernel_infer_type(term, context)
+          end
+          return type == ["sort", 0]
+        rescue Error
+          # 壊れた項や不完全な環境では、下の構造的な既知述語を使う。
+        end
+      end
+      return false unless term.is_a?(Array)
+      return proposition_term?(term.last, nil, context) if term.first == "mdata"
+      return proposition_term?(term[2], nil, context) if term.first == "pi" && term.size >= 3
+      return %w[True False].include?(term[1]) if term.first == "const"
+      return false unless term.first == "app"
+
+      node = term
+      node = node[1] while node.is_a?(Array) && node.first == "app"
+      node.is_a?(Array) && node.first == "const" && %w[Eq True False And Or Not Iff Exists].include?(node[1])
+    end
+
+    def uses_bvar?(term, index = 0)
+      return false unless term.is_a?(Array)
+
+      case term
+      in ["var", Integer => actual]
+        actual == index
+      in ["app", fn, arg]
+        uses_bvar?(fn, index) || uses_bvar?(arg, index)
+      in ["mdata", _, body]
+        uses_bvar?(body, index)
+      in ["proj", _, _, body]
+        uses_bvar?(body, index)
+      in ["lam" | "pi", domain, body, *_]
+        uses_bvar?(domain, index) || uses_bvar?(body, index + 1)
+      in ["let", type, value, body, *_]
+        uses_bvar?(type, index) || uses_bvar?(value, index) || uses_bvar?(body, index + 1)
+      else
+        false
+      end
+    end
+
+    def sort_level_text(level)
+      text = level_text(level)
+      compound_level?(level, :max, :imax) ? "(#{text})" : text
+    end
+
+    def atomic(term, scope, environment = nil)
+      return expression(term, scope, environment) unless term.is_a?(Array)
+      return "(#{expression(term, scope, environment)})" if %w[app pi lam let].include?(term.first)
+
+      expression(term, scope, environment)
     end
 
     def level_text(level)
       case level
+      in MiniLean::Levels::Parameter => parameter then name(parameter.name)
       in Symbol then level.to_s
-      in [:succ, inner] then "#{level_text(inner)} + 1"
-      in [:max, left, right] then "max #{level_text(left)} #{level_text(right)}"
-      in [:imax, left, right] then "imax #{level_text(left)} #{level_text(right)}"
+      in [:succ, inner] then "#{level_argument(inner)} + 1"
+      in [:max, left, right] then "max #{level_argument(left)} #{level_argument(right)}"
+      in [:imax, left, right] then "imax #{level_argument(left)} #{level_argument(right)}"
       else level.inspect
       end
+    end
+
+    def level_argument(level)
+      text = level_text(level)
+      compound_level?(level, :max, :imax, :succ) ? "(#{text})" : text
+    end
+
+    def compound_level?(level, *tags)
+      level.is_a?(Array) && tags.include?(level.first)
     end
 
     def local_name(term, scope)
