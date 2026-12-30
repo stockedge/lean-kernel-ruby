@@ -40,6 +40,25 @@ class PersistentExtensionTest < Minitest::Test
     assert_empty @notes.get_state(env)
   end
 
+  def test_ir_entries_are_restored_separately_and_survive_state_updates
+    env = @notes.restore(@base,
+      { "Normal" => [["Notes", "private", "ordinary"]], "Empty" => [] },
+      ir_modules: {
+        "IROnly" => [["Notes", "private", "ir-a"], ["Notes", "private", "ir-b"]],
+        "IREmpty" => []
+      })
+
+    assert_equal ["ordinary"], @notes.get_module_entries(env, "Normal")
+    assert_empty @notes.get_module_entries(env, "IROnly")
+    assert_equal ["ir-a", "ir-b"], @notes.get_module_ir_entries(env, "IROnly")
+    assert_empty @notes.get_module_ir_entries(env, "IREmpty")
+    assert_empty @notes.get_module_ir_entries(env, "Missing")
+
+    changed = @notes.set_state(env, [[:exported, "local"]])
+    assert_equal ["ir-a", "ir-b"], @notes.get_module_ir_entries(changed, "IROnly")
+    assert_equal ["ordinary", "local"], @notes.entries(changed)
+  end
+
   def test_custom_callbacks_receive_module_boundaries_and_frozen_state
     ext = MiniLean::CustomPersistentExtension.new("Sizes",
       initial: [], track_gen: true,

@@ -20,3 +20,7 @@ unsafe def readRubyEntries (part : ModuleData) : Array String := Id.run do
   for (name, entries) in part.entries do
     if name == rubyEntries.name then return unsafeCast entries
   return #[]
+
+-- IR 用 ModuleData から読む。通常 entries と同じ登録名でも別の表として扱う。
+unsafe def readRubyIREntries (part : ModuleData) : Array String :=
+  readRubyEntries part

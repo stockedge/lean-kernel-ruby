@@ -110,9 +110,9 @@ private def loadImports (imports : Array Import) (level := OLeanLevel.private) :
 private def readRoots (path : String) : IO (Array Import) := do
   let rows ← IO.ofExcept (Json.parse (← IO.FS.readFile path) >>= Json.getArr?)
   rows.mapM fun row => do
-    let .arr #[.str name, .bool publish, .bool all, .bool metaFlag] := row
+    let .arr #[parts, .bool publish, .bool all, .bool metaFlag] := row
       | throw <| IO.userError "invalid import"
-    return { module := name.toName, isExported := publish, importAll := all, isMeta := metaFlag }
+    return { module := ← IO.ofExcept (nameOf parts), isExported := publish, importAll := all, isMeta := metaFlag }
 
 -- import all で得た非公開名は次のモジュールに公開できない。
 private def publicRoots (roots : Array Import) : Array Import :=
@@ -129,18 +129,20 @@ private def checkRows (base : Environment) (source : String) : IO Environment :=
 
 -- 保存時にも公式カーネルを通す。構成子と再帰子は帰納型から再生成する。
 def save (source target moduleName : String) : IO Unit := do
+  let mod ← IO.ofExcept (Json.parse moduleName >>= nameOf)
   let roots ← readRoots (source ++ ".roots")
   let surface := source ++ ".public"
   let split ← System.FilePath.pathExists surface
   let base ← loadImports roots (if split then .exported else .private)
-  if base.header.moduleNames.contains moduleName.toName then
+  if base.header.moduleNames.contains mod then
     throw <| IO.userError "cyclic module import"
   let expected ← IO.ofExcept (Json.parse (← IO.FS.readFile (source ++ ".imports")) >>=
-    fromJson? (α := List String))
-  for name in expected do
-    unless base.header.moduleNames.contains name.toName do
+    Json.getArr?)
+  for parts in expected do
+    let name ← IO.ofExcept (nameOf parts)
+    unless base.header.moduleNames.contains name do
       throw <| IO.userError s!"missing module in import closure: {name}"
-  let env ← checkRows (base.setMainModule moduleName.toName) source
+  let env ← checkRows (base.setMainModule mod) source
   let entries ← IO.ofExcept (Json.parse (← IO.FS.readFile (source ++ ".entries")))
   let rows := fun level => IO.ofExcept (entries.getObjValAs? (Array String) level)
   let env := attachRubyEntries env (← rows "private")
@@ -148,13 +150,13 @@ def save (source target moduleName : String) : IO Unit := do
     return ← writeModule env target false
   -- 公開する本体が非公開の宣言に依存していれば、ここで検査に失敗する。
   let visible ← loadImports (publicRoots roots) .exported
-  let exposed ← checkRows (visible.setMainModule moduleName.toName) surface
+  let exposed ← checkRows (visible.setMainModule mod) surface
   let pubEnv := attachRubyEntries exposed (← rows "exported")
   let serverEnv := attachRubyEntries exposed (← rows "server")
   let pub := { (← mkModuleData pubEnv) with isModule := true, imports := roots }
   let server := { (← mkModuleData serverEnv) with isModule := true, imports := roots }
   let priv := { (← mkModuleData env) with isModule := true, imports := roots }
-  saveModuleDataParts moduleName.toName #[
+  saveModuleDataParts mod #[
     (target, pub), (OLeanLevel.server.adjustFileName target, server),
     (OLeanLevel.private.adjustFileName target, priv)]
 
@@ -173,26 +175,30 @@ private def importedExtras (env : Environment) : Array (String × Nat) :=
     (fun rows name entry => rows.push (exportName name, entry.2)) #[]
 
 -- ファイルを直接開く場合、最後のモジュールだけは import 表に入っていない。
-private unsafe def fileExtras (source : System.FilePath) (part : ModuleData)
-    (level : OLeanLevel) : IO (Array Name) := do
+private unsafe def fileDataExtras (source : System.FilePath) (parts : Array (ModuleData × CompactedRegion))
+    (part : ModuleData) (level : OLeanLevel) : IO (Array Name × ModuleData) := do
   let sig := source.withExtension "ir.sig"
   let ir := source.withExtension "ir"
   if part.isModule && level != .exported && (← sig.pathExists) then
-    let parts ← readModuleDataParts #[sig, ir]
-    let some (data, _) := parts.back? | throw <| IO.userError "missing IR data"
-    return data.extraConstNames
-  return part.extraConstNames
+    let irParts ← readModuleDataParts #[sig, ir]
+    let some (irData, _) := irParts.back? | throw <| IO.userError "missing IR data"
+    return (irData.extraConstNames, irData)
+  -- ImportedModule.mainModule? と同じく、private は private、他の範囲は exported を選ぶ。
+  let irData := if level == .private then part else (parts[0]?.map Prod.fst).getD part
+  return (irData.extraConstNames, irData)
 
 -- 内部用の宣言を再検査する場合も、各モジュールの公開表を個別に参照する。
 private unsafe def dump (target : String) (names : Array Name) (parts : Array ModuleData)
     (extras : Array (String × Nat))
+    (irEntries : Array (Array String))
     (surface : Option ModuleData := none) : IO Unit := do
   unless names.size == parts.size do throw <| IO.userError "module table size mismatch"
+  unless names.size == irEntries.size do throw <| IO.userError "IR module table size mismatch"
   IO.FS.withFile target .write fun out => do
     let edges := parts.map fun part => part.imports.map fun i =>
       Json.arr #[toJson (exportName i.module), toJson i.isExported, toJson i.importAll, toJson i.isMeta]
     let entries := parts.map readRubyEntries
-    out.putStrLn (toJson (names.map exportName, (edges, (entries, extras)))).compress
+    out.putStrLn (toJson (names.map exportName, (edges, (entries, (irEntries, extras))))).compress
     for part in parts, name in names, idx in [:names.size] do
       let mut access : NameMap String := {}
       if part.isModule then
@@ -217,9 +223,12 @@ unsafe def load (target view : String) : IO Unit := do
   let roots ← readRoots (target ++ ".roots")
   let level ← viewOf view
   let env ← loadImports roots level
-  dump target env.header.moduleNames env.header.moduleData (importedExtras env)
+  let irEntries := env.header.moduleNames.mapIdx fun idx _ =>
+    rubyEntries.getModuleIREntries env idx
+  dump target env.header.moduleNames env.header.moduleData (importedExtras env) irEntries
 
 unsafe def read (source target moduleName view : String) : IO Unit := do
+  let mod ← IO.ofExcept (Json.parse moduleName >>= nameOf)
   let level ← viewOf view
   let server := OLeanLevel.server.adjustFileName source
   let mut files := #[System.FilePath.mk source]
@@ -233,11 +242,13 @@ unsafe def read (source target moduleName view : String) : IO Unit := do
   let roots := if data.isModule && level != .private then publicRoots data.imports else data.imports
   let deps ← loadImports roots level
   let names := deps.header.moduleNames
-  if names.contains moduleName.toName then throw <| IO.userError "cyclic module import"
-  let localNames ← fileExtras source data level
+  if names.contains mod then throw <| IO.userError "cyclic module import"
+  let (localNames, sourceIR) ← fileDataExtras source parts data level
   let extras := importedExtras deps ++ localNames.map (fun name => (exportName name, names.size))
-  dump target (names.push moduleName.toName) (deps.header.moduleData.push data)
-    extras (parts[0]?.map Prod.fst)
+  let importedIR := names.mapIdx fun idx _ => rubyEntries.getModuleIREntries deps idx
+  let irEntries := importedIR.push (readRubyIREntries sourceIR)
+  dump target (names.push mod) (deps.header.moduleData.push data)
+    extras irEntries (parts[0]?.map Prod.fst)
 
 end RubyModule
 

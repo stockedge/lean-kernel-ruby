@@ -34,6 +34,12 @@ module MiniLean
       imported_records(env).fetch(source, []).map(&:last)
     end
 
+    # Lean ではインタプリタ用 IR の記録を通常の拡張状態と分けて保持する。
+    # Ruby 側で復元できるのは、ここに明示的に渡された記録だけ。
+    def get_module_ir_entries(env, source)
+      ir_imported_records(env).fetch(source, []).map(&:last)
+    end
+
     def entries(env)
       records(env, include_imports: true).map(&:last)
     end
@@ -52,19 +58,12 @@ module MiniLean
       end
     end
 
-    def restore(env, modules)
-      imported = modules.transform_values do |rows|
-        rows.filter_map do |key, level, value|
-          next unless key == name
-          visibility = LEVELS.find { |item| item.to_s == level }
-          raise Error, "invalid stored extension visibility" unless visibility
-          validate_json(value)
-          [visibility, value]
-        end
-      end
-      data = snapshot(imported)
-      state = add_imported(data.values.map { |rows| rows.map(&:last).freeze }.freeze)
-      entry = Entry.new(snapshot({ imported: data, state: state }), initial_entry.generation)
+    def restore(env, modules, ir_modules: {})
+      imported = restore_module_records(modules)
+      ir_imported = restore_module_records(ir_modules)
+      data = snapshot({ imported: imported, ir_imported: ir_imported })
+      state = add_imported(data.fetch(:imported).values.map { |rows| rows.map(&:last).freeze }.freeze)
+      entry = Entry.new(snapshot(data.merge(state: state)), initial_entry.generation)
       env.extend_environment { |branch| branch.send(:write_extension, self, entry, entry) }
     end
 
@@ -73,6 +72,21 @@ module MiniLean
     def initial_state = []
     def add_imported(_modules) = initial_state
     def imported_records(env) = env.extension_entry(self, mode: @mode).state.fetch(:imported)
+    def ir_imported_records(env) = env.extension_entry(self, mode: @mode).state.fetch(:ir_imported, {})
+
+    def restore_module_records(modules)
+      raise ArgumentError, "expected module records" unless modules.is_a?(Hash)
+      modules.transform_values do |rows|
+        raise ArgumentError, "expected extension rows" unless rows.is_a?(Array)
+        rows.filter_map do |key, level, value|
+          next unless key == name
+          visibility = LEVELS.find { |item| item.to_s == level }
+          raise Error, "invalid stored extension visibility" unless visibility
+          validate_json(value)
+          [visibility, value]
+        end
+      end
+    end
 
     def validate_json(value)
       case value

@@ -10,9 +10,43 @@ module MiniLean
   module Olean
     module_function
 
-    def validate_name(name)
-      valid = name.is_a?(String) && /\A[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*\z/.match?(name)
-      raise ArgumentError, "invalid module name" unless valid
+    # ファイル名から作る Lean.Name は、数字だけの成分も文字列になる。
+    # 引用内のドットはファイル名の一部で、階層を区切らない。
+    def module_parts(name)
+      raise ArgumentError, "invalid module name" unless name.is_a?(String) && name.valid_encoding?
+      name = name.encode(Encoding::UTF_8)
+      parts = name.scan(/«[^»]*»|[^.«»]+/)
+      if parts.empty? || parts.join(".") != name
+        raise ArgumentError, "invalid module name"
+      end
+      parts.map do |part|
+        text = part.start_with?("«") ? Names.components(part).fetch(0) : part
+        validate_module_component(text)
+        text
+      end
+    rescue EncodingError
+      raise ArgumentError, "module name cannot be converted to UTF-8"
+    end
+
+    # Export.lean の protectName と同じ順序。ファイル名は常に一つの成分。
+    def file_module_name(path)
+      text = File.basename(path, ".olean").encode(Encoding::UTF_8)
+      if text.include?("»") || text.start_with?("~#")
+        text = "~#" + text.gsub("%", "%25").gsub("»", "%BB")
+      end
+      "«#{text}»"
+    end
+
+    def validate_module_component(text)
+      # Lean.Elab.Import の移植性検査に加えて、パス区切りと相対参照を拒否する。
+      reserved = /\A(?:CON|PRN|AUX|NUL|(?:COM|LPT)[1-9¹²³])(?:\.|\z)/i
+      if text.empty? || text.match?(/[[:cntrl:]<>:"|?*!\\\/]/) || text.end_with?(".", " ") || reserved.match?(text)
+        raise ArgumentError, "invalid module name component: #{text.inspect}"
+      end
+    end
+
+    def encoded_edges(edges)
+      JSON.generate(edges.map { |name, *flags| [module_parts(name), *flags] })
     end
 
     # ImportGraph と同じ順番。従来の文字列指定は公開する通常の import。
@@ -22,29 +56,29 @@ module MiniLean
         unless edge.is_a?(Array) && edge.size == 4 && edge.drop(1).all? { |flag| [true, false].include?(flag) }
           raise ArgumentError, "expected [module, public, all, meta]"
         end
-        validate_name(edge.first)
+        module_parts(edge.first)
         edge
       end
     end
 
     def write(checker, path, module_name:, imports: [], search_paths: [], exports: nil)
-      validate_name(module_name)
+      parts = module_parts(module_name)
       raise ArgumentError, "expected an exports hash" unless exports.nil? || exports.is_a?(Hash)
       edges = import_edges(imports)
-      raise ArgumentError, "self import" if edges.any? { |edge| edge.first == module_name }
+      raise ArgumentError, "self import" if edges.any? { |edge| module_parts(edge.first) == parts }
       target = File.expand_path(path)
       Dir.mktmpdir("olean-", File.dirname(target)) do |dir|
         source = File.join(dir, "declarations.jsonl")
-        File.binwrite("#{source}.roots", JSON.generate(edges))
+        File.binwrite("#{source}.roots", encoded_edges(edges))
         entries = extension_rows(checker, include_imports: imports.empty?)
         File.binwrite("#{source}.entries", JSON.generate(entries))
         expected = imports.empty? ? [] : checker.module_names
-        File.binwrite("#{source}.imports", JSON.generate(expected))
+        File.binwrite("#{source}.imports", JSON.generate(expected.map { |name| module_parts(name) }))
         declarations = Declarations.new(checker, local_only: !imports.empty?)
         declarations.write_rows(source)
         declarations.write_rows("#{source}.public", exports) if exports
         image = File.join(dir, "checked.olean")
-        bridge(dir, "save", source, image, module_name, paths: [File.dirname(target), *search_paths])
+        bridge(dir, "save", source, image, JSON.generate(parts), paths: [File.dirname(target), *search_paths])
         install_parts(image, target, split: !exports.nil?)
       end
       target
@@ -98,19 +132,20 @@ module MiniLean
     end
 
     # readModuleData はネイティブ形式を開く。信頼できるファイルだけを渡すこと。
-    def read(path, module_name: File.basename(path, ".olean"), search_paths: [], view: :private, extensions: [])
-      validate_name(module_name)
+    def read(path, module_name: nil, search_paths: [], view: :private, extensions: [])
+      module_name ||= file_module_name(path)
+      parts = module_parts(module_name)
       # ファイル自身が一つの直接 import。依存先がないファイルも含む。
       replay_modules(extensions, import_edges([module_name])) do |dir, target|
         source = File.expand_path(path)
-        bridge(dir, "read", source, target, module_name, view.to_s, paths: [File.dirname(source), *search_paths])
+        bridge(dir, "read", source, target, JSON.generate(parts), view.to_s, paths: [File.dirname(source), *search_paths])
       end
     end
 
     def import_modules(roots, search_paths: [], view: :private, extensions: [])
       edges = import_edges(roots)
       replay_modules(extensions, edges) do |dir, target|
-        File.binwrite("#{target}.roots", JSON.generate(edges))
+        File.binwrite("#{target}.roots", encoded_edges(edges))
         bridge(dir, "import", target, view.to_s, paths: search_paths)
       end
     end
@@ -119,7 +154,7 @@ module MiniLean
       Dir.mktmpdir("olean-") do |dir|
         target = File.join(dir, "constants.jsonl")
         yield dir, target
-        replay, modules = read_declarations(target, extensions, roots)
+        replay, modules, ir_modules = read_declarations(target, extensions, roots)
         replay.run(compare_metadata: true).each do |name, (status, reason)|
           next if %w[checked assumed generated primitive].include?(status)
           raise Error, "#{name}: #{status} #{reason}"
@@ -127,7 +162,7 @@ module MiniLean
         # 再検査中にフラグを立てると、本物の quotDecl の登録まで省略してしまう。
         replay.checker.send(:finalize_quotient_import, has_imports: !roots.empty?)
         replay.checker.persistent_extensions.reduce(replay.checker) do |env, extension|
-          extension.restore(env, modules)
+          extension.restore(env, modules, ir_modules: ir_modules)
         end
       end
     end
@@ -135,15 +170,22 @@ module MiniLean
     def read_declarations(target, extensions, roots)
       origins = {}
       header = File.open(target, "rb", &:readline)
-      names, (edges, (records, extras)) = JSON.parse(header, freeze: true)
-      raise Error, "incomplete import table" unless names.size == edges.size && names.size == records.size
+      names, (edges, (records, (ir_records, extras))) = JSON.parse(header, freeze: true)
+      unless names.size == edges.size && names.size == records.size && names.size == ir_records.size
+        raise Error, "incomplete import table"
+      end
       # 同名の補助名が複数のモジュールにあれば、先に読み込んだ方を残す。
       extra_origins = {}
       extras.each { |name, index| extra_origins[name] ||= index }
       modules = names.zip(records).to_h.transform_values { |lines| lines.map { |line| JSON.parse(line) } }
+      ir_modules = names.zip(ir_records).to_h.transform_values { |lines| lines.map { |line| JSON.parse(line) } }
       # 公開経路だけをたどる。import all は内部で読める範囲だけを広げる。
       dependencies = names.zip(edges).to_h
-      public_roots = roots.filter_map { |name, publish, _, _| [name, true, false, false] if publish }
+      # 例として入力の 007 と公式出力の «007» は同じ文字列成分を指す。
+      by_parts = names.to_h { |name| [module_parts(name), name] }
+      public_roots = roots.filter_map do |name, publish, _, _|
+        [by_parts.fetch(module_parts(name)), true, false, false] if publish
+      end
       published = ImportGraph.new(dependencies).resolve(public_roots)
       rows = ModuleNodes.read_rows(target, offset: header.bytesize)
       rows.map! do |index, entry|
@@ -156,7 +198,7 @@ module MiniLean
       replay = ModuleReplay.new(entries, module_names: names, module_imports: dependencies,
                                 origins: origins, extra_origins: extra_origins,
                                 preserve_levels: true, extensions: extensions)
-      [replay, modules]
+      [replay, modules, ir_modules]
     end
 
     def bridge(dir, *args, paths:)

@@ -7,6 +7,28 @@ require_relative "../tools/quot_import_probe"
 class OleanTest < Minitest::Test
   include MiniLean::Terms
 
+  def test_module_name_components_are_strings_even_for_numeric_file_names
+    olean = MiniLean::Olean
+    assert_equal ["教材", "第1.章"], olean.module_parts("«教材».«第1.章»")
+    assert_equal ["教材"], olean.module_parts("教材".encode("Windows-31J"))
+    assert_equal ["007"], olean.module_parts("007")
+    assert_equal ["007"], olean.module_parts("«007»")
+    assert_equal ["A", "B"], olean.module_parts("A.B")
+    ["A.B", "007", "a»b", "~#%BB", "章.節"].each do |text|
+      assert_equal [text], olean.module_parts(olean.file_module_name("#{text}.olean"))
+    end
+    assert_raises(ArgumentError) do
+      olean.write(MiniLean::Checker.new, "Loop.olean", module_name: "Loop", imports: ["«Loop»"])
+    end
+  end
+
+  def test_quoted_components_cannot_be_used_as_paths
+    ["", ".A", "A.", "A..B", "A.«»", "«..»", "«../A»", "A.«a\\b»", "A.«a:b»",
+     "A.aux", "COM1", "B.«NUL.txt»", "A.\nB", "«open", "a»", "«a»b", "a\0b"].each do |name|
+      assert_raises(ArgumentError, name.inspect) { MiniLean::Olean.module_parts(name) }
+    end
+  end
+
   def test_importing_a_module_without_declarations_only_enables_quotient_reduction
     empty = MiniLean::Checker.new
     imported = empty.extend_environment do |branch|

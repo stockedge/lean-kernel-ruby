@@ -118,6 +118,56 @@ flowchart LR
 この拡張では各範囲の出力を独立に指定します。読み込んだ範囲以外の集計は復元できません。
 親の別の範囲も後で必要になる場合は、保存時に `imports` で親への参照を残してください。
 
+## IR 用のモジュール記録
+
+Lean 4.37.1 の `PersistentEnvExtension.getModuleIREntries` は、通常の
+`getModuleEntries` が見る環境拡張状態とは別に保持された IR 用の imported entries を読みます。
+IR の記録がない拡張や指定モジュールには空配列を返します。Ruby でもこの二つを混ぜず、
+`restore` の `ir_modules:` に明示されたモジュール記録だけを
+`get_module_ir_entries` で読めるようにします。
+
+```ruby
+env = notes.restore(base,
+  { "Source" => [["Guide.Chapters", "private", "ordinary"]] },
+  ir_modules: {
+    "IRSource" => [["Guide.Chapters", "private", "ir-entry"]],
+    "IRWithoutEntries" => []
+  })
+
+notes.get_module_entries(env, "Source")       # ["ordinary"]
+notes.get_module_entries(env, "IRSource")     # []
+notes.get_module_ir_entries(env, "IRSource")  # ["ir-entry"]
+notes.get_module_ir_entries(env, "IRWithoutEntries") # []
+notes.get_module_ir_entries(env, "NotLoaded") # []
+```
+
+```mermaid
+flowchart LR
+  N["restore の modules"] --> M["通常 entries"]
+  I["restore の ir_modules"] --> R["独立した IR entries"]
+  M --> G["get_module_entries"]
+  R --> H["get_module_ir_entries"]
+  S["state 更新"] -.-> M
+  S -.-> R
+```
+
+両方の記録は拡張状態の別フィールドに保存するため、`set_state` や `modify_state` 後も保持されます。
+`tools/Olean.lean` は公式 API `getModuleIREntries` から各 imported module の記録を取り出し、
+`tools/olean.rb` はそれを `ir_modules:` に渡します。公式ローダーが IR part を持たない通常の
+`.olean` を IR 元に選ぶケースもこの経路で読み取ります。公式の選択規則では、IR part がない場合、
+exported と server の読み込みは exported `.olean`、private の読み込みは private `.olean` を使います。
+したがって server の通常 entries と IR entries は異なることがあります。IR part がある場合は
+公式の `irData?` が選んだ part を読みます。
+
+`tools/persistent_extension_probe.rb` は公式 `getModuleIREntries` の実測値から `Demo` の記録を取り出し、
+Ruby の復元結果と exported / server / private の各範囲で比較します。検証用ファイルに `.ir` part が
+無いケースでは、通常の `.olean` が公式に IR 元として選ばれることも確認しています。この比較は
+IR entry の保存と読み出しの照合であり、Lean IR の生成や実行は行いません。
+
+Ruby の `restore` に `ir_modules:` を直接渡す場合、呼び出し側が供給しなかった記録は復元できず、
+通常 entries から推測して補うこともしません。空の登録済みモジュールと記録のないモジュールは、
+どちらも公式 API と同じく空配列になります。拡張自体が環境に登録されていない場合は通常の状態参照と同様にエラーです。
+
 ## 実装を追う順番
 
 1. [Ruby の状態管理](../lib/persistent_extension.rb) で、追加と復元が更新する欄を見比べます。
