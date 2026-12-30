@@ -21,7 +21,7 @@ module MiniLean
       # Char.ofNat のゼロの証明もここで検査し、利用者の式には指定上限を適用する。
       @nat_max_bytes = NatSize::DEFAULT_BYTES
       n = const("Nat")
-      constructors = { "Nat.zero" => n, "Nat.succ" => pi(n, n) }
+      constructors = { "Nat.zero" => n, "Nat.succ" => pi(n, n, name: "n") }
       inductive({ "Nat" => [sort(1), constructors] })
       install_addition(n)
       install_equality(:u)
