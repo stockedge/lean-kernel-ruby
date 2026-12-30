@@ -86,9 +86,7 @@ module MiniLean
         return
       end
 
-      # Lean.finalizeImport は直接 import が一つでもあれば quotInit を立てる。
-      # 宣言表から Quot を検索できるかどうかは別の条件。
-      @quotient_initialized = header.has_imports
+      finalize_quotient_import(has_imports: header.has_imports)
 
       # モジュール番号は環境ごとの配列の添字。再検査用の番号を流用しない。
       @module_names = header.names.map { |name| name.dup.freeze }.freeze

@@ -2,9 +2,21 @@
 
 require "minitest/autorun"
 require_relative "../tools/olean_probe"
+require_relative "../tools/quot_import_probe"
 
 class OleanTest < Minitest::Test
   include MiniLean::Terms
+
+  def test_importing_a_module_without_declarations_only_enables_quotient_reduction
+    empty = MiniLean::Checker.new
+    imported = empty.extend_environment do |branch|
+      branch.send(:finalize_quotient_import, has_imports: true)
+    end
+    assert_equal [false, false, "Eq", "stuck", false], QuotImportProbe.observe(empty)
+    assert_equal [true, false, "unchanged", "seven", false], QuotImportProbe.observe(imported)
+    assert_empty imported.constant_names
+    refute empty.quotient_initialized?
+  end
 
   def test_local_declaration_with_an_imported_codegen_name_is_written
     checker = MiniLean::Checker.new(module_names: ["Tokens"])

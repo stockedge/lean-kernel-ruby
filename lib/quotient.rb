@@ -28,6 +28,12 @@ module MiniLean
 
     private
 
+    # Lean.finalizeImport は Init.Prelude が商型を用意したと仮定する。
+    # 宣言を登録する install_quotient と違い、ここでは計算規則のフラグだけを変える。
+    def finalize_quotient_import(has_imports:)
+      @quotient_initialized = has_imports
+    end
+
     def check_equality_family
       # 未登録の Eq は unknownConstant、登録済みだが形が異なる Eq は other。
       eq = constant_info("Eq")

@@ -147,6 +147,9 @@ module OleanProbe
         raise "reduction mismatch" unless restored.kernel_whnf(const(name)) == const("Sample.x")
       end
       raise "quotient not initialized" unless restored.quotient_initialized?
+      MiniLean::Quotient::KINDS.each_key do |name|
+        raise "missing quotient declaration #{name}" unless restored.constant_info(name).kind == :quotient
+      end
       raise "wrong universe" unless restored.level_params("Sample.id") == [:u]
       raise "lost hint" unless restored.constant_info("Sample.id").details[:hint] == :abbrev
       # 検査を省略して作った不正な定義でも、保存時の再検査を通過できない。

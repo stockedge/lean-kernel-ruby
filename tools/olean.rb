@@ -100,7 +100,8 @@ module MiniLean
     # readModuleData はネイティブ形式を開く。信頼できるファイルだけを渡すこと。
     def read(path, module_name: File.basename(path, ".olean"), search_paths: [], view: :private, extensions: [])
       validate_name(module_name)
-      replay_modules(extensions) do |dir, target|
+      # ファイル自身が一つの直接 import。依存先がないファイルも含む。
+      replay_modules(extensions, has_imports: true) do |dir, target|
         source = File.expand_path(path)
         bridge(dir, "read", source, target, module_name, view.to_s, paths: [File.dirname(source), *search_paths])
       end
@@ -108,13 +109,13 @@ module MiniLean
 
     def import_modules(roots, search_paths: [], view: :private, extensions: [])
       edges = import_edges(roots)
-      replay_modules(extensions) do |dir, target|
+      replay_modules(extensions, has_imports: !edges.empty?) do |dir, target|
         File.binwrite("#{target}.roots", JSON.generate(edges))
         bridge(dir, "import", target, view.to_s, paths: search_paths)
       end
     end
 
-    def replay_modules(extensions)
+    def replay_modules(extensions, has_imports:)
       Dir.mktmpdir("olean-") do |dir|
         target = File.join(dir, "constants.jsonl")
         yield dir, target
@@ -123,6 +124,8 @@ module MiniLean
           next if %w[checked assumed generated primitive].include?(status)
           raise Error, "#{name}: #{status} #{reason}"
         end
+        # 再検査中にフラグを立てると、本物の quotDecl の登録まで省略してしまう。
+        replay.checker.send(:finalize_quotient_import, has_imports: has_imports)
         replay.checker.persistent_extensions.reduce(replay.checker) do |env, extension|
           extension.restore(env, modules)
         end

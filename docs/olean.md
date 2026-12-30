@@ -231,6 +231,43 @@ Ruby 標準ライブラリの TSort で依存順に並べる。たとえば
 保存された型と計算規則を照合する。証明を持つ定理は証明も再検査する。
 公理は公理として残る。
 
+## 空のファイルを一つ読むと何が変わるか
+
+`prelude` とだけ書いた `Bare.lean` をコンパイルすると、宣言も依存先もない
+`Bare.olean` ができます。次の二つの環境はどちらも宣言が 0 件です。
+
+```ruby
+require_relative "tools/olean"
+
+empty = MiniLean::Olean.import_modules([])
+bare = MiniLean::Olean.read("Bare.olean")
+p [empty.quotient_initialized?, empty.contains_constant?("Quot")] # [false, false]
+p [bare.quotient_initialized?, bare.contains_constant?("Quot")]   # [true, false]
+```
+
+Lean 4.37.1 は直接 import があれば、通常は標準ライブラリが商型を初期化していると仮定します。
+ファイルを直接開く場合、読み込んだファイル自身がその 1 件です。
+この違いを再現するには、次の順序が重要です。
+
+```mermaid
+flowchart TD
+  A["空の環境から宣言を再検査"] --> B{"商型の宣言があるか"}
+  B -->|ある| C["Eq の形を検査し、Quot など 4 定数を登録"]
+  B -->|ない| D["宣言表に商型を追加しない"]
+  C --> E["再検査がすべて成功"]
+  D --> E
+  E --> F["直接 import の有無で quotInit を設定"]
+  F --> G["拡張の記録を復元"]
+```
+
+先にフラグを立てると、実際に商型の宣言がある場合にも登録済みと判断して
+4 定数の登録を飛ばしてしまいます。逆に、宣言表だけを見ると空のファイルの例を説明できません。
+
+[比較試験](../tools/quot_import_probe.rb) は `ruby tools/quot_import_probe.rb` で実行できます。
+宣言のない環境であえて `Quot.lift` の式を作り、型検査と弱頭簡約を別々に呼びます。
+空のファイルを読み込むと簡約は代表元の 7 を返しますが、型検査は未宣言の定数を拒否します。
+この結果から、**簡約に成功しただけでは型の正しさを保証できない**ことが分かります。
+
 ## 補助名の所属先と宣言の有無
 
 関数が引数を使わない場合、Lean のコンパイラは不要な引数を省いた関数を生成することがあります。
