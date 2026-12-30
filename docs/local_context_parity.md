@@ -37,11 +37,13 @@ flowchart LR
   I --> J[numIndices は 4]
 ```
 
-find? は FVarId の検索表を使い、空いた位置の宣言は返しません。getAt? は位置が配列内なら宣言または none を返します。Ruby の get_at? は Ruby 固有の負の添字参照を避けるため、負数と範囲外で IndexError にします。Lean の getAt? は有効範囲内の番号を使う API なので、範囲外は直接比較していません。
+find? は FVarId の検索表を使い、空いた位置の宣言は返しません。getAt? は位置が配列内なら宣言または none を返します。公式の [getAt? 実装](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/Lean/LocalContext.lean#L495-L496) は配列の強制添字演算 decls[i]! を使うため、範囲外の呼び出しは panic になります。直接比較では有効範囲の番号だけを渡します。Ruby の get_at? は負の添字も誤って末尾参照にしないよう、負数と範囲外で IndexError にします。
 
 Lean の mkLocalDecl は FVarId が一意であることを前提にしています。実装自体は重複を検査しないため、Ruby も直接比較したその挙動に合わせますが、重複 ID は API の前提を破る入力です。nondep let の値は通常 value? から隠れ、allow_nondep: true のときだけ見えます。束縛項を作る API は通常の let の名前・型・値を保ちます。nondep let は既定では、使用されると nondep 属性付き let として保ちます。generalize_nondep_let: true を指定した場合は仮定として一般化し、使われない let は remove_dead_let: true で取り除けます。
 
-この Ruby API は基本の宣言・slot 操作と束縛項の構築を扱います。Lean.LocalContext の補助宣言と完全名の対応表、名前変更・未使用名生成、宣言を書き換える各 API はまだ実装していません。
+Ruby は補助宣言と完全名の対応表、ID または表示名による名前変更、未使用名の生成を実装しています。宣言更新 API は FVarId と index を変えない前提を検査してから、slot と検索表の両方を更新します。Lean と同じく FVarId は一意である前提です。Lean の LocalDecl.setBinderInfo は let 宣言で panic します。Ruby はこれを Error として拒否します。
+
+名前の入出力は Ruby 側では文字列です。通常の名前に対する appendIndexAfter の末尾 _1, _2 … は直接比較していますが、Lean の Name.eraseMacroScopes が扱う hygienic macro scope は Ruby の文字列名では表現していません。
 
 ## 射影と検査入口
 
@@ -51,4 +53,4 @@ Lean の mkLocalDecl は FVarId が一意であることを前提にしていま
 
 `ruby tools/local_context_parity_probe.rb` は `tools/LocalContextParity.lean` の `Kernel.check`、`Kernel.whnf`、`Kernel.isDefEqGuarded` の結果を Ruby と照合します。重複する表示名、匿名・内部 ID、文脈外の変数、通常・`nondep` let、依存 let、局所変数上の射影と不正な射影を扱います。固定期待値の回帰は `ruby test/local_context_parity_test.rb` です。
 
-`ruby tools/local_context_slots_probe.rb` は Lean 4.37.1 の LocalContext と Ruby を11行で照合します。位置の欠番、末尾の詰め戻し、番号を再利用しないこと、同じ表示名、重複 ID の前提外の挙動、let の可視性、mkForall / mkLambda に対応する束縛項の構築を確認します。検査環境へ変換した後に kernel_check と kernel_whnf でも使えることを確認します。
+`ruby tools/local_context_slots_probe.rb` は Lean 4.37.1 の LocalContext と Ruby を15行で照合します。位置の欠番、末尾の詰め戻し、番号を再利用しないこと、同じ表示名、重複 ID の前提外の挙動、let の可視性、mkForall / mkLambda に対応する束縛項の構築、補助宣言名、名前変更と未使用名、単一・一括の宣言更新を確認します。検査環境へ変換した後に kernel_check と kernel_whnf でも使えることを確認します。

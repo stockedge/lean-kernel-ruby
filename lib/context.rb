@@ -22,20 +22,67 @@ module MiniLean
           value if is_let(allow_nondep: allow_nondep)
         end
 
+        def has_value?(allow_nondep: false)
+          !value?(allow_nondep: allow_nondep).nil?
+        end
+
+        def is_nondep?
+          !value.nil? && nondep
+        end
+
+        def is_implementation_detail?
+          kind != :default
+        end
+
         def set_index(index)
           with(index: index)
         end
+
+        def set_type(type)
+          with(type: type)
+        end
+
+        def set_value(value)
+          self.value.nil? ? self : with(value: value)
+        end
+
+        def set_nondep(nondep)
+          self.value.nil? ? self : with(nondep: nondep)
+        end
+
+        def set_user_name(user_name)
+          with(user_name: user_name)
+        end
+
+        def set_kind(kind)
+          with(kind: kind)
+        end
+
+        def set_binder_info(binder_info)
+          raise Error, "cannot set binder info on a let declaration" if is_let(allow_nondep: true)
+
+          with(binder_info: binder_info)
+        end
+
+        def to_expr
+          ["fvar", fvar_id].freeze
+        end
+
+        def is_aux_decl?
+          kind == :aux_decl
+        end
       end
 
-      attr_reader :slots
+      attr_reader :slots, :aux_decl_to_full_name
 
       def self.empty
-        new([], {})
+        new([], {}, {})
       end
 
-      def initialize(slots = [], by_id = nil)
+      def initialize(slots = [], by_id = nil, aux_decl_to_full_name = {})
         @slots = slots.dup.freeze
         @by_id = (by_id || slots.compact.to_h { |decl| [decl.fvar_id, decl] }).dup.freeze
+        @aux_decl_to_full_name = aux_decl_to_full_name.dup.freeze
         freeze
       end
 
@@ -53,6 +100,10 @@ module MiniLean
       end
       alias find_local_decl find?
 
+      def contains?(fvar_id)
+        @by_id.key?(id_of(fvar_id))
+      end
+
       def get!(fvar_id)
         find?(fvar_id) || raise(Error, "unknown free variable")
       end
@@ -60,6 +111,59 @@ module MiniLean
 
       def get_type(fvar_id)
         get!(fvar_id).type
+      end
+
+      def get_aux_decl_full_name?(fvar_id)
+        @aux_decl_to_full_name[id_of(fvar_id)]
+      end
+
+      def get_from_user_name!(user_name)
+        find_from_user_name?(user_name) || raise(Error, "unknown local declaration #{user_name.inspect}")
+      end
+
+      def uses_user_name?(user_name)
+        !find_from_user_name?(user_name).nil?
+      end
+
+      def get_unused_name(suggestion)
+        suggestion = suggestion.to_s
+        return suggestion unless uses_user_name?(suggestion)
+
+        suffix = 1
+        loop do
+          candidate = append_index_after(suggestion, suffix)
+          return candidate unless uses_user_name?(candidate)
+
+          suffix += 1
+        end
+      end
+
+      def last_decl
+        @slots.last
+      end
+
+      def size
+        @slots.count { |decl| !decl.nil? }
+      end
+
+      def find_decl?
+        @slots.each do |decl|
+          next unless decl
+
+          result = yield decl
+          return result if result
+        end
+        nil
+      end
+
+      def find_decl_rev?
+        @slots.reverse_each do |decl|
+          next unless decl
+
+          result = yield decl
+          return result if result
+        end
+        nil
       end
 
       def get_at?(index)
@@ -93,7 +197,14 @@ module MiniLean
       def add_decl(decl)
         id = id_of(decl.fvar_id)
         indexed = decl.with(fvar_id: id).set_index(num_indices)
-        self.class.new([*@slots, indexed], @by_id.merge(id => indexed))
+        self.class.new([*@slots, indexed], @by_id.merge(id => indexed), @aux_decl_to_full_name)
+      end
+
+      def mk_aux_decl(fvar_id, user_name, type, full_name)
+        id = id_of(fvar_id)
+        decl = LocalDecl.new(num_indices, id, user_name, type, :default, nil, false, :aux_decl)
+        self.class.new([*@slots, decl], @by_id.merge(id => decl),
+                       @aux_decl_to_full_name.merge(id => full_name))
       end
 
       def erase(fvar_id)
@@ -106,7 +217,9 @@ module MiniLean
         slots.pop while !slots.empty? && slots.last.nil?
         by_id = @by_id.dup
         by_id.delete(id)
-        self.class.new(slots, by_id)
+        aux_names = @aux_decl_to_full_name.dup
+        aux_names.delete(id) if decl.is_aux_decl?
+        self.class.new(slots, by_id, aux_names)
       end
 
       def to_local_entries
@@ -131,6 +244,49 @@ module MiniLean
         erase(last.fvar_id)
       end
 
+      def set_user_name(fvar_id, user_name)
+        modify_local_decl(fvar_id) { |decl| decl.set_user_name(user_name) }
+      end
+
+      def rename_user_name(from_name, to_name)
+        decl = find_from_user_name?(from_name)
+        return self unless decl
+
+        set_user_name(decl.fvar_id, to_name)
+      end
+
+      def set_kind(fvar_id, kind)
+        modify_local_decl(fvar_id) { |decl| decl.set_kind(kind) }
+      end
+
+      def set_binder_info(fvar_id, binder_info)
+        modify_local_decl(fvar_id) { |decl| decl.set_binder_info(binder_info) }
+      end
+
+      def set_type(fvar_id, type)
+        modify_local_decl(fvar_id) { |decl| decl.set_type(type) }
+      end
+
+      def modify_local_decl(fvar_id)
+        decl = find?(fvar_id)
+        return self unless decl
+
+        replace_decl(decl, yield(decl))
+      end
+
+      def modify_local_decls
+        slots = @slots.dup
+        by_id = @by_id.dup
+        @slots.each_with_index do |decl, index|
+          next unless decl
+
+          updated = validate_updated_decl(decl, yield(decl))
+          slots[index] = updated
+          by_id[updated.fvar_id] = updated
+        end
+        self.class.new(slots, by_id, @aux_decl_to_full_name)
+      end
+
       def mk_lambda(fvars, body, remove_dead_let: false, generalize_nondep_let: false)
         mk_binding(fvars, body, lambda: true, remove_dead_let: remove_dead_let,
                    generalize_nondep_let: generalize_nondep_let)
@@ -142,6 +298,25 @@ module MiniLean
       end
 
       private
+
+      def replace_decl(original, updated)
+        updated = validate_updated_decl(original, updated)
+        slots = @slots.dup
+        slots[original.index] = updated
+        self.class.new(slots, @by_id.merge(updated.fvar_id => updated), @aux_decl_to_full_name)
+      end
+
+      def validate_updated_decl(original, updated)
+        unless updated.is_a?(LocalDecl) && updated.index == original.index && updated.fvar_id == original.fvar_id
+          raise Error, "local declaration updates must preserve index and free-variable ID"
+        end
+
+        updated
+      end
+
+      def append_index_after(name, index)
+        "#{name}_#{index}"
+      end
 
       def mk_binding(fvars, body, lambda:, remove_dead_let:, generalize_nondep_let:)
         result = body

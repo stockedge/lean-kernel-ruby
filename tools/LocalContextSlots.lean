@@ -59,3 +59,23 @@ private def nm (s : String) : Name := Name.mkSimple s
   IO.println s!"SLOT binding {bindingCtx.mkForall #[x, y] term == expected} {bindingCtx.mkLambda #[x, y] term == expectedLam}"
   let unusedLet := empty.mkLetDecl yId (nm "unused") nat zero
   IO.println s!"SLOT dead-let {unusedLet.mkForall #[y] nat == nat} {unusedLet.mkForall #[y] nat (usedLetOnly := false) == mkLet (nm "unused") nat zero nat}"
+  let aux := empty.mkAuxDecl xId (nm "aux") nat (nm "ModuleAux")
+  let auxDecl := aux.get! xId
+  let erasedAux := aux.erase xId
+  IO.println s!"SLOT auxiliary {aux.numIndices} {auxDecl.isAuxDecl} {aux.auxDeclToFullName.get? xId |>.getD (nm "none")} {erasedAux.numIndices} {erasedAux.isEmpty} {(erasedAux.auxDeclToFullName.get? xId).isSome}"
+  let names := empty.mkLocalDecl xId (nm "shared") nat |>.mkLocalDecl yId (nm "shared") nat
+  let renamedId := names.setUserName yId (nm "new")
+  let renamedName := names.renameUserName (nm "shared") (nm "moved")
+  let unusedName := (names.mkLocalDecl zId (nm "shared_1") nat).getUnusedName (nm "shared")
+  let oldLookup := (names.findFromUserName? (nm "shared")).map LocalDecl.index |>.getD 99
+  let idLookup := (renamedId.findFromUserName? (nm "new")).map LocalDecl.index |>.getD 99
+  let renamedLookup := (renamedName.findFromUserName? (nm "moved")).map LocalDecl.index |>.getD 99
+  let oldAfterSet := (renamedId.findFromUserName? (nm "shared")).map LocalDecl.index |>.getD 99
+  let oldAfterRename := (renamedName.findFromUserName? (nm "shared")).map LocalDecl.index |>.getD 99
+  IO.println s!"SLOT names {oldLookup} {oldAfterSet} {idLookup} {oldAfterRename} {renamedLookup} {unusedName}"
+  let updated := three.setType xId (mkSort Level.one) |>.setBinderInfo xId BinderInfo.implicit |>.setKind zId .implDetail
+  let updatedLet := two.modifyLocalDecl yId fun decl => decl.setValue (mkRawNatLit 1) |>.setNondep true
+  let modifiedAll := three.modifyLocalDecls fun decl => decl.setKind .implDetail
+  IO.println s!"SLOT modify {(updated.get! xId).type == mkSort Level.one} {(updated.get! xId).binderInfo == BinderInfo.implicit} {(updated.get! zId).kind == .implDetail} {(updatedLet.get! yId).value? (allowNondep := true) == some (mkRawNatLit 1)} {(updatedLet.get! yId).isNondep} {modifiedAll.size} {(modifiedAll.get! zId).kind == .implDetail}"
+  let modifiedSparse := three.erase yId |>.modifyLocalDecls fun decl => decl.setKind .implDetail
+  IO.println s!"SLOT modify-sparse {modifiedSparse.numIndices} {(modifiedSparse.getAt? 1).isNone} {modifiedSparse.size} {(modifiedSparse.get! zId).kind == .implDetail}"

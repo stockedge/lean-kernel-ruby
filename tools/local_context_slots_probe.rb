@@ -32,6 +32,16 @@ module LocalContextSlotsProbe
 
     binding = empty.mk_local_decl(x, "x", nat).mk_let_decl(y, "y", nat, zero)
     unused_let = empty.mk_let_decl(y, "unused", nat, zero)
+    names = empty.mk_local_decl(x, "shared", nat).mk_local_decl(y, "shared", nat)
+    renamed_id = names.set_user_name(y, "new")
+    renamed_name = names.rename_user_name("shared", "moved")
+    unused_name = names.mk_local_decl(z, "shared_1", nat).get_unused_name("shared")
+    aux = empty.mk_aux_decl(x, "aux", nat, "ModuleAux")
+    erased_aux = aux.erase(x)
+    updated = initial.set_type(x, ["sort", 1]).set_binder_info(x, :implicit).set_kind(z, :impl_detail)
+    updated_let = initial.modify_local_decl(y) { |decl| decl.set_value(["nat", 1]).set_nondep(true) }
+    modified_all = initial.modify_local_decls { |decl| decl.set_kind(:impl_detail) }
+    modified_sparse = initial.erase(y).modify_local_decls { |decl| decl.set_kind(:impl_detail) }
     body = app(const("Nat.add"), x, y)
     let_body = bind(nat, zero, app(const("Nat.add"), var(1), var(0)), name: "y")
     expected_pi = pi(nat, let_body, name: "x")
@@ -57,6 +67,21 @@ module LocalContextSlotsProbe
                       duplicate.get_at?(0).index, duplicate.get_at?(1).index],
       "duplicate-erased" => [duplicate_erased.num_indices, duplicate_erased.empty?,
                              duplicate_erased.get_at?(0).index, duplicate_erased.get_fvar_ids.size],
+      "auxiliary" => [aux.num_indices, aux.get!(x).is_aux_decl?,
+                      aux.get_aux_decl_full_name?(x), erased_aux.num_indices,
+                      erased_aux.empty?, !erased_aux.get_aux_decl_full_name?(x).nil?],
+      "names" => [names.find_from_user_name?("shared").index,
+                  renamed_id.find_from_user_name?("shared").index,
+                  renamed_id.find_from_user_name?("new").index,
+                  renamed_name.find_from_user_name?("shared").index,
+                  renamed_name.find_from_user_name?("moved").index, unused_name],
+      "modify" => [updated.get!(x).type == ["sort", 1], updated.get!(x).binder_info == :implicit,
+                   updated.get!(z).kind == :impl_detail,
+                   updated_let.get!(y).value?(allow_nondep: true) == ["nat", 1],
+                   updated_let.get!(y).nondep, modified_all.size,
+                   modified_all.get!(z).kind == :impl_detail],
+      "modify-sparse" => [modified_sparse.num_indices, modified_sparse.get_at?(1).nil?,
+                          modified_sparse.size, modified_sparse.get!(z).kind == :impl_detail],
       "binding" => [binding.mk_pi([x, y], body) == expected_pi,
                     binding.mk_lambda([x, y], body) == expected_lambda],
       "dead-let" => [
@@ -79,12 +104,13 @@ module LocalContextSlotsProbe
         when "none" then nil
         when "true" then true
         when "false" then false
-        else Integer(value)
+        else
+          value.match?(/\A-?\d+\z/) ? Integer(value) : value
         end
       end
       [match[1], values]
     end.to_h
-    expected = %w[appended binding dead-let duplicate duplicate-erased empty initial missing nondep sparse trim]
+    expected = %w[appended auxiliary binding dead-let duplicate duplicate-erased empty initial missing modify modify-sparse names nondep sparse trim]
     raise "Lean LocalContext slot labels differ: #{rows.keys.sort.inspect}" unless rows.keys.sort == expected
 
     rows

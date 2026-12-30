@@ -23,7 +23,7 @@ class LocalContextParityTest < Minitest::Test
   end
 
   def test_indexed_slots_and_declaration_operations_match_lean
-    assert_output(/LocalContext parity: 11 Lean rows/) { LocalContextSlotsProbe.compare! }
+    assert_output(/LocalContext parity: 15 Lean rows/) { LocalContextSlotsProbe.compare! }
   end
 
   def test_slot_lookup_rejects_ruby_negative_indices
