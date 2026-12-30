@@ -11,8 +11,10 @@ class HeartbeatCacheTest < Minitest::Test
     n = const("Nat")
     key = { "str" => { "pre" => "anonymous", "str" => "borrowed" } }
     borrowed = ["mdata", [[key, { "ofBool" => { "v" => true } }]], n]
+    internal_binder = "a._@._internal._hyg.0"
 
-    assert_equal pi(borrowed, pi(borrowed, n)), MiniLean::Prelude.new.find_constant("Nat.add").type
+    expected = pi(borrowed, pi(borrowed, n, name: internal_binder), name: internal_binder)
+    assert_equal expected, MiniLean::Prelude.new.find_constant("Nat.add").type
   end
 
   def test_reused_projection_has_the_official_finite_boundary
