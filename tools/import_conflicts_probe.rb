@@ -2,6 +2,7 @@
 
 require "tmpdir"
 require_relative "module_replay"
+require_relative "olean"
 
 module ImportConflictsProbe
   module_function
@@ -67,8 +68,30 @@ module ImportConflictsProbe
       outside = inside.set_exporting(true)
       raise "wrong internal binder" unless inside.find_constant("shared").type.last(2) == %w[Q implicit]
       raise "wrong public binder" unless outside.find_constant("shared").type.last(2) == %w[P default]
+      # 公式モジュールの一括出力と、実際の .olean 読み込みで同じ候補が残るか。
+      edges = ["Visible", ["LocalProof", false, all, false]]
+      direct = MiniLean::Olean.import_modules(edges, view: :exported, search_paths: [dir])
+      raise "wrong first module" unless direct.module_name_for("shared") == "Visible"
+      [[direct.find_constant("shared"), inside.find_constant("shared")],
+       [direct.find_exported_constant("shared"), outside.find_constant("shared")]].each do |actual, expected|
+        raise "different imported signature" unless [actual.kind, actual.type, actual.value] ==
+                                                   [expected.kind, expected.type, expected.value]
+      end
       puts "IMPORTBINDER #{all} #{inside.find_constant('shared').kind} #{outside.find_constant('shared').kind}"
     end
+    File.write(File.join(dir, "Facade.lean"), <<~LEAN)
+      module
+      prelude
+      public import Visible
+      import all LocalProof
+    LEAN
+    lean(dir, "-o", "Facade.olean", "Facade.lean")
+    facade = MiniLean::Olean.read(File.join(dir, "Facade.olean"))
+    raise "wrong transitive binder" unless facade.find_constant("shared").type.last(2) == %w[Q implicit]
+    surface = facade.find_exported_constant("shared")
+    raise "private proof reexported" unless surface.kind == :axiom && surface.value.nil?
+    raise "wrong transitive public binder" unless surface.type.last(2) == %w[P default]
+    puts "IMPORTBINDER transitive private proof and public signature"
   end
 
   def compare

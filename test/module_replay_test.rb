@@ -22,6 +22,42 @@ class ModuleReplayTest < Minitest::Test
       "body" => body, "deps" => deps, "hint" => 0 }
   end
 
+  def test_private_proof_does_not_replace_the_public_proof_or_binder
+    type = pi(sort(0), pi(var(0), pi(var(1), var(2))), name: "P")
+    proof = lam(sort(0), lam(var(0), lam(var(1), var(1))))
+    public_row = row("shared", "theorem", type, proof).merge("visibility" => "full")
+    other_type = pi(sort(0), type[2], name: "Q", info: :implicit)
+    other_proof = lam(sort(0), lam(var(0), lam(var(1), var(0))))
+    private_row = row("shared", "theorem", other_type, other_proof).merge("visibility" => "hidden")
+    rows = [["First", public_row], ["Second", private_row]]
+    replay = ModuleReplay.new(ModuleReplay.merge_modules(rows), module_names: %w[First Second],
+                              origins: { "shared" => 0 })
+    assert_equal ["checked"], replay.run.fetch("shared")
+    env = replay.checker
+    assert_equal "First", env.module_name_for("shared")
+    assert_equal other_proof, env.find_constant("shared").value
+    assert_equal proof, env.find_exported_constant("shared").value
+    assert_equal type, env.find_exported_constant("shared").type
+    assert_equal other_type, env.find_constant("shared").type
+  end
+
+  def test_public_axiom_does_not_expose_a_private_theorem
+    type = pi(sort(0), pi(var(0), var(1)))
+    proof = lam(sort(0), lam(var(0), var(0)))
+    public_row = row("t", "axiom", type).merge("visibility" => "full")
+    private_row = row("t", "theorem", type, proof).merge("visibility" => "hidden")
+    rows = [["A", public_row], ["B", private_row]]
+    [rows, rows.reverse].each do |order|
+      replay = ModuleReplay.new(ModuleReplay.merge_modules(order), module_names: order.map(&:first),
+                                origins: { "t" => 0 })
+      assert_equal ["checked"], replay.run.fetch("t")
+      assert_equal proof, replay.checker.find_constant("t").value
+      exported = replay.checker.find_exported_constant("t")
+      assert_equal :axiom, exported.kind
+      assert_nil exported.value
+    end
+  end
+
   def test_module_exports_keep_the_checked_body_private
     metadata = { "unsafe" => false, "partial" => false, "details" => {} }
     hidden = row("A", "axiom", sort(1)).merge(metadata, "visibility" => "hidden")

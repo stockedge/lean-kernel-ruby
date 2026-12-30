@@ -186,7 +186,6 @@ private unsafe def fileExtras (source : System.FilePath) (part : ModuleData)
 -- 内部用の宣言を再検査する場合も、各モジュールの公開表を個別に参照する。
 private unsafe def dump (target : String) (names : Array Name) (parts : Array ModuleData)
     (extras : Array (String × Nat))
-    (publicEnv : Option Environment)
     (surface : Option ModuleData := none) : IO Unit := do
   unless names.size == parts.size do throw <| IO.userError "module table size mismatch"
   IO.FS.withFile target .write fun out => do
@@ -204,12 +203,8 @@ private unsafe def dump (target : String) (names : Array Name) (parts : Array Mo
           access := visibility pub
       for c in part.constants do
         let mut row := exportEntry c
-        if part.isModule then
-          let mut mode := (access.find? c.name).getD "hidden"
-          if let some visible := publicEnv then
-            unless surface.isSome && idx + 1 == parts.size do
-              if (visible.find? c.name).isNone then mode := "hidden"
-          row := row.setObjVal! "visibility" (toJson mode)
+        let mode := if part.isModule then (access.find? c.name).getD "hidden" else "full"
+        row := row.setObjVal! "visibility" (toJson mode)
         out.putStrLn (Json.arr #[toJson idx, row]).compress
 
 private def viewOf : String → IO OLeanLevel
@@ -222,8 +217,7 @@ unsafe def load (target view : String) : IO Unit := do
   let roots ← readRoots (target ++ ".roots")
   let level ← viewOf view
   let env ← loadImports roots level
-  let pub := if level == .private then none else some (env.setExporting true)
-  dump target env.header.moduleNames env.header.moduleData (importedExtras env) pub
+  dump target env.header.moduleNames env.header.moduleData (importedExtras env)
 
 unsafe def read (source target moduleName view : String) : IO Unit := do
   let level ← viewOf view
@@ -240,15 +234,10 @@ unsafe def read (source target moduleName view : String) : IO Unit := do
   let deps ← loadImports roots level
   let names := deps.header.moduleNames
   if names.contains moduleName.toName then throw <| IO.userError "cyclic module import"
-  let pub ← if data.isModule && level == .private then do
-      let visible ← loadImports (publicRoots data.imports) .exported
-      pure (some (visible.setExporting true))
-    else
-      pure (if level == .private then none else some (deps.setExporting true))
   let localNames ← fileExtras source data level
   let extras := importedExtras deps ++ localNames.map (fun name => (exportName name, names.size))
   dump target (names.push moduleName.toName) (deps.header.moduleData.push data)
-    extras pub (parts[0]?.map Prod.fst)
+    extras (parts[0]?.map Prod.fst)
 
 end RubyModule
 

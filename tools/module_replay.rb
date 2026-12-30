@@ -26,6 +26,9 @@ class ModuleReplay
       winner = conflicts.resolve(name, by_source.values)
       internal = source ? by_source.fetch(source) : winner
       published = public_source ? by_source.fetch(public_source) : internal
+      if !rows.is_a?(ModuleExport) && candidates.size > 1
+        published = conflicts.public_candidate(by_source.values) || internal
+      end
       # 利用側に公理しか見えなくても、再検査では元の証明を検査する。
       selected = internal["kind"] == "axiom" && winner["kind"] == "theorem" ? winner : internal
       raise "wrong imported type: #{name}" if internal["differentType"]
@@ -38,6 +41,12 @@ class ModuleReplay
 
       deps = [selected, *alternatives].flat_map { |entry| entry.fetch("deps") }.uniq
       merged = selected.merge("deps" => deps, "alternatives" => alternatives)
+      if published.key?("visibility")
+        # 公理の「全体」は型だけ。内部で採用した定理の証明まで公開しない。
+        mode = published.fetch("visibility")
+        mode = "axiom" if mode == "full" && published["kind"] == "axiom" && selected["kind"] == "theorem"
+        merged["visibility"] = mode
+      end
       merged["exportedAlternative"] = alternatives.index(published) if published["kind"] == "theorem" && published != selected
       merged["publicType"] = conflicts.type_of(published) unless published.equal?(selected)
       merged["internalType"] = conflicts.type_of(internal) unless internal.equal?(selected)

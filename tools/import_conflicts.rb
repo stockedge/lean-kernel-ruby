@@ -24,6 +24,15 @@ class ImportConflicts
     winner
   end
 
+  # 内部の衝突検査を通った後、公開される候補だけでもう一度選ぶ。
+  # 同じ命題なら証明付きの定理が公理に優先し、同じ種類なら後の候補が残る。
+  def public_candidate(entries)
+    visible = entries.reject { |entry| entry["visibility"] == "hidden" }
+    visible.reverse_each.find do |entry|
+      entry["kind"] == "theorem" && entry.fetch("visibility", "full") == "full"
+    end || visible.last
+  end
+
   def type_of(entry)
     @types[entry] ||= Signature.new(entry.fetch("name"), entry.fetch("type"),
                                     entry.fetch("levels"), nodes: entry["nodes"]).type

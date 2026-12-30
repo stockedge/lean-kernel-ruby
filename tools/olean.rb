@@ -101,7 +101,7 @@ module MiniLean
     def read(path, module_name: File.basename(path, ".olean"), search_paths: [], view: :private, extensions: [])
       validate_name(module_name)
       # ファイル自身が一つの直接 import。依存先がないファイルも含む。
-      replay_modules(extensions, has_imports: true) do |dir, target|
+      replay_modules(extensions, import_edges([module_name])) do |dir, target|
         source = File.expand_path(path)
         bridge(dir, "read", source, target, module_name, view.to_s, paths: [File.dirname(source), *search_paths])
       end
@@ -109,30 +109,30 @@ module MiniLean
 
     def import_modules(roots, search_paths: [], view: :private, extensions: [])
       edges = import_edges(roots)
-      replay_modules(extensions, has_imports: !edges.empty?) do |dir, target|
+      replay_modules(extensions, edges) do |dir, target|
         File.binwrite("#{target}.roots", JSON.generate(edges))
         bridge(dir, "import", target, view.to_s, paths: search_paths)
       end
     end
 
-    def replay_modules(extensions, has_imports:)
+    def replay_modules(extensions, roots)
       Dir.mktmpdir("olean-") do |dir|
         target = File.join(dir, "constants.jsonl")
         yield dir, target
-        replay, modules = read_declarations(target, extensions)
+        replay, modules = read_declarations(target, extensions, roots)
         replay.run(compare_metadata: true).each do |name, (status, reason)|
           next if %w[checked assumed generated primitive].include?(status)
           raise Error, "#{name}: #{status} #{reason}"
         end
         # 再検査中にフラグを立てると、本物の quotDecl の登録まで省略してしまう。
-        replay.checker.send(:finalize_quotient_import, has_imports: has_imports)
+        replay.checker.send(:finalize_quotient_import, has_imports: !roots.empty?)
         replay.checker.persistent_extensions.reduce(replay.checker) do |env, extension|
           extension.restore(env, modules)
         end
       end
     end
 
-    def read_declarations(target, extensions)
+    def read_declarations(target, extensions, roots)
       origins = {}
       header = File.open(target, "rb", &:readline)
       names, (edges, (records, extras)) = JSON.parse(header, freeze: true)
@@ -141,13 +141,19 @@ module MiniLean
       extra_origins = {}
       extras.each { |name, index| extra_origins[name] ||= index }
       modules = names.zip(records).to_h.transform_values { |lines| lines.map { |line| JSON.parse(line) } }
+      # 公開経路だけをたどる。import all は内部で読める範囲だけを広げる。
+      dependencies = names.zip(edges).to_h
+      public_roots = roots.filter_map { |name, publish, _, _| [name, true, false, false] if publish }
+      published = ImportGraph.new(dependencies).resolve(public_roots)
       rows = ModuleNodes.read_rows(target, offset: header.bytesize)
       rows.map! do |index, entry|
         origins[entry.fetch("name")] ||= index
-        [names.fetch(index), entry]
+        source = names.fetch(index)
+        entry["visibility"] = "hidden" unless published[source]&.exported
+        [source, entry]
       end
       entries = ModuleReplay.merge_modules(rows)
-      replay = ModuleReplay.new(entries, module_names: names, module_imports: names.zip(edges).to_h,
+      replay = ModuleReplay.new(entries, module_names: names, module_imports: dependencies,
                                 origins: origins, extra_origins: extra_origins,
                                 preserve_levels: true, extensions: extensions)
       [replay, modules]

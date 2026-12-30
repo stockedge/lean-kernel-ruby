@@ -231,6 +231,58 @@ Ruby 標準ライブラリの TSort で依存順に並べる。たとえば
 保存された型と計算規則を照合する。証明を持つ定理は証明も再検査する。
 公理は公理として残る。
 
+## 同じ名前の定理を二つ読み込む
+
+次の例では、二つのモジュールがそれぞれ `shared` という定理を持ちます。
+両方とも共通のモジュールから `Holds : Prop → Prop` を読み込んでいます。
+
+```lean
+-- Visible.lean
+public theorem shared (P : Prop) (h : Holds P) : Holds P := h
+
+-- LocalProof.lean
+public theorem shared {Q : Prop} (q : Holds Q) : Holds Q := q
+```
+
+引数名と暗黙指定を除けば型は同じです。次のように読み込むと、
+`LocalProof` の本体を内部で使えます。読み手に公開するのは `Visible` から来た宣言だけです。
+
+```lean
+module
+prelude
+public import Visible
+import all LocalProof
+```
+
+```mermaid
+flowchart LR
+  V["Visible　明示引数 P"] --> I["内部の候補を比較"]
+  L["LocalProof　暗黙引数 Q"] --> I
+  I --> T["内部は Q の定理と証明"]
+  V -->|public import| E["公開の候補を比較"]
+  L -->|import all| N["公開の候補から外す"]
+  E --> A["公開は P の型だけ"]
+  V -->|先に読み込んだ宣言| O["所属先は Visible"]
+```
+
+Ruby で確認するときは三つの問い合わせを使い分けます。
+
+| 問い合わせ | この例の結果 |
+|---|---|
+| `env.module_name_for("shared")` | 最初に宣言した `Visible` |
+| `env.find_constant("shared")` | 引数が `{Q : Prop}` の定理。証明あり |
+| `env.find_exported_constant("shared")` | 引数が `(P : Prop)` の公理。証明なし |
+
+[読み込み処理](../tools/olean.rb) は各モジュールに至る公開経路を確認します。
+名前だけを照合すると、非公開の候補まで公開してしまいます。
+[候補の選択](../tools/import_conflicts.rb) では、まず宣言が共存できるか検査します。
+次に公開経路に残った候補のうち、証明付きの定理を優先し、同じ種類なら後の候補を採用します。
+公開用に選んだ公理に、内部で使う証明を付け足すことはありません。
+
+[比較試験](../tools/import_conflicts_probe.rb) は必要なモジュールを一時ディレクトリに作ります。
+リポジトリの直下で `ruby tools/import_conflicts_probe.rb` を実行すると、
+直接読み込む場合と別のモジュールを通して読み込む場合を確認できます。
+
 ## 空のファイルを一つ読むと何が変わるか
 
 `prelude` とだけ書いた `Bare.lean` をコンパイルすると、宣言も依存先もない
