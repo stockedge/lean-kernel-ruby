@@ -30,6 +30,20 @@ def knownText : String := "abc"
 
 #eval show CoreM Unit from do
   let env ← getEnv
+  let neutral := mkConst ``unknownText
+  let bytes := mkProj ``String 0 neutral
+  let valid := mkProj ``String 1 neutral
+  let rebuilt := mkApp2 (mkConst ``String.ofByteArray) bytes valid
+  let neutralType ← ofExceptKernelException (Kernel.check env {} neutral)
+  let rebuiltType ← ofExceptKernelException (Kernel.check env {} rebuilt)
+  let sameTypes ← ofExceptKernelException (Kernel.isDefEq env {} neutralType rebuiltType)
+  let forward ← ofExceptKernelException (Kernel.isDefEq env {} neutral rebuilt)
+  let reverse ← ofExceptKernelException (Kernel.isDefEq env {} rebuilt neutral)
+  let literal ← ofExceptKernelException (Kernel.isDefEq env {} neutral (mkStrLit ""))
+  IO.println s!"STRETA {sameTypes} {forward} {reverse} {literal}"
+
+#eval show CoreM Unit from do
+  let env ← getEnv
   for text in ["", "a", "茶🍵"] do
     let char := mkConst ``Char
     let mut chars := mkApp (mkConst ``List.nil [.zero]) char

@@ -60,6 +60,30 @@ extern "C" uint8_t lean_ruby_whnf_with_limits(
     }
 }
 
+extern "C" uint8_t lean_ruby_check_with_limits(
+    b_lean_obj_arg env_obj, b_lean_obj_arg term_obj, size_t max_heartbeats) {
+    lean::environment env(env_obj, true);
+    lean::expr term(term_obj, true);
+    lean::type_checker checker(env);
+    lean::scope_max_heartbeat max_scope(max_heartbeats);
+    lean::reset_heartbeat();
+    lean::set_heartbeats(0);
+    try {
+        (void)checker.check(term, lean::names());
+        return 0;
+    } catch (lean::heartbeat_exception const &) {
+        return 2;
+    } catch (lean::interrupted const &) {
+        return 3;
+    } catch (lean::kernel_exception const &) {
+        return 1;
+    } catch (lean::stack_space_exception const &) {
+        return 4;
+    } catch (...) {
+        std::terminate();
+    }
+}
+
 static uint64_t pack(uint8_t result, uint64_t before) {
     uint64_t delta = lean::get_num_heartbeats() - before;
     return (delta << 8) | result;

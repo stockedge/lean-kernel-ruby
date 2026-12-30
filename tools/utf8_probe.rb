@@ -135,6 +135,16 @@ module Utf8Probe
     end
   end
 
+  def neutral_string_eta(k)
+    env = k.dup
+    neutral = env.polymorphic("unknownText", [], const("String"))
+    rebuilt = app(const("String.ofByteArray"), proj("String", 0, neutral), proj("String", 1, neutral))
+    neutral_type = env.kernel_check(neutral)
+    rebuilt_type = env.kernel_check(rebuilt)
+    [env.kernel_is_def_eq?(neutral_type, rebuilt_type), env.kernel_is_def_eq?(neutral, rebuilt),
+     env.kernel_is_def_eq?(rebuilt, neutral), env.kernel_is_def_eq?(neutral, string(""))]
+  end
+
   def compare
     out, status = lean_output
     abort out unless status.success?
@@ -148,6 +158,10 @@ module Utf8Probe
     projections = out.lines.grep(/^STRPROJ /).map(&:strip)
     abort "string projection mismatch" unless projections == string_projections(k)
     puts projections
+    eta = out.lines.grep(/^STRETA /).map(&:strip)
+    expected_eta = ["STRETA #{neutral_string_eta(k).join(' ')}"]
+    abort "neutral String eta mismatch: #{eta.inspect} Ruby #{expected_eta.inspect}" unless eta == expected_eta
+    puts eta
     expected = out.lines.grep(/^(VALID|EXPLICIT) /).map(&:strip)
     begin
       MiniLean::Checker.new.kernel_whnf(proj("String", 0, string("a")))

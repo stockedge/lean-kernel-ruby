@@ -11,6 +11,9 @@ opaque measureOrdinary (left right : @& Expr) : UInt64
 opaque inferWithLimits (env : @& Kernel.Environment) (term : @& Expr) (maxHeartbeats : USize)
   (cancelTk? : @& Option IO.CancelToken) : UInt64
 
+@[extern "lean_ruby_check_with_limits"]
+opaque checkWithLimits (env : @& Kernel.Environment) (term : @& Expr) (maxHeartbeats : USize) : UInt8
+
 @[extern "lean_ruby_infer_cumulative_pair"]
 opaque inferCumulativePair (env : @& Kernel.Environment) (first second : @& Expr) (maxHeartbeats : USize) : UInt64
 
@@ -107,6 +110,43 @@ unsafe def main : IO Unit := do
                             ("beta-equivalent", betaLeft, alphaRight), ("domain-alpha", domainLeft, domainRight),
                             ("mixed-lam-pi", mixedLeft, mixedRight), ("mdata", mdataLeft, mdataRight)] do
     for limit in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] do
+      emitPlacement "DEFEQ" s!"{label}-{limit}" (defeqWithLimits kenv lhs rhs (USize.ofNat limit))
+
+  let nat := mkConst ``Nat
+  let zero := mkConst ``Nat.zero
+  let eqRefl := mkApp2 (mkConst ``Eq.refl [Level.one]) nat zero
+  let subtypePred := Expr.lam `n nat
+    (mkApp3 (mkConst ``Eq [Level.one]) nat (Expr.bvar 0) (Expr.bvar 0)) BinderInfo.default
+  let subtypeVal := mkApp4 (mkConst ``Subtype.mk [Level.one]) nat subtypePred zero eqRefl
+  let subtypeValueProjection := Expr.proj ``Subtype 0 subtypeVal
+  let subtypeProofProjection := Expr.proj ``Subtype 1 subtypeVal
+  let metadataProofProjection := Expr.mdata (KVMap.empty.insert `probe (DataValue.ofBool true)) subtypeProofProjection
+  let inferredCases := [
+    ("metadata-sort", Expr.mdata (KVMap.empty.insert `probe (DataValue.ofBool true)) (Expr.sort Level.zero)),
+    ("metadata-application", Expr.mdata (KVMap.empty.insert `probe (DataValue.ofBool true)) (Expr.app (mkConst ``Nat.succ) zero)),
+    ("dependent-value-projection", subtypeValueProjection),
+    ("dependent-proof-projection", subtypeProofProjection),
+    ("metadata-dependent-projection", metadataProofProjection)
+  ]
+  for (label, term) in inferredCases do
+    for limit0 in List.range 64 do
+      let limit := limit0 + 1
+      emitPlacement "INFER" s!"{label}-{limit}" ((inferWithLimits kenv term (USize.ofNat limit) none &&& 255).toUInt8)
+      emitPlacement "CHECK" s!"{label}-{limit}" (checkWithLimits kenv term (USize.ofNat limit))
+
+  let projectedLeft := Expr.proj ``Subtype 0 subtypeVal
+  let subtypeValRaw := mkApp4 (mkConst ``Subtype.mk [Level.one]) nat subtypePred (mkRawNatLit 0) eqRefl
+  let projectedRight := Expr.proj ``Subtype 0 subtypeValRaw
+  let projectedProofLeft := Expr.proj ``Subtype 1 subtypeVal
+  let projectedProofRight := Expr.proj ``Subtype 1 subtypeValRaw
+  let defeqCases := [
+    ("dependent-projection-value", projectedLeft, projectedRight),
+    ("dependent-projection-proof", projectedProofLeft, projectedProofRight),
+    ("metadata-dependent-projection", Expr.mdata (KVMap.empty.insert `probe (DataValue.ofBool true)) projectedProofLeft, projectedProofRight)
+  ]
+  for (label, lhs, rhs) in defeqCases do
+    for limit0 in List.range 64 do
+      let limit := limit0 + 1
       emitPlacement "DEFEQ" s!"{label}-{limit}" (defeqWithLimits kenv lhs rhs (USize.ofNat limit))
 
   let fastSort := mkSort Level.zero

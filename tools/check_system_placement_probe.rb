@@ -78,17 +78,22 @@ module CheckSystemPlacementProbe
     mixed_right = ["lam", sort, ["pi", sort, ["var", 0], "z", "default"], "y", "default"]
     mdata_left = ["mdata", [["probe", { "ofBool" => { "v" => true } }]], sort]
     mdata_right = ["mdata", [["probe", { "ofBool" => { "v" => false } }]], sort]
+    subvalue, subvalue_raw, subvalue_projection, subproof_projection, subproof_projection_raw = subtype_terms(checker)
     pairs = {
       "alpha" => [alpha_left, alpha_right],
       "nested-alpha" => [nested_left, nested_right],
       "beta-equivalent" => [beta_left, alpha_right],
       "domain-alpha" => [domain_left, domain_right],
       "mixed-lam-pi" => [mixed_left, mixed_right],
-      "mdata" => [mdata_left, mdata_right]
+      "mdata" => [mdata_left, mdata_right],
+      "dependent-projection-value" => [subvalue_projection, checker.proj("Subtype", 0, subvalue_raw)],
+      "dependent-projection-proof" => [subproof_projection, checker.proj("Subtype", 1, subvalue_raw)],
+      "metadata-dependent-projection" => [metadata(subproof_projection), checker.proj("Subtype", 1, subvalue_raw)]
     }
     rows = {}
     pairs.each do |label, (left, right)|
-      (1..16).each do |limit|
+      limits = label.start_with?("dependent-projection", "metadata-dependent-projection") ? (1..64) : (1..16)
+      limits.each do |limit|
         counter = MiniLean::Budget::Counter.new(0)
         status = begin
           result = checker.with_limits(max_heartbeats: limit, counter: counter) do
@@ -97,6 +102,56 @@ module CheckSystemPlacementProbe
           result ? :true : :false
         rescue MiniLean::HeartbeatExceeded
           :timeout
+        end
+        rows["#{label}-#{limit}"] = status
+      end
+    end
+    rows
+  end
+
+  def subtype_terms(checker)
+    nat = checker.const("Nat")
+    zero = checker.const("Nat.zero")
+    predicate = checker.lam(nat, checker.app(checker.const("Eq", 1), nat,
+                                             checker.var(0), checker.var(0)))
+    proof = checker.app(checker.const("Eq.refl", 1), nat, zero)
+    value = checker.app(checker.const("Subtype.mk", 1), nat, predicate, zero, proof)
+    raw_value = checker.app(checker.const("Subtype.mk", 1), nat, predicate, checker.nat(0), proof)
+    [value, raw_value, checker.proj("Subtype", 0, value), checker.proj("Subtype", 1, value),
+     checker.proj("Subtype", 1, raw_value)]
+  end
+
+  def metadata(term)
+    ["mdata", [["probe", { "ofBool" => { "v" => true } }]], term]
+  end
+
+  def ruby_type_rows(operation)
+    checker = MiniLean::Prelude.new
+    metadata_sort = metadata(checker.sort(0))
+    metadata_app = metadata(checker.app(checker.const("Nat.succ"), checker.const("Nat.zero")))
+    _value, _raw, value_projection, proof_projection, = subtype_terms(checker)
+    cases = {
+      "metadata-sort" => metadata_sort,
+      "metadata-application" => metadata_app,
+      "dependent-value-projection" => value_projection,
+      "dependent-proof-projection" => proof_projection,
+      "metadata-dependent-projection" => metadata(proof_projection)
+    }
+    rows = {}
+    cases.each do |label, term|
+      (1..64).each do |limit|
+        counter = MiniLean::Budget::Counter.new(0)
+        status = begin
+          checker.with_limits(max_heartbeats: limit, counter: counter) do
+            operation == :infer ? checker.kernel_infer_type(term) : checker.infer(term)
+          end
+          :ok
+        rescue MiniLean::HeartbeatExceeded
+          :timeout
+        rescue MiniLean::Interrupted
+          :interrupted
+        rescue MiniLean::Error
+          :error
         end
         rows["#{label}-#{limit}"] = status
       end
@@ -157,15 +212,21 @@ module CheckSystemPlacementProbe
     output, status = Open3.capture2e(exe)
     raise "native placement probe failed (#{status.exitstatus}): #{output}" unless status.success?
     defeq = {}
+    infer = {}
+    check = {}
     whnf = {}
     recursor = {}
     output.lines.each do |line|
-      if (match = line.match(/^(DEFEQ|WHNF|REC)_NATIVE (\S+) (\d+)$/))
+      if (match = line.match(/^(DEFEQ|INFER|CHECK|WHNF|REC)_NATIVE (\S+) (\d+)$/))
         kind, label, code = match.captures
         value = code.to_i
         case kind
         when "DEFEQ"
           defeq[label] = { 0 => :true, 1 => :false, 2 => :timeout, 3 => :interrupted, 4 => :depth }.fetch(value)
+        when "INFER"
+          infer[label] = native_status(value)
+        when "CHECK"
+          check[label] = native_status(value)
         when "WHNF"
           whnf[label] = native_status(value)
         when "REC"
@@ -173,15 +234,18 @@ module CheckSystemPlacementProbe
         end
       end
     end
-    [defeq, whnf, recursor]
+    [defeq, infer, check, whnf, recursor]
   end
 
   def compare_kernel_placements
-    official_defeq, official_whnf, official_recursor = native_placement_rows
+    official_defeq, official_infer, official_check, official_whnf, official_recursor = native_placement_rows
     ruby_defeq = ruby_defeq_rows
+    ruby_infer = ruby_type_rows(:infer)
+    ruby_check = ruby_type_rows(:check)
     ruby_whnf = ruby_whnf_rows.transform_values(&:first)
     ruby_recursor = ruby_recursor_rows
-    [["defeq", official_defeq, ruby_defeq], ["whnf", official_whnf, ruby_whnf],
+    [["defeq", official_defeq, ruby_defeq], ["infer", official_infer, ruby_infer],
+     ["check", official_check, ruby_check], ["whnf", official_whnf, ruby_whnf],
      ["recursor", official_recursor, ruby_recursor]].each do |label, official, ruby|
       raise "native/Ruby #{label} probe labels differ: #{official.keys} vs #{ruby.keys}" unless official.keys.sort == ruby.keys.sort
       official.each do |case_name, expected|

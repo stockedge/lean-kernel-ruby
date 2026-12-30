@@ -33,6 +33,36 @@ class CheckSystemPlacementTest < Minitest::Test
     assert_equal :true, rows.fetch("mdata-2")
   end
 
+  def test_infer_and_full_check_account_metadata_and_dependent_projections
+    infer = CheckSystemPlacementProbe.ruby_type_rows(:infer)
+    assert_equal :timeout, infer.fetch("metadata-sort-1")
+    assert_equal :ok, infer.fetch("metadata-sort-2")
+    assert_equal :timeout, infer.fetch("metadata-application-2")
+    assert_equal :ok, infer.fetch("metadata-application-3")
+    assert_equal :timeout, infer.fetch("dependent-proof-projection-6")
+    assert_equal :ok, infer.fetch("dependent-proof-projection-7")
+    assert_equal :timeout, infer.fetch("metadata-dependent-projection-7")
+    assert_equal :ok, infer.fetch("metadata-dependent-projection-8")
+
+    check = CheckSystemPlacementProbe.ruby_type_rows(:check)
+    assert_equal :timeout, check.fetch("metadata-application-4")
+    assert_equal :ok, check.fetch("metadata-application-5")
+    assert_equal :timeout, check.fetch("dependent-proof-projection-43")
+    assert_equal :ok, check.fetch("dependent-proof-projection-44")
+    assert_equal :timeout, check.fetch("metadata-dependent-projection-44")
+    assert_equal :ok, check.fetch("metadata-dependent-projection-45")
+  end
+
+  def test_defeq_accounts_dependent_projection_and_metadata_costs
+    rows = CheckSystemPlacementProbe.ruby_defeq_rows
+    assert_equal :timeout, rows.fetch("dependent-projection-value-16")
+    assert_equal :true, rows.fetch("dependent-projection-value-17")
+    assert_equal :timeout, rows.fetch("dependent-projection-proof-46")
+    assert_equal :true, rows.fetch("dependent-projection-proof-47")
+    assert_equal :timeout, rows.fetch("metadata-dependent-projection-47")
+    assert_equal :true, rows.fetch("metadata-dependent-projection-48")
+  end
+
   def test_whnf_fast_paths_skip_system_checks_and_recursor_callbacks_consume_them
     assert_equal({
       "sort-cancelled" => [:ok, 0],
