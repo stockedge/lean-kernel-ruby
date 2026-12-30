@@ -144,6 +144,27 @@ Ruby で直接開いてから新しい公理を追加し、`«007»` に保存�
 ruby tools/module_name_probe.rb
 ```
 
+## 宇宙パラメータ名を保って往復する
+
+宣言の宇宙パラメータは位置で使われるため、`u` と `v` に名前を変えても型の
+alpha-equivalence は変わりません。一方、`.olean` に記録された名前は再出力時にも保ち、
+`compare_metadata: true` では同じ個数だけでなく名前の列も照合します。
+
+```mermaid
+flowchart LR
+  L["Lean 宣言: Poly.{custom}"] --> J["JSON 行: levels [custom]"]
+  J --> R["Ruby replay: [:custom]"]
+  R --> O["公式 Lean が .olean を保存"]
+  O --> B["Ruby read が [:custom] を復元"]
+  R -. "意味の比較は alpha-equivalence" .-> A["同じ型として扱う"]
+  B --> C["metadata 比較は名前列を完全照合"]
+  C -->|"custom → changed"| X["同数でも不一致"]
+```
+
+名前の保存は監査用の metadata 比較です。宇宙パラメータ名が異なる宣言を型検査で
+不一致にするものではありません。OLean round-trip の回帰テストは公式 Lean の保存・読込を
+通し、`custom` が Ruby 側でも同じ名前で残ることを確かめます。
+
 ## 依存先ごとに公開範囲を決める
 
 分割モジュールの `imports:` と `import_modules` には、モジュール名のほかに

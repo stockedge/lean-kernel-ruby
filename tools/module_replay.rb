@@ -154,7 +154,9 @@ class ModuleReplay
     safety = entry.fetch("unsafe") ? :unsafe : (entry.fetch("partial") ? :partial : :safe)
     raise "wrong safety: #{name}" unless info.safety == safety
     raise "wrong declaration kind: #{name}" unless info.kind.to_s == entry.fetch("kind")
-    raise "wrong level count: #{name}" unless info.levels.size == entry.fetch("levels").size
+    expected_levels = entry.fetch("levels")
+    actual_levels = info.levels.map(&:to_s)
+    raise "wrong level parameter names: #{name}" unless actual_levels == expected_levels
 
     expected = entry.fetch("details").dup
     expected["all"] = entry.fetch("group") if %i[definition theorem opaque inductive recursor].include?(info.kind)
@@ -165,7 +167,7 @@ class ModuleReplay
   end
 
   def initialize(entries, steps: DEFAULT_STEPS, module_names: [], origins: {}, extra_origins: {}, import_header: nil,
-                 nat_max_bytes: MiniLean::NatSize.configured_bytes, preserve_levels: false, module_imports: {}, extensions: [])
+                 nat_max_bytes: MiniLean::NatSize.configured_bytes, preserve_levels: true, module_imports: {}, extensions: [])
     raise ArgumentError, "expected a positive step limit" unless steps.is_a?(Integer) && steps.positive?
     @steps = steps
     @preserve_levels = preserve_levels

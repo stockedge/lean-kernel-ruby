@@ -321,6 +321,51 @@ class ModuleReplayTest < Minitest::Test
     assert_raises(RuntimeError) { replay.verify_metadata(family.merge("group" => ["Other"])) }
   end
 
+  def test_metadata_comparison_rejects_equal_length_level_parameter_renaming
+    entry = row("Poly", "axiom", sort(:u)).merge(
+      "levels" => ["u"], "unsafe" => false, "partial" => false, "details" => {}
+    )
+    replay = ModuleReplay.new([entry])
+    assert_equal ["assumed"], replay.run(compare_metadata: true).fetch("Poly")
+    assert_equal [:u], replay.checker.constant_info("Poly").levels
+
+    renamed = entry.merge("levels" => ["v"])
+    error = assert_raises(RuntimeError) { replay.verify_metadata(renamed) }
+    assert_equal "wrong level parameter names: Poly", error.message
+  end
+
+  def test_universe_parameter_renaming_remains_alpha_equivalent
+    first = row("First", "axiom", sort(:u)).merge("levels" => ["u"])
+    second = row("Second", "axiom", sort(:v)).merge("levels" => ["v"])
+    replay = ModuleReplay.new([first, second])
+    results = replay.run
+    assert_equal ["assumed"], results.fetch("First")
+    assert_equal ["assumed"], results.fetch("Second")
+    assert_equal [:u], replay.checker.constant_info("First").levels
+    assert_equal [:v], replay.checker.constant_info("Second").levels
+  end
+
+  def test_generated_recursor_preserves_source_and_fresh_universe_names
+    replay = ModuleReplay.new([])
+    replay.checker.inductive(
+      { "FreshLevel" => [sort([:succ, :u]),
+        { "FreshLevel.mk" => const("FreshLevel", :u, :u_1) }] },
+      levels: [:u, :u_1]
+    )
+    rec = replay.checker.constant_info("FreshLevel.rec")
+    # Lean 4.37.1's Parameters.lean fixture verifies this full generated list.
+    assert_equal %i[u_2 u u_1], rec.levels
+    expected = {
+      "name" => "FreshLevel.rec", "kind" => "recursor", "levels" => %w[u_2 u u_1],
+      "unsafe" => false, "partial" => false, "group" => ["FreshLevel"],
+      "hint" => 0, "details" => { "params" => 0, "indices" => 0, "motives" => 1,
+                                    "minors" => 1, "k" => false }
+    }
+    replay.verify_metadata(expected)
+    changed = expected.merge("levels" => %w[u_3 u u_1])
+    assert_raises(RuntimeError) { replay.verify_metadata(changed) }
+  end
+
   def test_partial_log_distinguishes_a_bad_proof_from_its_dependents
     gap = row("gap", "theorem", sort(0))
     child = row("child", "theorem", sort(0), const("gap"), ["gap"])

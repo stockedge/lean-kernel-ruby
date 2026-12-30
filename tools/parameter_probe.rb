@@ -94,8 +94,18 @@ module ParameterProbe
   def fresh_level(params)
     k = MiniLean::Checker.new
     family = sort([:succ, params.first])
-    k.inductive({ "FreshLevel" => [family, {}] }, levels: params)
+    k.inductive({ "FreshLevel" => [family, { "FreshLevel.mk" => const("FreshLevel", *params) }] }, levels: params)
     k.level_params("FreshLevel.rec").first
+  rescue MiniLean::Error => e
+    raise unless e.message.include?("duplicate universe level parameter")
+    "rejected"
+  end
+
+  def fresh_levels(params)
+    k = MiniLean::Checker.new
+    family = sort([:succ, params.first])
+    k.inductive({ "FreshLevel" => [family, { "FreshLevel.mk" => const("FreshLevel", *params) }] }, levels: params)
+    k.level_params("FreshLevel.rec").map(&:to_s)
   rescue MiniLean::Error => e
     raise unless e.message.include?("duplicate universe level parameter")
     "rejected"
@@ -519,6 +529,8 @@ module ParameterProbe
     expected.concat(field_cases)
     [%i[u], %i[u u_1], %i[result], %i[succ max imax], %i[u u]].each do |params|
       expected << "PARAM fresh #{params.join(',')} #{fresh_level(params)}"
+      names = fresh_levels(params)
+      expected << "PARAM freshLevels #{params.join(',')} #{names.is_a?(Array) ? names.join(',') : names}"
     end
     expected.concat(evidence_cases)
     { prop: 0, type: 1, variable: :w, maxOne: [:max, :w, 1], imaxLeft: [:imax, 1, :w],

@@ -146,7 +146,8 @@ private def mutualProbe (different : Bool) : CoreM Unit := do
 -- 利用者の宇宙変数と、再帰子が追加する宇宙変数の衝突を調べる。
 #eval show CoreM Unit from do
   for params in [[`u], [`u, `u_1], [`result], [`succ, `max, `imax], [`u, `u]] do
-    let family := InductiveType.mk `FreshLevel (mkSort (.succ (.param params.head!))) []
+    let family := InductiveType.mk `FreshLevel (mkSort (.succ (.param params.head!)))
+      [⟨`FreshLevel.mk, mkConst `FreshLevel (params.map Level.param)⟩]
     let decl := Declaration.inductDecl params 0 [family] false
     let env := (← getEnv).toKernelEnv
     let label := String.intercalate "," (params.map (·.toString))
@@ -154,7 +155,10 @@ private def mutualProbe (different : Bool) : CoreM Unit := do
     | .ok next =>
       let some recInfo := next.find? `FreshLevel.rec | throwError "missing recursor"
       IO.println s!"PARAM fresh {label} {recInfo.levelParams.head!}"
-    | .error _ => IO.println s!"PARAM fresh {label} rejected"
+      IO.println s!"PARAM freshLevels {label} {String.intercalate "," (recInfo.levelParams.map (·.toString))}"
+    | .error _ =>
+      IO.println s!"PARAM fresh {label} rejected"
+      IO.println s!"PARAM freshLevels {label} rejected"
 
 -- 相互帰納型の除去先が Prop に限られるかを、再帰子の宇宙引数の個数で確認する。
 #eval show CoreM Unit from do

@@ -121,6 +121,19 @@ class OleanTest < Minitest::Test
     end
   end
 
+  def test_olean_round_trip_preserves_universe_parameter_names
+    env = MiniLean::Checker.new.add_decl_core(
+      :axiom, name: "Poly", levels: [:custom], type: sort(:custom)
+    )
+    Dir.mktmpdir do |directory|
+      path = MiniLean::Olean.write(env, File.join(directory, "LevelNames.olean"),
+                                   module_name: "LevelNames")
+      loaded = MiniLean::Olean.read(path, view: :private, extensions: [])
+      assert_equal [:custom], loaded.constant_info("Poly").levels
+      assert_equal :custom, MiniLean::Levels.parameter_name(loaded.constant_info("Poly").type.fetch(1))
+    end
+  end
+
   def test_failed_install_restores_all_previous_parts
     Dir.mktmpdir do |dir|
       image = File.join(dir, "new.olean")
