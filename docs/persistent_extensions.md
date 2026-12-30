@@ -117,6 +117,19 @@ factory は `Olean.read` ごとに拡張インスタンスを作るため、`ini
 インスタンスにつき一度呼ばれます。`add_imported` には、各依存モジュールの公開記録を
 モジュールごとに並べた配列が渡ります。空の記録を持つモジュールも境界として渡されます。
 
+Lean の `addImportedFn` は `ImportM` の中で実行されるため、モジュール記録に加えて
+読み込み中の環境も参照できます。Ruby callback は従来の一引数形式を保ちつつ、二引数形式
+`->(modules, env) { ... }` では同じ復元元環境を受け取ります。ここでの `modules` は
+モジュールごとの記録配列です。Ruby の import API は Lean の `ImportM` オプションをまだ
+公開していないため、callback に渡るのは環境までです。
+
+```mermaid
+flowchart LR
+  M["依存モジュール別の entries"] --> C["add_imported(modules, env)"]
+  E["読み込み中の Environment"] --> C
+  C --> S["拡張 state"]
+```
+
 この橋渡しは既知の Ruby 拡張型を明示的に再構成する機能です。Lean の任意のネイティブ
 `PersistentEnvExtension α β σ` について、未知の `α` を自動で decode したり、OLean から
 拡張実装や callback を復元したりはしません。公式 Lean でも callback は Lean プロセスに

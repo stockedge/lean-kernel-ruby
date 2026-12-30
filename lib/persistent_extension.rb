@@ -76,7 +76,8 @@ module MiniLean
       end
       data = snapshot({ imported: imported, ir_imported: ir_imported,
                         module_entries_by_level: level_records })
-      state = add_imported(data.fetch(:imported).values.map { |rows| rows.map(&:last).freeze }.freeze)
+      imported = data.fetch(:imported).values.map { |rows| rows.map(&:last).freeze }.freeze
+      state = invoke_add_imported(imported, env)
       entry = Entry.new(snapshot(data.merge(state: state)), initial_entry.generation)
       env.extend_environment { |branch| branch.send(:write_extension, self, entry, entry) }
     end
@@ -84,7 +85,7 @@ module MiniLean
     private
 
     def initial_state = []
-    def add_imported(_modules) = initial_state
+    def add_imported(_modules, env: nil) = initial_state
     def imported_records(env) = env.extension_entry(self, mode: @mode).state.fetch(:imported)
     def ir_imported_records(env) = env.extension_entry(self, mode: @mode).state.fetch(:ir_imported, {})
     def module_entries_by_level(env) = env.extension_entry(self, mode: @mode).state.fetch(:module_entries_by_level, {})
@@ -112,6 +113,12 @@ module MiniLean
         return value.each_value { |v| validate_json(v) } if value.keys.all?(String)
       end
       raise ArgumentError, "expected a JSON value with string keys"
+    end
+
+    def invoke_add_imported(modules, env)
+      parameters = method(:add_imported).parameters
+      accepts_env = parameters.any? { |kind, name| kind == :keyrest || (%i[key keyreq].include?(kind) && name == :env) }
+      accepts_env ? add_imported(modules, env: env) : add_imported(modules)
     end
   end
 
@@ -156,7 +163,18 @@ module MiniLean
     private
 
     def initial_state = @initial_state
-    def add_imported(modules) = @importer.call(modules)
+    def add_imported(modules, env: nil)
+      # Lean's addImportedFn runs in ImportM and can inspect the importing
+      # environment. Keep the original one-argument callback shape usable.
+      parameters = if @importer.respond_to?(:parameters)
+                     @importer.parameters
+                   else
+                     @importer.method(:call).parameters
+                   end
+      positional = parameters.count { |kind, _| %i[req opt].include?(kind) }
+      accepts_env = parameters.any? { |kind, _| kind == :rest } || positional > 1
+      accepts_env ? @importer.call(modules, env) : @importer.call(modules)
+    end
   end
 
   # OLean ファイルは extension 名とデータだけを渡す。Ruby callback は明示登録した

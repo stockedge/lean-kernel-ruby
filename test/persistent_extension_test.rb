@@ -99,6 +99,117 @@ class PersistentExtensionTest < Minitest::Test
     assert_equal [42, 0, 1, 4], rows[:private].map { |row| JSON.parse(row).last }
   end
 
+  def test_custom_import_callback_can_inspect_the_importing_environment
+    seen = []
+    ext = MiniLean::CustomPersistentExtension.new("ContextualImport",
+      initial: [],
+      add_imported: ->(modules, env) {
+        seen << [modules, env.module_names]
+        modules.flatten
+      },
+      add_entry: ->(state, value) { state + [value] },
+      export_entries: ->(_env, state) { { exported: state, server: state, private: state } })
+    base = MiniLean::Checker.new(module_names: ["Parent"], extensions: [ext])
+
+    env = ext.restore(base, { "Parent" => [["ContextualImport", "exported", 7]] })
+
+    assert_equal [[7]], seen.fetch(0).first
+    assert_equal ["Parent"], seen.fetch(0).last
+    assert_equal [7], ext.get_state(env)
+  end
+
+  def test_custom_import_callback_preserves_legacy_and_optional_argument_forms
+    calls = []
+    legacy = MiniLean::CustomPersistentExtension.new("LegacyImport",
+      initial: [], add_imported: ->(modules) { modules.flatten },
+      add_entry: ->(state, value) { state + [value] },
+      export_entries: ->(_env, state) { { exported: state, server: state, private: state } })
+    optional = MiniLean::CustomPersistentExtension.new("OptionalImport",
+      initial: [], add_imported: ->(modules = [], env = nil) {
+        calls << [modules, env.module_names]
+        modules.flatten
+      },
+      add_entry: ->(state, value) { state + [value] },
+      export_entries: ->(_env, state) { { exported: state, server: state, private: state } })
+    base = MiniLean::Checker.new(module_names: ["Parent"], extensions: [legacy, optional])
+
+    restored = legacy.restore(base, { "Parent" => [["LegacyImport", "exported", 3]] })
+    optional_restored = optional.restore(restored, { "Parent" => [["OptionalImport", "exported", 4]] })
+
+    assert_equal [3], legacy.get_state(optional_restored)
+    assert_equal [4], optional.get_state(optional_restored)
+    assert_equal [[[[4]], base.module_names]], calls
+  end
+
+  def test_existing_add_imported_override_without_environment_argument_still_works
+    ext_class = Class.new(MiniLean::PersistentEnvExtension) do
+      private
+
+      def initial_state = []
+      def add_imported(modules) = modules.flatten
+    end
+    ext = ext_class.new("OverriddenImport")
+
+    env = ext.restore(@base, { "Parent" => [["OverriddenImport", "exported", 9]] })
+
+    assert_equal [9], ext.get_state(env)
+  end
+
+  def test_single_optional_callback_argument_stays_legacy_compatible
+    received = []
+    ext = MiniLean::CustomPersistentExtension.new("SingleOptionalImport",
+      initial: [], add_imported: ->(modules = []) { received << modules; modules.flatten },
+      add_entry: ->(state, value) { state + [value] },
+      export_entries: ->(_env, state) { { exported: state, server: state, private: state } })
+
+    env = ext.restore(@base, { "Parent" => [["SingleOptionalImport", "exported", 6]] })
+
+    assert_equal [[[6]]], received
+    assert_equal [6], ext.get_state(env)
+  end
+
+  def test_add_imported_override_can_require_environment_keyword
+    seen_modules = []
+    ext_class = Class.new(MiniLean::PersistentEnvExtension) do
+      private
+
+      def initial_state = []
+    end
+    ext_class.define_method(:add_imported) do |modules, env:|
+      seen_modules << env.module_names
+      modules.flatten
+    end
+    ext_class.send(:private, :add_imported)
+    ext = ext_class.new("RequiredEnvKeyword")
+    base = MiniLean::Checker.new(module_names: ["Parent"], extensions: [ext])
+
+    env = ext.restore(base, { "Parent" => [["RequiredEnvKeyword", "exported", 11]] })
+
+    assert_equal [["Parent"]], seen_modules
+    assert_equal [11], ext.get_state(env)
+  end
+
+  def test_import_callback_callable_object_receives_environment_when_supported
+    callback = Class.new do
+      attr_reader :environment
+
+      def call(modules, env = nil)
+        @environment = env
+        modules.flatten
+      end
+    end.new
+    ext = MiniLean::CustomPersistentExtension.new("CallableImport",
+      initial: [], add_imported: callback,
+      add_entry: ->(state, value) { state + [value] },
+      export_entries: ->(_env, state) { { exported: state, server: state, private: state } })
+    base = MiniLean::Checker.new(module_names: ["Parent"], extensions: [ext])
+
+    env = ext.restore(base, { "Parent" => [["CallableImport", "exported", 5]] })
+
+    assert_same base, callback.environment
+    assert_equal [5], ext.get_state(env)
+  end
+
   def test_registered_extension_initializer_and_import_state_are_used_by_olean_read
     name = "Registered.ExtensionProbe"
     initial_calls = 0
