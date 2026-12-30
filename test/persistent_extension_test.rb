@@ -2,6 +2,7 @@
 
 require "minitest/autorun"
 require_relative "../tools/olean"
+require_relative "../tools/persistent_extension_state_probe"
 
 class PersistentExtensionTest < Minitest::Test
   def setup
@@ -96,5 +97,93 @@ class PersistentExtensionTest < Minitest::Test
     assert_empty rows[:exported]
     assert_equal [["Sizes", "server", 5]], rows[:server].map { |row| JSON.parse(row) }
     assert_equal [42, 0, 1, 4], rows[:private].map { |row| JSON.parse(row).last }
+  end
+
+  def test_registered_extension_initializer_and_import_state_are_used_by_olean_read
+    name = "Registered.ExtensionProbe"
+    initial_calls = 0
+    factory_calls = 0
+    imported_modules = []
+    writer_ext = MiniLean::CustomPersistentExtension.new(name,
+      initial: { total: 0, local: [] },
+      add_imported: ->(modules) { { total: modules.flatten.sum, local: [] } },
+      add_entry: ->(state, value) { state.merge(local: state.fetch(:local) + [value]) },
+      export_entries: lambda do |_env, state|
+        values = state.fetch(:local)
+        { exported: values, server: values, private: values }
+      end)
+    writer = MiniLean::Checker.new(extensions: [writer_ext])
+    writer = writer_ext.add_entry(writer, 3)
+    writer = writer_ext.add_entry(writer, 5)
+
+    MiniLean::Olean.register_extension(name) do
+      factory_calls += 1
+      MiniLean::CustomPersistentExtension.new(name,
+        initial_factory: -> { initial_calls += 1; { total: 0, local: [] } },
+        add_imported: lambda do |modules|
+          imported_modules << modules
+          { total: modules.flatten.sum, local: [] }
+        end,
+        add_entry: ->(state, value) { state.merge(local: state.fetch(:local) + [value]) },
+        export_entries: lambda do |_env, state|
+          values = state.fetch(:local)
+          { exported: values, server: values, private: values }
+        end)
+    end
+
+    assert_raises(ArgumentError) { MiniLean::Olean.register_extension(name) { raise "must not run" } }
+
+    Dir.mktmpdir do |dir|
+      path = MiniLean::Olean.write(writer, File.join(dir, "RegistryParent.olean"),
+                                   module_name: "RegistryParent", exports: {})
+      loaded = MiniLean::Olean.read(path, view: :private)
+      reader_ext = loaded.persistent_extensions.fetch(0)
+      loaded_again = MiniLean::Olean.read(path, view: :private)
+      supplied = MiniLean::CustomPersistentExtension.new(name,
+        initial: { total: 0, local: [] },
+        add_imported: ->(modules) { { total: modules.flatten.sum, local: [] } },
+        add_entry: ->(state, value) { state.merge(local: state.fetch(:local) + [value]) },
+        export_entries: ->(_env, state) {
+          values = state.fetch(:local)
+          { exported: values, server: values, private: values }
+        })
+      explicit = MiniLean::Olean.read(path, view: :private, extensions: [supplied])
+      opted_out = MiniLean::Olean.read(path, view: :private, extensions: [])
+
+      assert_equal 2, factory_calls
+      assert_equal 2, initial_calls
+      assert_equal [[[3, 5]], [[3, 5]]], imported_modules
+      assert_equal({ total: 8, local: [] }, reader_ext.get_state(loaded))
+      assert_equal({ total: 8, local: [] }, loaded_again.persistent_extensions.fetch(0).get_state(loaded_again))
+      refute_same reader_ext, loaded_again.persistent_extensions.fetch(0)
+      assert_equal [3, 5], reader_ext.get_module_entries(loaded, "RegistryParent")
+      assert_same supplied, explicit.persistent_extensions.fetch(0)
+      assert_empty opted_out.persistent_extensions
+      assert_equal 2, factory_calls
+
+      changed = reader_ext.add_entry(loaded, 13)
+      assert_equal [3, 5], reader_ext.get_module_entries(changed, "RegistryParent")
+      assert_equal [3, 5, 13], reader_ext.entries(changed)
+      exported = MiniLean::Olean.extension_rows(changed, include_imports: false)
+      assert_equal ["Registered.ExtensionProbe", "exported", 13], JSON.parse(exported[:exported].fetch(0))
+    end
+  ensure
+    MiniLean::Olean.unregister_extension(name) if name
+  end
+
+  def test_registered_extension_factory_must_return_matching_name
+    expected = "Registry.Expected"
+    MiniLean::Olean.register_extension(expected) do
+      MiniLean::PersistentEnvExtension.new("Registry.Other")
+    end
+
+    assert_raises(MiniLean::Error) { MiniLean::Olean.import_modules([]) }
+  ensure
+    MiniLean::Olean.unregister_extension(expected) if expected
+  end
+
+  def test_imported_state_and_export_tables_match_official_lean_fixture
+    assert_equal [8, 0, 15, 1, 1, 15, 1, 15, 1, 7],
+                 PersistentExtensionStateProbe.compare
   end
 end

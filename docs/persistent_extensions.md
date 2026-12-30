@@ -75,6 +75,85 @@ flowchart TD
 `entries` は読み込んだ分と手元で追加した分を合わせて返します。
 依存先を指定せず一つにまとめて保存した場合は、親の分も新しいモジュールの記録になります。
 
+## 登録済み拡張の初期化とインポート
+
+Lean の永続拡張はプロセス内で登録され、登録時の `mkInitial` が初期状態を作り、
+`addImportedFn` が依存モジュールごとの公開記録を受け取り、`addEntryFn` がローカル記録を
+状態へ反映します。Ruby では同じ役割を `CustomPersistentExtension` の callback と
+`Olean.register_extension` で明示登録します。登録済み拡張は `Olean.read` / `import_modules`
+で `extensions:` を省略したときに復元されます。`extensions: [...]` を明示した呼び出しは
+そのリストだけを使います。
+
+```ruby
+name = "Guide.Chapters"
+MiniLean::Olean.register_extension(name) do
+  MiniLean::CustomPersistentExtension.new(name,
+    initial_factory: -> { { chapters: [] } },
+    add_imported: ->(modules) { { chapters: modules.flatten } },
+    add_entry: ->(state, chapter) { { chapters: state.fetch(:chapters) + [chapter] } },
+    export_entries: ->(_env, state) {
+      rows = state.fetch(:chapters)
+      { exported: rows, server: rows, private: rows }
+    })
+end
+
+env = MiniLean::Olean.read("Guide.olean") # 登録済み callback で復元
+```
+
+```mermaid
+flowchart LR
+  R["プロセス内の登録名と factory"] --> I["initial_factory: 初期状態"]
+  F[".olean の拡張記録"] --> D["JSON bridge がデータを読む"]
+  I --> A["add_imported: モジュールごとの公開記録"]
+  D --> A
+  A --> S["復元された extension state"]
+  S --> E["export_entries: exported / server / private"]
+  S --> K["宣言の型検査とは独立"]
+```
+
+ファイルには記録データと登録名だけを保存します。Ruby callback はプロセス内で登録した
+factory からのみ作られ、`.olean` 内の文字列を Ruby コードとして評価しません。登録された
+factory は `Olean.read` ごとに拡張インスタンスを作るため、`initial_factory` はその復元用
+インスタンスにつき一度呼ばれます。`add_imported` には、各依存モジュールの公開記録を
+モジュールごとに並べた配列が渡ります。空の記録を持つモジュールも境界として渡されます。
+
+この橋渡しは既知の Ruby 拡張型を明示的に再構成する機能です。Lean の任意のネイティブ
+`PersistentEnvExtension α β σ` について、未知の `α` を自動で decode したり、OLean から
+拡張実装や callback を復元したりはしません。公式 Lean でも callback は Lean プロセスに
+登録済みの拡張実装が担います。拡張状態は環境・コマンド側の付加情報で、カーネルが宣言の
+型を検査するために読む定数・型・帰納型情報とは別です。この実装の差は拡張登録とデータ
+復元の境界にあり、カーネルの型検査規則を変更するものではありません。
+
+### 初期化・取り込み・出力状態の公式比較
+
+`tools/persistent_extension_state_probe.rb` は、Lean 側で `PersistentEnvExtension Nat Nat
+(Nat × Array Nat)` を登録し、合成した一つの親モジュール記録 `#[3, 5]` を
+`addImportedFn` に渡します。その後 `7` を追加し、取り込み直後の状態、更新後の状態、
+exported / server / private の出力を Ruby callback の同じ入力と直接比較します。
+Ruby 単独テストでは Lean を起動せず固定結果を検査し、この専用probeは次のように実行します。
+
+```powershell
+ruby tools/persistent_extension_state_probe.rb
+```
+
+```mermaid
+flowchart TD
+  M["公式 Lean: 親記録 [3, 5]"] --> AI["addImportedFn: total 8, local []"]
+  AI --> AE["addEntryFn: 7 を追加"]
+  AE --> S["state (15, [7])"]
+  S --> O["exported [15] / server [15] / private [7]"]
+  M2["Ruby: 同じモジュール記録 [3, 5]"] --> AI2["add_imported: total 8, local []"]
+  AI2 --> AE2["add_entry: 7 を追加"]
+  AE2 --> S2["state {total: 15, local: [7]}"]
+  S2 --> O2["同じ3つの出力配列"]
+  O --> C["値を比較"]
+  O2 --> C
+```
+
+この fixture は公式の拡張 callback と Ruby callback の状態遷移を比較します。現行
+`.olean` bridge が運ぶ実データは固定登録の `MiniLean.RubyEntriesV1` の JSON 文字列記録です。
+そのbridgeが任意のLean拡張を自動登録・deserializeすることまでを示す比較ではありません。
+
 ## 入力と保存形式を変える
 
 Lean の `PersistentEnvExtension α β σ` には三つの型が登場します。

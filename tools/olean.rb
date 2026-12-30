@@ -10,6 +10,20 @@ module MiniLean
   module Olean
     module_function
 
+    # initialize 相当の callback は process-local に登録する。OLean の拡張データから
+    # Ruby code や callback をロードすることはない。
+    def register_extension(name, &factory)
+      PersistentEnvExtensionRegistry.register(name, &factory)
+    end
+
+    def unregister_extension(name)
+      PersistentEnvExtensionRegistry.unregister(name)
+    end
+
+    def registered_extensions
+      PersistentEnvExtensionRegistry.instantiate
+    end
+
     # ファイル名から作る Lean.Name は、数字だけの成分も文字列になる。
     # 引用内のドットはファイル名の一部で、階層を区切らない。
     def module_parts(name)
@@ -132,7 +146,7 @@ module MiniLean
     end
 
     # readModuleData はネイティブ形式を開く。信頼できるファイルだけを渡すこと。
-    def read(path, module_name: nil, search_paths: [], view: :private, extensions: [])
+    def read(path, module_name: nil, search_paths: [], view: :private, extensions: nil)
       module_name ||= file_module_name(path)
       parts = module_parts(module_name)
       # ファイル自身が一つの直接 import。依存先がないファイルも含む。
@@ -142,7 +156,7 @@ module MiniLean
       end
     end
 
-    def import_modules(roots, search_paths: [], view: :private, extensions: [])
+    def import_modules(roots, search_paths: [], view: :private, extensions: nil)
       edges = import_edges(roots)
       replay_modules(extensions, edges) do |dir, target|
         File.binwrite("#{target}.roots", encoded_edges(edges))
@@ -158,6 +172,7 @@ module MiniLean
     end
 
     def replay_modules(extensions, roots)
+      extensions ||= registered_extensions
       Dir.mktmpdir("olean-") do |dir|
         target = File.join(dir, "constants.jsonl")
         yield dir, target

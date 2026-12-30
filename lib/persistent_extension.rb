@@ -118,8 +118,9 @@ module MiniLean
   # Lean の PersistentEnvExtension α β σ に対応。
   # 保存する値 α、手元で加える値 β、計算に使う状態 σ はそれぞれ異なってよい。
   class CustomPersistentExtension < PersistentEnvExtension
-    def initialize(name, initial:, add_imported:, add_entry:, export_entries:, **options)
-      @initial_state = snapshot(initial)
+    def initialize(name, initial: nil, initial_factory: nil, add_imported:, add_entry:, export_entries:, **options)
+      raise ArgumentError, "choose initial state or initial_factory" if initial_factory && !initial.nil?
+      @initial_state = snapshot(initial_factory ? initial_factory.call : initial)
       @importer = add_imported
       @reducer = add_entry
       @exporter = export_entries
@@ -156,5 +157,46 @@ module MiniLean
 
     def initial_state = @initial_state
     def add_imported(modules) = @importer.call(modules)
+  end
+
+  # OLean ファイルは extension 名とデータだけを渡す。Ruby callback は明示登録した
+  # factory からだけ生成し、ファイルの内容を Ruby コードとして評価しない。
+  module PersistentEnvExtensionRegistry
+    @mutex = Mutex.new
+    @factories = {}
+
+    module_function
+
+    def register(name, &factory)
+      raise ArgumentError, "expected an extension name" unless name.is_a?(String) && !name.empty?
+      raise ArgumentError, "expected an extension factory" unless factory
+
+      @mutex.synchronize do
+        raise ArgumentError, "persistent extension already registered: #{name}" if @factories.key?(name)
+
+        @factories = @factories.merge(name.dup.freeze => factory).freeze
+      end
+      name
+    end
+
+    def unregister(name)
+      @mutex.synchronize { @factories = @factories.reject { |key, _| key == name }.freeze }
+      nil
+    end
+
+    def instantiate
+      registrations = @mutex.synchronize { @factories.to_a }
+      extensions = registrations.map do |name, factory|
+        extension = factory.call
+        unless extension.is_a?(PersistentEnvExtension) && extension.name == name
+          raise Error, "persistent extension factory returned the wrong extension for #{name}"
+        end
+        extension
+      end
+      names = extensions.map(&:name)
+      raise Error, "duplicate persistent extension name" unless names.uniq.size == names.size
+
+      extensions
+    end
   end
 end
