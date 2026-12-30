@@ -55,3 +55,33 @@ ruby -Itest test/diagnostic_pretty_test.rb
 
 Ruby側の表示は教育用の式整形器を使います。確認した例外テンプレートと標準的な式表示は公式と一致しますが、Leanの全 Pretty Printer option や利用者定義の記法までは再現しません。
 表示範囲外でも `message` と構造化された例外情報は利用できます。
+
+## Name の表示規則と例外全文の照合
+
+```mermaid
+flowchart TD
+  A[Kernel.Exception] --> B[variant と引数を保持]
+  B --> C{メッセージ対象}
+  C --> D[例外別の全文テンプレート]
+  C --> E[式・束縛・局所文脈]
+  C --> F[Name の成分列]
+  F --> G[Lean 4.37.1 の識別子判定]
+  G --> H{単一成分を引用するか}
+  H -->|必要| I[«名前»]
+  H -->|不要| J[名前]
+  D --> K[Lean の表示順・改行]
+  E --> K
+  I --> K
+  J --> K
+  K --> L[official_message]
+```
+
+名前の表示は Lean 4.37.1 の `Name.toString` に合わせます。内部の名前成分を単純にドットで分割せず、Ruby が保持する `«…»` 付きの成分境界を復元します。空白やピリオドを含む一成分名は `«…»` で囲みます。識別子判定は公式 `isIdFirst` と `isIdRest` の範囲を使い、下付き文字や一部の Letterlike Symbol はそのまま表示し、開始文字にできない `λ` や結合文字、記号は囲みます。`fun` のような予約語も `Name.toString` 自体は引用しません。局所文脈にない自由変数 ID は式中の名前と区別するため引用して表示します。
+
+`tools/diagnostic_names_probe.rb` は公式 Lean が構築した17種類すべての `Kernel.Exception` と、20種類の名前表記例を比較します。名前例には空白、ドット、予約語、下付き文字、Letterlike Symbol、Lean が開始文字として認めないギリシャ文字、結合文字、記号、擬似構文名を含めます。`test/diagnostic_names_test.rb` は同じ表示を Ruby 固定期待値で検査するため、通常の Ruby テスト実行に Lean は不要です。
+
+公式との再比較は次で実行します。
+
+```powershell
+ruby tools/diagnostic_names_probe.rb
+```

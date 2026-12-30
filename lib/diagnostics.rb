@@ -135,7 +135,62 @@ module MiniLean
       end
     end
 
-    def name(value) = Names.kernel_display(value)
+    # Lean の `Name.toString` に合わせ、構文で再利用できない成分を «…» で囲む。
+    # 環境内部の名前表現は変えず、メッセージを作るときだけ表示用に変換する。
+    def name(value, force: false)
+      text = value.to_s
+      return text if text == "[anonymous]"
+
+      parts = Names.components(text)
+      root = parts.first
+      escape = text != "_" && !(root.is_a?(String) && (root.start_with?("#") || root.start_with?("?")))
+      parts.map do |part|
+        if part.is_a?(Integer)
+          part.to_s
+        else
+          string_name_part(part.to_s, force: force, escape: escape)
+        end
+      end.join(".")
+    end
+
+    def string_name_part(part, force: false, escape: true)
+      return "«»" if part.empty?
+      return part unless escape
+      return part if part.include?("»") || (!force && identifier_part?(part))
+
+      "«#{part}»"
+    end
+
+    def identifier_part?(part)
+      chars = part.each_codepoint.to_a
+      return false if chars.empty? || !identifier_first?(chars.first)
+
+      chars.drop(1).all? { |codepoint| identifier_rest?(codepoint) }
+    end
+
+    def identifier_first?(codepoint)
+      ascii_alpha?(codepoint) || codepoint == 0x5f || letter_like?(codepoint)
+    end
+
+    def identifier_rest?(codepoint)
+      ascii_alpha?(codepoint) || codepoint.between?(0x30, 0x39) ||
+        [0x5f, 0x27, 0x21, 0x3f].include?(codepoint) || letter_like?(codepoint) ||
+        codepoint.between?(0x2080, 0x2089) || codepoint.between?(0x2090, 0x209c) ||
+        codepoint.between?(0x1d62, 0x1d6a) || codepoint == 0x2c7c
+    end
+
+    def ascii_alpha?(codepoint)
+      codepoint.between?(0x41, 0x5a) || codepoint.between?(0x61, 0x7a)
+    end
+
+    def letter_like?(codepoint)
+      (codepoint.between?(0x3b1, 0x3c9) && codepoint != 0x3bb) ||
+        (codepoint.between?(0x391, 0x3a9) && ![0x3a0, 0x3a3].include?(codepoint)) ||
+        codepoint.between?(0x3ca, 0x3fb) || codepoint.between?(0x1f00, 0x1ffe) ||
+        codepoint.between?(0x2100, 0x214f) || codepoint.between?(0x1d49c, 0x1d59f) ||
+        (codepoint.between?(0x00c0, 0x00ff) && ![0x00d7, 0x00f7].include?(codepoint)) ||
+        codepoint.between?(0x0100, 0x017f)
+    end
 
     def indent(term, scope = nil, environment = nil)
       "\n  #{expression(term, scope, environment)}"
@@ -342,7 +397,7 @@ module MiniLean
       return name(entry.name) if entry&.name
 
       id = term[1]
-      name(id) if id.is_a?(String) || id.is_a?(Symbol)
+      name(id, force: true) if id.is_a?(String) || id.is_a?(Symbol)
     end
 
     def local_index_name(index, scope)
