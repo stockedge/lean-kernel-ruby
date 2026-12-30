@@ -27,8 +27,8 @@ private def emitCheckError (label : String) (term : Expr) : CoreM Unit := do
   let x := mkBVar 0
   let eqNat (left right : Expr) := mkApp3 (mkConst ``Eq [.succ .zero]) n left right
   let reflexive := eqNat x x
-  let zero := mkNatLit 0
-  let one := mkNatLit 1
+  let zero := mkRawNatLit 0
+  let one := mkRawNatLit 1
   emitDeclMismatch "piNamedNondep" (mkForall `x .default n (eqNat zero zero))
   emitDeclMismatch "piNamedFunction" (mkForall `x .default n n)
   emitDeclMismatch "piTrue" (mkForall `x .default n (mkConst ``True))

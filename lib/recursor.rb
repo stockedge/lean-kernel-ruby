@@ -4,7 +4,29 @@ module MiniLean
   module Inductive
     Recursor = Data.define(:parameters, :prefix, :arity, :family, :large, :k, :rules)
 
-    # 全型の motive、全コンストラクタの分岐、最後に対象の添字と値を並べる。
+    # 公式 Kernel.inductive_is_stuck と同じく、major premise を WHNF にしてから
+    # callback に渡す。K 規則では WHNF まで進めるが、stuck 判定 callback は呼ばない。
+    def inductive_is_stuck(term, ctx = [], whnf: nil, is_stuck: nil, &block)
+      callback = is_stuck || block
+      unless callback.respond_to?(:call)
+        raise ArgumentError, "is_stuck callback is required"
+      end
+
+      recursor, args = spine(term)
+      return unless recursor.first == "const"
+
+      rec = @recursors[recursor[1]]
+      return unless rec
+
+      major_index = rec.arity - 1
+      return if args.size <= major_index
+
+      major = whnf ? whnf.call(args.fetch(major_index)) : self.whnf(args.fetch(major_index), ctx)
+      return if rec.k
+
+      callback.call(major)
+    end
+
     private
 
     # motive の値域を表す宇宙変数は、宣言側のどの名前とも重ねない。
@@ -36,6 +58,7 @@ module MiniLean
       result
     end
 
+    # 全型の motive、全コンストラクタの分岐、最後に対象の添字と値を並べる。
     def install_recursors(group, params, levels)
       # 相互帰納型が Prop になり得るときは、各型が空または単一分岐でも
       # データへの除去を許さない。全メンバーの結果宇宙は検査済みで等しい。
@@ -180,9 +203,10 @@ module MiniLean
 
     def reduce_recursor(head, args, ctx)
       rec = @recursors.fetch(head[1])
-      return unless args.size == rec.arity
+      return if args.size < rec.arity
       record = rec.family
-      subject = args.last
+      major_index = rec.arity - 1
+      subject = args.fetch(major_index)
       # K は主引数を構成子で置き換える。分岐の適用は通常の計算規則に任せる。
       subject = k_constructor(subject, rec, ctx) || subject if rec.k
       type = known_type(subject, ctx)
@@ -219,7 +243,8 @@ module MiniLean
       body = rule.fetch(:rhs)
       levels = Levels.substitution(@schemes.fetch(head[1]).first, head[2], @params)
       # 公式の計算規則は λ 式。実引数を付けて通常の β 簡約に渡す。
-      app(Levels.replace(body, levels), *arguments)
+      reduced = app(Levels.replace(body, levels), *arguments)
+      app(reduced, *args.drop(rec.arity))
     end
 
     # K は再帰子に渡された添字ではなく、証明の型と構成子の型を比較する。
