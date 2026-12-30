@@ -44,6 +44,18 @@ module DeclarationCoreAuditProbe
     partial_member = safe_member.merge(name: "AuditPartialMember", safety: :partial)
     result << "DECLCHECK mutualUnsafe #{attempt { base.add_decl_without_checking(:mutual, members: [unsafe_member]) }}"
     result << "DECLCHECK mutualPartial #{attempt { base.add_decl_without_checking(:mutual, members: [partial_member]) }}"
+    first = unsafe_member.merge(name: "AuditDuplicateMember", value: z)
+    second = first.merge(value: nat(1))
+    result << "DECLCHECK mutualDuplicateChecked #{attempt { base.add_decl_core(:mutual, members: [first, second]) }}"
+    duplicate_import = base.add_decl_without_checking(:mutual, members: [first, second])
+    result << "DECLCHECK mutualDuplicateImport #{duplicate_import.find_constant('AuditDuplicateMember').value == nat(1)}"
+
+    collision_seed = base.add_decl_core(:axiom, name: "AuditCollision", type: nat)
+    replacement = { name: "AuditCollision", type: const("Bool") }
+    result << "DECLCHECK collisionChecked #{attempt { collision_seed.add_decl_core(:axiom, **replacement) }}"
+    collision_import = collision_seed.add_decl_without_checking(:axiom, **replacement)
+    result << "DECLCHECK collisionImport #{collision_import.find_constant('AuditCollision').type == const('Bool')}"
+    result << "DECLCHECK collisionPersistent #{collision_seed.find_constant('AuditCollision').type == nat}"
     result
   end
 

@@ -15,7 +15,12 @@ class DeclarationCoreAuditTest < Minitest::Test
       "DECLCHECK mutualEmpty false",
       "DECLCHECK mutualSafe false",
       "DECLCHECK mutualUnsafe true",
-      "DECLCHECK mutualPartial true"
+      "DECLCHECK mutualPartial true",
+      "DECLCHECK mutualDuplicateChecked false",
+      "DECLCHECK mutualDuplicateImport true",
+      "DECLCHECK collisionChecked false",
+      "DECLCHECK collisionImport true",
+      "DECLCHECK collisionPersistent true"
     ], DeclarationCoreAuditProbe.rows
   end
 end

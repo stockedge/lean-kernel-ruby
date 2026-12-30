@@ -35,7 +35,7 @@ private def mkAuditVal (name : Name) (safety : DefinitionSafety) (type value : E
   IO.println s!"DECLCHECK mutualPartial {(base.addDeclWithoutChecking partialGroup).isOk}"
   IO.println s!"DECLCHECK mutualDuplicateChecked {(base.addDeclCore 0 1000 duplicateGroup none).isOk}"
   let .ok duplicateImported := base.addDeclWithoutChecking duplicateGroup | throwError "duplicate import rejected"
-  let duplicateValue := duplicateImported.find? `AuditDuplicateMember |>.bind (·.value?)
+  let duplicateValue := duplicateImported.find? `AuditDuplicateMember |>.bind (·.value? true)
   IO.println s!"DECLCHECK mutualDuplicateImport {duplicateValue == some (mkRawNatLit 1)}"
   let original := base.addDeclCore 0 1000 (Declaration.axiomDecl {
     name := `AuditCollision, levelParams := [], type := nat, isUnsafe := false}) none
