@@ -1,10 +1,10 @@
 # 実装と検査の対応表
 
-[入門](guide.md) ｜ [応用](advanced.md) ｜ [再現手順](tests.md)
+[入門](guide.md) ｜ [応用](advanced.md) ｜ [検査経路](replay_path.md) ｜ [再現手順](tests.md)
 
-比較対象は Lean 4.37.1 の [src/kernel](https://github.com/leanprover/lean4/tree/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel)。この表の単位は学習する規則。関数ごとの互換性や公式テストの網羅率を示すものではない。
+比較対象は Lean 4.37.1 の [src/kernel](https://github.com/leanprover/lean4/tree/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel)。この表の単位は学習する規則。関数ごとの互換性や公式テストの網羅率を示すものではない。[検査の流れ](replay_path.md) では Ruby の宣言登録と公式モジュール replay の位置関係を図示する。
 
-[全宣言の再検査](../tools/module_replay.rb) では指定した Init または Std モジュールと依存先の定義を取り込む。`Checker.new` の既定値は `lean_nat: true`。両引数が数値になる加算には組み込み演算を使い、それ以外の加算は登録された定義に従う。教材用 Prelude の加算は `Nat.rec` を使い、標準ライブラリの `Nat.brecOn` を使う定義とは展開後の形が異なる。教材の `whnf` と `equal_terms?` では加算を短く表示・比較するための処理を使う。
+[ModuleReplay](../tools/module_replay.rb) は指定した Init / Std / Lean モジュールと公式ローダーが返す依存先を export し、Ruby の checker で再構築します。単一の target とその依存 closure を調べる仕組みで、全 Std や全 Lean の replay を意味しません。`Checker.new` の既定値は `lean_nat: true`。両引数が数値になる加算には組み込み演算を使い、それ以外の加算は登録された定義に従います。教材用 Prelude の加算は `Nat.rec` を使い、標準ライブラリの `Nat.brecOn` を使う定義とは展開後の形が異なります。教材の `whnf` と `equal_terms?` では加算を短く表示・比較するための処理を使います。
 
 | 規則 | Ruby 側の入口 | 確認例 |
 |---|---|---|
@@ -15,6 +15,8 @@
 | 自由変数・局所定義・メタデータ・未解決変数の拒否 | [assuming](../lib/context.rb)、[infer](../lib/checker.rb) | [局所文脈](../test/context_test.rb) |
 | 宇宙変数・succ・max・imax | [Levels](../lib/levels.rb) | [多相恒等関数](../test/extended_test.rb) |
 | OLean round-trip の宇宙パラメータ名と metadata 照合 | [Signature](../tools/signature.rb)、[ModuleReplay](../tools/module_replay.rb) | [同数の名前変更を拒否](../test/module_replay_test.rb)、[公式 OLean round-trip](../test/olean_test.rb)、[図解](olean.md#宇宙パラメータ名を保って往復する) |
+| 公式 module export の generated recursor level 名 | [fresh name audit](../tools/recursor_level_audit.rb) | [JSONL 監査と負例](../test/recursor_level_audit_test.rb)、[Init export の確認](olean.md#宇宙パラメータ名を保って往復する) |
+| Lean 公式 module の宣言 replay と metadata | [ModuleReplay](../tools/module_replay.rb)、[ModuleEntry](../tools/ModuleEntry.lean) | [`Init.Prelude` と `Init.Core` の実行結果](#実測した-module-replay-範囲)、[replay の図解](replay_path.md) |
 | 公理・定義・定理・不透明定義・多相宣言 | [Environment](../lib/environment.rb) | [不透明性](../test/extended_test.rb) |
 | `addDeclCore` の unsafe / partial 再帰と mutual 安全性 | [Declaration](../lib/declaration.rb)、[Environment](../lib/environment.rb) | [Lean 4.37.1 比較probe](../tools/declaration_core_audit_probe.rb)、[Ruby回帰](../test/declaration_core_audit_test.rb)、[図解](declaration_core_audit.md) |
 | 宣言登録の heartbeat 境界とキャンセル順序 | [Declaration](../lib/declaration.rb)、[Budget](../lib/resources.rb) | [300行の Lean 4.37.1 直接比較](../tools/declaration_add_probe.rb)、[Ruby回帰](../test/declaration_add_placement_test.rb)、[説明](declaration_add_heartbeat.md) |
@@ -33,16 +35,28 @@
 | 商型の生成・持ち上げ・帰納法 | [Quotient](../lib/quotient.rb) | [登録条件](../tools/Quotient.lean)、[Lean の入力例](../tools/Cases.lean)、[整合性の拒否](../test/extended_test.rb) |
 | 商型 major premise の停滞判定と WHNF | [quotient_is_stuck](../lib/quotient.rb) | [公式 C++ probe](../tools/quotient_stuck_probe.rb)、[Ruby 回帰試験](../test/quotient_stuck_test.rb)、[説明図](quotient_stuck.md) |
 | budgeted・通常式比較の heartbeat 加算 | [ExprEqualityHeartbeat](../lib/expr_equality_heartbeat.rb)、[BudgetedExprEquality](../lib/budgeted_expr_equality.rb)、[Budget](../lib/resources.rb) | [native C++ 比較probe](../tools/heartbeat_accounting_probe.rb)、[ビルド](../tools/build_heartbeat_accounting_native.ps1)、[Ruby 回帰](../test/heartbeat_accounting_test.rb)、[計数図](heartbeat_accounting.md) |
-| Nat 算術・ビット演算・比較、文字列リテラル | [Primitives](../lib/primitives.rb) | [数値境界と Unicode](../test/boundary_test.rb) |
+| Nat 算術・ビット演算・比較、文字列リテラル | [Primitives](../lib/primitives.rb) | [組み込み名の宣言検査](primitive_validation.md)、[数値境界と Unicode](../test/boundary_test.rb) |
+
+## 実測した module replay 範囲
+
+Lean 4.37.1 の既定 toolchain で確認した対象です。`Init.Prelude` と `Init.Core` は、公式 export の
+各宣言を Ruby 側で replay し、`compare_metadata` も通しました。
+
+| target | replay 結果 | generated recursor |
+|---|---:|---:|
+| `Init.Prelude` | 2,051 checked / 285 generated / 4 primitive / 11 assumed; 2,351 total | 129 recursors, 159 rules |
+| `Init.Core` | 4,040 checked / 437 generated / 4 primitive / 12 assumed; 4,493 total | 199 recursors, 241 rules |
+
+別に、既存の Init 全体 export に [`recursor_level_audit`](../tools/recursor_level_audit.rb) を適用し、614 family と 616 recursor の level 列を照合しました。57 indexed family、1 nested family、293 fresh-name collision を含み、mismatch は 0 件でした。Init export のこの監査は recursor の名前と level 使用だけを検査し、証明項を replay した結果ではありません。これらの個別結果から標準ライブラリ全体の再検査や完全 parity は推論できません。
 
 ## 公式版との違い
 
 - **帰納型**　正値性の検査では各 Π の手前で別名を展開する。共通パラメータの型は定義的等価性で比較し、戻り値の引数には同じ変数を要求する。添字付きの容器と相互帰納型の容器に対応する。親側が相互帰納型の場合も inductive にまとめて渡せる。各親のパラメータを開き、登録済みの容器を外側から探索する。
 - **等価性**　K 規則の添字比較には局所文脈を渡して定義的等価性を検査する。自然数の共通の加算分をまとめて取り除く。[遅延展開](../lib/delta.rb) は展開ヒント、射影の先行簡約、引数比較の失敗記録を扱う。[比較キャッシュ](../lib/comparison_cache.rb) は成功した項のペアを左右どちらの順でも再利用する。関数適用の型と弱頭正規形も局所文脈と組にして保存し、[TermIndex](../lib/term_index.rb) で部分式の構造に番号を割り当てる。Ruby では最上位の check または equal_terms? を終えると記録を破棄する。公式と異なる判定や停止性の差が生じ得る。
-- **環境**　mutual は partial と unsafe の型と本体を検査し、安全な宣言から隔離する。両方の本体を保存し、参照可能な区分の検査中に展開する。展開回数の上限は Ruby 独自のものである。[外部 import を含む宣言の保存と復元](olean.md) は Lean 4.37.1 のランタイムを使う。[永続拡張](persistent_extensions.md) は Ruby 用の JSON 記録に対応。実行用コードの生成、Ruby によるメタプログラム用 IR の読み込み、任意の Lean 拡張の復元は未対応。[ImportGraph](../lib/import_graph.rb) は複数の import からモジュール別の公開範囲を計算し、内部と公開側で検索結果を切り替える。extend_environment でメモリ上の環境を分岐できる。[診断](../lib/diagnostics.rb) は例外の種類に応じて環境、局所文脈、式を kernel_arguments で返す。第83節参照。識別子の内部表現やエラー全文の表示は公式と異なる。[資源制限](../lib/resources.rb) は深さ・ステップ数・中断を扱うが、ハートビートの計数単位は異なる。定理の証明は通常の照会では隠れ、弱頭簡約では展開される。再検査スクリプトは dumpDecl から公理、定理、不透明宣言、定義を区別して取り込み、定義の展開ヒントを引き継ぐ。
+- **環境**　mutual は partial と unsafe の型と本体を検査し、安全な宣言から隔離する。両方の本体を保存し、参照可能な区分の検査中に展開する。展開回数の上限は Ruby 独自のものである。[OLean の読み書き](olean.md) は公式 Lean 4.37.1 のランタイムを使い、保存時に公式カーネルが宣言を再検査する。Ruby の read は公式 loader から得たモジュールを Ruby checker で replay する。対象は明示したモジュールと依存 closure であり、全 Std / Lean の replay ではない。[永続拡張](persistent_extensions.md) は登録名で復元する Ruby 用の JSON 記録に対応。任意の Lean 拡張や Ruby によるメタプログラム用 IR の実行は未対応。[ImportGraph](../lib/import_graph.rb) は複数の import からモジュール別の公開範囲を計算し、内部と公開側で検索結果を切り替える。extend_environment でメモリ上の環境を分岐できる。[診断](../lib/diagnostics.rb) は例外の種類に応じて環境、局所文脈、式を kernel_arguments で返す。第83節参照。識別子の内部表現やエラー全文の表示は公式と異なる。[資源制限](../lib/resources.rb) は深さ・ステップ数・中断を扱うが、ハートビートの計数単位は異なる。定理の証明は通常の照会では隠れ、弱頭簡約では展開される。再検査スクリプトは dumpDecl から公理、定理、不透明宣言、定義を区別して取り込み、定義の展開ヒントを引き継ぐ。
 - **リテラル**　[String と ByteArray](../lib/strings.rb) の射影と UTF-8 の証拠を扱う。[固定幅整数と Char](../lib/fixed_width.rb) は BitVec、Fin まで射影できる。教材用環境では剰余の上限に関する補題を信頼する。文字の妥当性の証明は [第130章](advanced.md) の方法で構築する。文字リストの符号化は [List.rec による定義](../lib/list_operations.rb) と [1文字の符号化](../lib/strings.rb) で行う。分岐は [Decidable と ite](../lib/decisions.rb) で構築する。未確定の 1 文字を符号化する弱頭正規形は、束縛変数の表示名を除き、演算の辞書と注釈を含む式全体を[公式版と照合する](../tools/utf8_probe.rb)。参照先の全定義の一致は未確認。[自然数のサイズ](../lib/nat_size.rb) は Lean 4.37.1 の64ビット環境を対象に、入力・演算結果・べき乗と左シフトの上界を検査する。公式との比較は [34件の境界テスト](../tools/NatSize.lean) を参照。
-- **信頼境界**　Prelude の公理、局所文脈と配列の整形式性を信頼する。add_decl_core と add_decl_without_checking は入力の配列・ハッシュ・文字列を複製して保持する。kernel_check と kernel_whnf は環境から取り出した結果を複製する。直接登録する教材用メソッドに渡した項や、内部の infer・whnf で返った項は書き換えないこと。任意の外部入力を安全に処理する仕組みや健全性証明はない。
-- **入力**　Ruby 側の入口は項と宣言。Lean ソースからの構文解析・エラボレーションは Lean が担当する。公式 .olean の読み込みや標準ライブラリ全体の再検査は行っていない。
+- **信頼境界**　Prelude の公理、局所文脈と配列の整形式性を信頼する。`add_decl_core` は宣言を検査するが、`add_decl_without_checking` は公式 no-check API に合わせた信頼済み import 用であり、誤った証明も格納できる。`kernel_check` と `kernel_whnf` は環境から取り出した結果を複製する。直接登録する教材用メソッドに渡した項や、内部の infer・whnf で返った項は書き換えないこと。Ruby の永続拡張はファイルの登録名と同じ process-local factory を必要とする。Lean bridge の拡張 payload は登録名で `unsafeCast` するため、同じ名前と型 schema を持つ信頼済み OLean が前提である。任意の外部入力を安全に処理する仕組みや健全性証明はない。
+- **入力と対象範囲**　Ruby 側の入口は項と宣言。Lean ソースからの構文解析・elaboration は Lean が担当する。`.olean` は公式 loader で読み込み、Ruby replay は指定対象の依存 closure に限る。既知の Init targets の成功や recursor name audit から、全 Std / Lean の再検査・完全 parity は結論できない。
 
 ## 公式実装を読む順番
 

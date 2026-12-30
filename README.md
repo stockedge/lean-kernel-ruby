@@ -6,6 +6,8 @@ Ruby の配列とパターンマッチで、証明項を検査する仕組みを
 証明の検査には `theorem` または [add_decl_core(:theorem, ...)](lib/declaration.rb) を使ってください。[検査を省略する API](lib/trusted_import.rb) は入力を信頼するため、誤った証明も登録できます。
 
 空の環境から宣言を検査する場合は `MiniLean::Checker.new` を使います。
+[宣言検査から公式モジュールの再検査まで](docs/replay_path.md) では、`add_decl_core`、`infer`、`whnf`、
+定義的等価性、`Budget`、`ModuleReplay` がつながる場所を図で追います。
 [Ruby で作った宣言を Lean から import する手順](docs/olean.md) では、公式形式の `.olean` への保存と再検査を試せます。
 [環境拡張の図解](docs/persistent_extensions.md) では、章番号を付けた教材を例に、公開範囲と import の関係を追います。
 [型推論と型検査の照合](docs/type_checker_parity.md) では、公式 `infer_type` と `check` の違い、依存射影と Prop 消去を比較します。
@@ -31,7 +33,7 @@ flowchart LR
   F --> H["不一致なら例外"]
 ```
 
-Lean 4.37.1 の **Init 全69,422宣言**を空の環境から処理しました。コミット `2ffda21` での結果で、公理12件を含みます。[再現手順と内訳](docs/tests.md) と [依存関係の図解](docs/advanced.md) で確認できます。公式カーネルとの完全互換は未達です。
+Lean 4.37.1 との確認は、実行した対象ごとに報告します。`Init.Prelude` は2,351宣言、`Init.Core` は4,493宣言の replay が成功し、どちらも failed / blocked はありませんでした。既存の Init export 全体に対する level 名監査では616 recursorを照合し、不一致は0件でした。これらは指定したモジュール・export の結果で、標準ライブラリ全体の再検査や完全互換を示しません。[内訳と限界](docs/coverage.md)
 
 ## まず Ruby だけで動かす
 
@@ -72,7 +74,9 @@ Lean 4.37.1 と curl があれば `ruby tools/upstream.rb` で公式の宣言や
 
 文字が32ビットに収まる証明は `ruby tools/checked_char.rb` で検査できます。教材用環境の5関数を公式の依存宣言で再検査し、公式の定義と比較します。[図解と検査手順](docs/advanced.md#公式の型で文字を組み立てる)
 
-教育用実装です。非停止時の資源制限、等価性判定の探索戦略などに公式版との差があります。[対応表と制限](docs/coverage.md)を確認してください。外部の証明の安全性を保証する用途には使えません。
+[組み込み名を持つ帰納型の宣言検査](docs/primitive_validation.md) では、`Nat` や `Bool` という名前だけでは帰納型の形が決まらず、通常の再帰子・構成子名の衝突検査が働くことを公式 Lean と比較します。
+
+教育用実装です。非停止時の資源制限、等価性判定の探索戦略、heartbeat の計数単位などに公式版との差があります。`add_decl_without_checking` は信頼済み入力専用です。OLean の永続拡張データも同名 registration と schema を信頼します。[対応表と制限](docs/coverage.md)を確認してください。外部の証明の安全性を保証する用途には使えません。
 
 ## ライセンス
 
