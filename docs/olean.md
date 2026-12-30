@@ -168,6 +168,34 @@ flowchart LR
 `u, u_1` を使うと motive 用の fresh 名が `u_2` になり、level 列 `u_2, u, u_1` が
 Lean と Ruby で一致することも検査します。
 
+既存の公式 export 全体を再 replay せずに recursor の名前列を監査するには、
+`modules.jsonl` のパスを CLI に渡します。ファイルを逐次読み取り、inductive と recursor
+行だけを選んで、全 recursor の公式 level 列を Ruby の fresh 名規則と照合します。
+同じディレクトリの `.header` にある digest と `EXPORTED` 件数も検査するため、空の export、
+別形式の export、header にないモジュールの行、途中で recursor 行が欠けたファイルは失敗します。recursor の型 DAG も追い、
+型で使われているのに level 宣言から欠けた fresh 名を検出します。
+
+```powershell
+ruby tools/recursor_level_audit.rb ..\init-2860167\tmp\Init\modules.jsonl
+```
+
+```mermaid
+flowchart LR
+  F["公式 export: family level 列"] --> R["Ruby fresh_output_level"]
+  F --> O["公式 export: recursor level 列"]
+  R --> E["fresh name + family levels"]
+  O --> C["完全一致を比較"]
+  E --> C
+  C -->|"一致"| P["exact metadata を確認"]
+  C -->|"同数でも名前違い"| X["監査失敗"]
+```
+
+Init 全体の既存 export では 614 family と 616 recursor を調べ、fresh 名の衝突回避が
+必要な 293 件を含めて不一致はありませんでした。CLI の負例テストは同じ個数のまま
+fresh 名を変えた行、宣言から fresh 名だけを落とした行、family parameter の順序を変えた行、
+header にない module source の行をそれぞれ拒否します。digest と件数は export 作成後の欠落を
+見つけますが、file と header を同時に書き換えた入力の出所や Lean 環境の真正性までは証明しません。
+
 ## 依存先ごとに公開範囲を決める
 
 分割モジュールの `imports:` と `import_modules` には、モジュール名のほかに
