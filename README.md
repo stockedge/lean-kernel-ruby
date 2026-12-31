@@ -8,7 +8,7 @@ Ruby の配列とパターンマッチで、証明項を検査する仕組みを
 空の環境から宣言を検査する場合は `MiniLean::Checker.new` を使います。
 [宣言検査から公式モジュールの再検査まで](docs/replay_path.md) では、`add_decl_core`、`infer`、`whnf`、
 定義的等価性、`Budget`、`ModuleReplay` がつながる場所を図で追います。
-[既存 export から選んだ宣言を再検査](docs/replay_existing_export.md) では `ModuleExport.read` を使い、export を作り直さずに `--only` root と依存先を照合する方法を説明します。
+[既存 export から宣言を再検査](docs/replay_existing_export.md) では `ModuleExport.read` を使い、export を作り直さずに `--only` の選択範囲か `--all` の artifact 全体を照合する方法を説明します。
 [Ruby で作った宣言を Lean から import する手順](docs/olean.md) では、公式形式の `.olean` への保存と再検査を試せます。
 [環境拡張の図解](docs/persistent_extensions.md) では、章番号を付けた教材を例に、公開範囲と import の関係を追います。
 [型推論と型検査の照合](docs/type_checker_parity.md) では、公式 `infer_type` と `check` の違い、依存射影と Prop 消去を比較します。
