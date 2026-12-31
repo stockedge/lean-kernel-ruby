@@ -14,21 +14,27 @@ module ReplayProgress
 
     def audit(data, live: false, replay_results: nil, progress_mtime: nil, result_mtime: nil)
       raise ArgumentError, "progress data must be a String" unless data.is_a?(String)
-      text = data.dup.force_encoding(Encoding::UTF_8)
-      valid_encoding = text.valid_encoding?
+      # In live mode, cut the unfinished record at the byte boundary before
+      # decoding. A writer may stop in the middle of a multibyte UTF-8 code
+      # point; bytes in that ignored tail are not evidence and must not make
+      # the complete prefix look malformed.
+      bytes = data.b
       tail_ignored = false
+      if live && !bytes.empty? && !bytes.end_with?("\n".b)
+        boundary = bytes.rindex("\n".b)
+        bytes = boundary ? bytes.byteslice(0, boundary + 1) : "".b
+        tail_ignored = true
+      end
+
+      text = bytes.dup.force_encoding(Encoding::UTF_8)
+      valid_encoding = text.valid_encoding?
       invalid_rows = []
       if !valid_encoding
         invalid_rows << { "line" => 0, "error" => "progress log is not valid UTF-8" }
         text = text.scrub
       end
 
-      if live && !text.empty? && !text.end_with?("\n")
-        boundary = text.rindex("\n")
-        tail = boundary ? text[(boundary + 1)..] : text
-        text = boundary ? text[0..boundary] : ""
-        tail_ignored = true
-      elsif !live && (text.empty? || !text.end_with?("\n"))
+      if !live && (text.empty? || !text.end_with?("\n"))
         invalid_rows << { "line" => nil, "error" => "terminal progress log must end with a newline" }
         boundary = text.rindex("\n")
         text = boundary ? text[0..boundary] : ""

@@ -50,6 +50,22 @@ class AuditFullReplayTest < Minitest::Test
     assert_raises(RuntimeError) { audit }
   end
 
+  def test_rejects_trailing_fields_even_when_the_status_itself_is_valid
+    write_report("fixtureAx" => ["assumed", "extra"], "fixtureThm" => ["checked"])
+    assert_raises(RuntimeError) { audit }
+
+    write_report("fixtureAx" => ["assumed"], "fixtureThm" => ["checked", "extra"])
+    assert_raises(RuntimeError) { audit }
+  end
+
+  def test_rejects_non_array_and_empty_outcomes
+    write_report("fixtureAx" => "assumed", "fixtureThm" => ["checked"])
+    assert_raises(RuntimeError) { audit }
+
+    write_report("fixtureAx" => [], "fixtureThm" => ["checked"])
+    assert_raises(RuntimeError) { audit }
+  end
+
   def test_final_full_report_rejects_failed_outcomes
     write_report("fixtureAx" => ["failed", "missing axiom"], "fixtureThm" => ["checked"])
     assert_raises(RuntimeError) { audit }

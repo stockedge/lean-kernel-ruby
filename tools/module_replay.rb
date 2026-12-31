@@ -368,11 +368,18 @@ class ModuleReplay
 
   # 出力先はこの checkout の中に固定する。既存ディレクトリへの symlink 経由で
   # 別 checkout に書き込まないよう、最後に存在する親も realpath で確かめる。
-  def self.local_replay_output(target, source:)
+  def self.local_replay_output(target, source:, output_root: nil)
     root = File.realpath(File.expand_path("..", __dir__))
-    output = File.expand_path("tmp/replay-existing/#{target}", root)
+    base = output_root ? File.expand_path(output_root, root) : File.join(root, "tmp", "replay-existing")
+    output = File.expand_path(target, base)
     within = ->(path) { path == root || path.start_with?(root + File::SEPARATOR) }
     raise "replay output escapes this checkout" unless within.call(output)
+    if output_root
+      tmp_root = File.join(root, "tmp")
+      raise "explicit replay output root must be within tmp" unless output_root_within_tmp?(base, tmp_root)
+      raise "explicit replay output root must be a fresh empty directory" unless Dir.exist?(base) && !File.symlink?(base) && Dir.empty?(base)
+      raise "explicit replay output already exists; refusing stale/conflicting artifacts" if File.exist?(output) || File.symlink?(output)
+    end
 
     ancestor = output
     ancestor = File.dirname(ancestor) until File.exist?(ancestor) || File.symlink?(ancestor)
@@ -385,6 +392,17 @@ class ModuleReplay
     end
     output
   end
+
+  def self.output_root_within_tmp?(path, tmp_root)
+    expanded = File.expand_path(path)
+    return false unless expanded.start_with?(tmp_root + File::SEPARATOR)
+    ancestor = expanded
+    ancestor = File.dirname(ancestor) until File.exist?(ancestor) || File.symlink?(ancestor)
+    File.realpath(ancestor).start_with?(File.realpath(tmp_root) + File::SEPARATOR)
+  rescue SystemCallError
+    false
+  end
+  private_class_method :output_root_within_tmp?
 
   # --only-file is a UTF-8, one-declaration-name-per-line input. Keep every
   # name byte-for-byte after newline removal so quotes and Unicode survive argv.
@@ -685,6 +703,7 @@ if $PROGRAM_NAME == __FILE__
   only_file = nil
   root_shard = nil
   from_export = nil
+  output_root = nil
   all = false
   variants = negative = inductives = false
   OptionParser.new do |options|
@@ -697,6 +716,7 @@ if $PROGRAM_NAME == __FILE__
       root_shard = match.captures.map(&:to_i)
     end
     options.on("--from-export=PATH", String) { |path| from_export = path }
+    options.on("--output-root=PATH", String) { |path| output_root = path }
     options.on("--all") { all = true }
     options.on("--variants") { variants = true }
     options.on("--inductives") { inductives = true }
@@ -722,11 +742,12 @@ if $PROGRAM_NAME == __FILE__
   elsif root_shard
     abort "--root-shard requires --from-export"
   end
+  abort "--output-root requires --from-export" if output_root && !from_export
   target = targets.first || "Init.Prelude"
   abort "expected one Init, Std or Lean module" unless targets.size <= 1 && ModuleReplay::TARGET.match?(target)
   if from_export
     source = File.expand_path(from_export)
-    directory = ModuleReplay.local_replay_output(target, source: source)
+    directory = ModuleReplay.local_replay_output(target, source: source, output_root: output_root)
     rows = ModuleReplay.read_existing_export(source, target: target)
     puts "SOURCE #{source} (read only)"
     puts "OUTPUT #{directory}"

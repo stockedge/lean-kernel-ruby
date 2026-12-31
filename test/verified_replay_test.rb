@@ -1,0 +1,117 @@
+# frozen_string_literal: true
+
+require "minitest/autorun"
+require "json"
+require "fileutils"
+require "securerandom"
+require "tmpdir"
+require_relative "../tools/verified_replay"
+require_relative "../tools/check_replay_evidence"
+
+class VerifiedReplayTest < Minitest::Test
+  TARGET = "Init.VerifiedReplayFixture"
+  AXIOMS = %w[Classical.choice Quot.lcInv Quot.sound isScalarObj lcAny lcCast lcErased lcProof
+              lcUnreachable lcVoid sorryAx].freeze
+
+  def setup
+    @base = File.join(VerifiedReplay::ROOT, "tmp", "verified-replay-test-#{Process.pid}-#{SecureRandom.hex(4)}")
+    Dir.mkdir(@base)
+    @export_path = File.join(@base, "modules.jsonl")
+    write_fixture_export(@export_path, TARGET, AXIOMS)
+  end
+
+  def teardown
+    FileUtils.remove_entry(@base) if @base && File.directory?(@base)
+  end
+
+  def test_runs_small_full_replay_and_emits_recheckable_evidence_manifest
+    evidence_root = File.join(@base, "evidence")
+    result = VerifiedReplay::Runner.new(export_path: @export_path, target: TARGET, steps: 100,
+                                        evidence_root: evidence_root).run
+    manifest = result.fetch("manifest")
+    log = File.read(File.join(File.dirname(result.fetch("manifestPath")), "process.log"))
+    evidence_parent = File.dirname(result.fetch("manifestPath"))
+    children = Dir.glob(File.join(evidence_parent, "**", "*"))
+    assert manifest.dig("audit", "passed"), "#{JSON.pretty_generate(manifest)}\n#{log}\n#{children.inspect}"
+    assert_equal 0, manifest.fetch("processExitCode")
+    assert_equal TARGET, manifest.fetch("target")
+    assert_equal 100, manifest.fetch("steps")
+    assert_equal AXIOMS.size, manifest.dig("audit", "statusCounts").fetch("assumed")
+    assert_equal %w[export exportHeader processLog progress result], manifest.fetch("artifacts").keys.sort
+    manifest.fetch("artifacts").each_value do |artifact|
+      assert artifact.fetch("path").is_a?(String)
+      assert_match(/\A[0-9a-f]{64}\z/, artifact.fetch("sha256"))
+    end
+    assert File.file?(result.fetch("manifestPath"))
+    rechecked = ReplayEvidenceCheck.check(result.fetch("manifestPath"))
+    assert_equal true, rechecked.fetch("artifactHashesMatch")
+    assert_equal true, rechecked.fetch("replayRecordsConsistent")
+  end
+
+  def test_refuses_an_existing_target_lock_without_removing_it
+    evidence_root = File.join(@base, "locked")
+    lock_dir = File.join(evidence_root, ".locks")
+    FileUtils.mkdir_p(lock_dir)
+    lock_path = File.join(lock_dir, "#{Digest::SHA256.hexdigest(TARGET)}.lock")
+    File.write(lock_path, "other-run")
+    error = assert_raises(VerifiedReplay::Error) do
+      VerifiedReplay::Runner.new(export_path: @export_path, target: TARGET, steps: 100,
+                                 evidence_root: evidence_root).run
+    end
+    assert_match(/overlap/, error.message)
+    assert_equal "other-run", File.read(lock_path)
+  end
+
+  def test_nonzero_module_replay_exit_cannot_produce_passed_manifest
+    bad_target = "Init.VerifiedReplayBadFixture"
+    bad_export = File.join(@base, "bad-modules.jsonl")
+    write_fixture_export(bad_export, bad_target, ["notAnExpectedAxiom"])
+    result = VerifiedReplay::Runner.new(export_path: bad_export, target: bad_target, steps: 100,
+                                        evidence_root: File.join(@base, "bad-evidence")).run
+    audit = result.fetch("manifest").fetch("audit")
+    assert_equal false, audit.fetch("processSucceeded")
+    assert_equal false, audit.fetch("passed")
+    assert_equal 1, result.fetch("manifest").fetch("processExitCode")
+    assert_equal true, audit.fetch("progressComplete")
+    assert_equal true, audit.fetch("replayRecordsConsistent")
+  end
+
+  def test_module_replay_output_root_requires_fresh_in_checkout_tmp_directory
+    fresh = File.join(@base, "fresh-output")
+    Dir.mkdir(fresh)
+    output = ModuleReplay.local_replay_output(TARGET, source: @export_path, output_root: fresh)
+    assert_equal File.join(fresh, TARGET), output
+
+    File.write(File.join(fresh, "stale"), "do not overwrite")
+    assert_raises(RuntimeError) do
+      ModuleReplay.local_replay_output(TARGET, source: @export_path, output_root: fresh)
+    end
+
+    outside = Dir.mktmpdir("verified-replay-outside-")
+    assert_raises(RuntimeError) do
+      ModuleReplay.local_replay_output(TARGET, source: @export_path, output_root: outside)
+    end
+  ensure
+    FileUtils.remove_entry(outside) if outside && File.directory?(outside)
+  end
+
+  def write_fixture_export(path, target, names)
+    entries = names.map do |name|
+      [target, { "name" => name, "kind" => "axiom", "levels" => [], "type" => ["sort", 1],
+                 "body" => nil, "deps" => [], "hint" => 0, "nodes" => [], "unsafe" => false,
+                 "partial" => false, "details" => {}, "visibility" => "axiom", "origin" => 0,
+                 "importedOrigin" => 0 }]
+    end
+    File.write(path, entries.map { |entry| JSON.generate(entry) }.join("\n") + "\n")
+    header = <<~HEADER
+      MODULES #{JSON.generate([target])}
+      ROOTS #{JSON.generate([[target, [true, [false, false]]]])}
+      EFFECTIVE #{JSON.generate([[target, [true, false]]])}
+      IMODULES #{JSON.generate([target])}
+      EDGES #{JSON.generate([target, []])}
+      SURFACE #{JSON.generate([target, names.map { |name| [name, "axiom"] }])}
+      EXPORTED #{entries.size}
+    HEADER
+    ModuleExport.save_header(path, header)
+  end
+end

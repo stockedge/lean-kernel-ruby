@@ -26,9 +26,9 @@ flowchart TD
   E -->|はい、全 status が成功| G["replayRecordsConsistent: true"]
 ```
 
-`progressComplete` は全宣言に有効な outcome 行があることだけを表します。`failed` や `blocked` があっても、各失敗 outcome が形式上正しければ true になり得ます。`replayRecordsConsistent` は、期待名が一度ずつ記録され、status と detail が kind に合い、progress より新しい `replay.json` が同じ outcome を持ち、全 outcome が成功 status の場合に true になります。この値が示すのは二つの記録の整合性だけです。replay プロセスの終了コードや、別の監査 gate の通過は示しません。
+`progressComplete` は全宣言に有効な outcome 行があることだけを表します。`failed` や `blocked` があっても、各失敗 outcome が形式上正しければ true になり得ます。`replayRecordsConsistent` は、期待名が一度ずつ記録され、status と detail が kind に合い、`replay.json` の mtime が progress 以上で同じ outcome を持ち、全 outcome が成功 status の場合に true になります。等しい mtime は許容します。ファイル時刻だけで厳密な書き込み順を証明できないため、outcome の完全一致も確認します。この値が示すのは二つの記録の整合性だけです。replay プロセスの終了コードや、別の監査 gate の通過は示しません。
 
-`--live` は最後の改行がまだない JSONL tail を未完成として読み飛ばし、`replayRecordsConsistent` を常に false にします。terminal モードでは JSONL の最後に改行が必要です。重複名、未知名、不正 JSON、kind に合わない status は `invalidRows` / `duplicates` に出し、missing 名も別に返します。JSON object 内の重複 key も拒否します。
+`--live` は最後の改行がまだない JSONL tail を未完成として読み飛ばし、`replayRecordsConsistent` を常に false にします。tail は UTF-8 decode 前に切り落とすため、書き込みが文字の途中で止まっても、改行までに完結した行は通常どおり検査します。完結行の不正 UTF-8 は拒否します。terminal モードでは JSONL の最後に改行が必要です。各行は宣言名と outcome tuple だけを持ち、status/detail に余分な要素があれば拒否します。重複名、未知名、不正 JSON、kind に合わない status は `invalidRows` / `duplicates` に出し、missing 名も別に返します。JSON object 内の重複 key も拒否します。
 
 ## result-only の確認
 

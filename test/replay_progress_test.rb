@@ -86,6 +86,47 @@ class ReplayProgressTest < Minitest::Test
     assert_equal false, report.fetch("progressComplete")
   end
 
+  def test_live_truncated_utf8_in_ignored_tail_does_not_poison_complete_prefix
+    # The trailing record ends partway through a Japanese UTF-8 character.
+    data = jsonl(["Axiom", "assumed"]).b + '["Def","checked","'.b + "\xE3\x81".b
+    report = auditor.audit(data, live: true)
+
+    assert_equal ["Axiom"], report.fetch("assumedNames")
+    assert_equal ["Blocked", "Ctor", "Def", "Fail"], report.fetch("missing")
+    assert_equal true, report.fetch("ignoredIncompleteTail")
+    assert_empty report.fetch("invalidRows")
+    assert_equal false, report.fetch("progressComplete")
+  end
+
+  def test_live_invalid_utf8_in_a_complete_record_is_still_rejected
+    data = '["Axiom","assumed"'.b + "\xE3\x81".b + "\n".b
+    report = auditor.audit(data, live: true)
+
+    assert_equal false, report.fetch("progressComplete")
+    assert_operator report.fetch("invalidRows").length, :>=, 1
+    assert report.fetch("invalidRows").any? { |row| row.fetch("error").include?("not valid UTF-8") }
+  end
+
+  def test_extra_progress_fields_are_rejected_including_invalid_status_with_extra_data
+    report = auditor.audit(jsonl(["Axiom", "assumed", "unexpected"],
+                                 ["Def", "not-a-status", "ignored"],
+                                 ["Ctor", "generated"], ["Fail", "checked"], ["Blocked", "checked"]))
+
+    assert_equal false, report.fetch("progressComplete")
+    assert_equal 2, report.fetch("invalidRows").length
+    assert report.fetch("invalidRows").all? { |row| row.fetch("error").include?("outcome mismatch") }
+  end
+
+  def test_malformed_progress_rows_cannot_contribute_to_completion
+    report = auditor.audit(jsonl({ "Axiom" => "assumed" }, ["", "assumed"], ["Def"],
+                                 ["Ctor", "generated"], ["Fail", "checked"], ["Blocked", "checked"]))
+
+    assert_equal false, report.fetch("progressComplete")
+    assert_equal 3, report.fetch("invalidRows").length
+    assert_includes report.fetch("missing"), "Axiom"
+    assert_includes report.fetch("missing"), "Def"
+  end
+
   def test_duplicate_keys_in_result_objects_are_rejected
     json = '{"Axiom":["checked"],"Axiom":["assumed"]}'
     error = assert_raises(JSON::ParserError) do
