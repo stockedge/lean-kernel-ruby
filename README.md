@@ -62,7 +62,7 @@ flowchart LR
   F --> H["不一致なら例外"]
 ```
 
-Ruby 版のコミット `2860167` では Lean 4.37.1 を使った `ruby tools/module_replay.rb Init --steps=2000000` が終了コード 0 でした。69,422 宣言 / 586 モジュールのうち、67,950 件を検査、1,456 件を生成済み、12 件を前提、4 件を組み込みとして扱い、再帰子 616 件 / 計算規則 843 件、コード生成名 22,854 件を記録しました。別の Ruby 版コミット `efd1138` でも同コマンドが終了コード 0 でした。いずれも古いコミット時点の Init 再検査結果で、後続変更の検証でも全 Lean 環境の互換性を示すものでもありません。Std の別対象ではコミット `23105a0` で `Lean.Order.PredTrans.instLawfulMonad` が `cyclic head reduction` により失敗しました。既存 Std export を使った focused replay は後続の確認で終了コード 0 となり、選択対象と依存先 98件を検査しました。[範囲と記録](docs/coverage.md#init-全体再検査)、[PredTrans 調査](docs/replay_predtrans.md)。
+Ruby 版のコミット `2860167` と `efd1138` では、Lean 4.37.1 を使った `ruby tools/module_replay.rb Init --steps=2000000` が終了コード 0 でした。これは古いコミット時点の Init 再検査結果です。`2860167` の記録は69,422宣言 / 586モジュール、67,950件を検査、1,456件を生成済み、12件を前提、4件を組み込みとして扱い、再帰子616件 / 計算規則843件、コード生成名22,854件でした。後続変更の検証や全 Lean 環境の互換性を示すものではありません。Std の別対象ではコミット `23105a0` で `Lean.Order.PredTrans.instLawfulMonad` が `cyclic head reduction` により失敗しました。既存 Std export を使った対象を絞った再検査は後続の確認で終了コード0となり、選択対象と依存先98件を検査しました。[範囲と記録](docs/coverage.md#init-全体再検査)、[PredTrans 調査](docs/replay_predtrans.md)。
 
 既存 Std export から `--from-export` で `Lean.Order.PredTrans.instLawfulMonad` と依存先を選んだ再検査は終了コード 0 でした（74 checked、19 generated、3 primitive、2 assumed）。これは選択対象だけの結果で、Std 全体の再検査ではありません。[コマンドと範囲](docs/replay_existing_export.md)。`MiniLean::Prelude.new` は読みやすい教材用環境です。公式 export を検査して作る環境は `ModuleReplay.checked_environment` で別に構築します。両者は用途と登録宣言が異なるため、教材用の結果を公式宣言の再検査結果として扱いません。
 
@@ -78,7 +78,7 @@ ruby test/all.rb
 
 デモでは各項の構造、型、計算結果を順に表示します。最後の `type` は `["const", "Nat", []]`、`whnf` は `["nat", 7]` になります。
 
-コミット `3ddab5d` の再試行（seed `35986`）では 640 runs・3,413 assertions、失敗・エラー・skip なしでした。`ruby tools/upstream.rb` はコミット `ce6d708` 時点で終了コード 0 でした。これは各コミット時点の記録です。後続の `fd4d203` までの変更について全テストが通ったとは示していません。
+`611ffcd` の再試行テストは seed `21437`、`MINILEAN_NATIVE_PROBES=1` で実行し、670 runs・3,888 assertions、失敗・エラー・skipなしでした。同じ checkout の `ruby tools/upstream.rb` も終了コード0でした。`a9c1e3d` では `test/module_replay_test.rb` が38 runs・374 assertionsで成功しました。また `Init.Prelude` の `--all` で得た2,351宣言の検査結果は、同じ宣言を2つの root 範囲に分けて検査した結果と一致しました。再帰子129件と計算規則159件は `--all` 実行で確認した件数です。広い `Init` / `Lean` / `Std` の全体 replay は進行中で、これらの検査から全環境の互換性は結論できません。[検証範囲と履歴](docs/coverage.md#確認済みの広い実行範囲)、[root 範囲の集約監査](docs/replay_existing_export.md#shard-群の厳密な集約監査)。
 
 | 読む順序 | ファイル | 着目点 |
 |---|---|---|

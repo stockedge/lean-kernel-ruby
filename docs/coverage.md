@@ -54,7 +54,11 @@
 
 この対応表にはコミット `2baac00` から `fd4d203` までに公開された説明と個別比較を反映しています。全テスト件数は下の履歴にある記録済みコミットの結果です。個別比較の結果を別コミットの全テスト結果として数えません。Expr キャッシュ署名は15件と既存の arrow / annotation 例を C++ と比較し、Expr ハッシュ / 等値比較は27件を Lean / C++ と比較しました。これらは固定入力の比較であり、任意の Expr に対する完全な同値性の証明ではありません。
 
-コミット `3ddab5d` の再試行は seed `35986` で 640 runs・3,413 assertions、失敗・エラー・skip なしでした。コミット `ce6d708` 時点の `ruby tools/upstream.rb` は終了コード 0 でした。後続コミット `fd4d203` までの全テスト結果を示すものではありません。
+`611ffcd` checkout では再試行テストを seed `21437`、`MINILEAN_NATIVE_PROBES=1` で実行し、670 runs・3,888 assertions、失敗・エラー・skipなしでした。同じ checkout の `ruby tools/upstream.rb` も終了コード0でした。
+
+`a9c1e3d` では `test/module_replay_test.rb` が38 runs・374 assertions、失敗・エラー・skipなしでした。`Init.Prelude` の `--all` が返した2,351宣言の検査結果は、同じ export を2つの root 範囲に分けて検査した結果と一致しました。再帰子129件と計算規則159件は `--all` 実行で確認した件数であり、分割結果から数えたものではありません。広い `Init` / `Lean` / `Std` の全体 replay はまだ完了しておらず、全環境の再検査や互換性の根拠にはしません。[root 範囲の集約監査の条件と出力](replay_existing_export.md#shard-群の厳密な集約監査)。
+
+以前のコミット `3ddab5d` では seed `35986` の再試行が640 runs・3,413 assertions、失敗・エラー・skipなしでした。`ce6d708` の `ruby tools/upstream.rb` は終了コード0でした。これらはそのコミット時点の履歴であり、`a9c1e3d` の結果とは別です。
 
 ## Init 全体再検査
 
@@ -72,7 +76,7 @@ Ruby 版のコミット `efd1138` 時点で Lean 4.37.1（公式ソースのコ�
 
 Ruby 版のコミット `2860167` では `ruby tools/module_replay.rb Init --steps=2000000` が Lean 4.37.1 で終了コード 0 でした。このスナップショットは 69,422 宣言 / 586 modules、67,950 検査、1,456 生成済み、12 前提、4 組み込み、616 recursors / 843 rules、22,854 codegen names を記録しています。これは指定した Init export の過去記録です。
 
-この成功は当該 export に含まれる宣言の再検査が完了したことを記録します。全 Lean / Std 環境の再検査、あらゆる入力に対する完全な一致、現在のコミットでの同じ結果を意味しません。`ModuleReplay.checked_environment` は明示された対象と依存先から環境を作ります。`MiniLean::Prelude.new` は別の教材用環境です。
+この成功は当該 export に含まれる宣言の再検査が完了したことを記録します。全 Lean / Std 環境の再検査、あらゆる入力に対する完全な一致、現在のコミットでの同じ結果を意味しません。`ModuleReplay.checked_environment` は明示された対象と依存先から環境を作ります。`MiniLean::Prelude.new` は別の教材用環境です。`a9c1e3d` では別に `Init.Prelude` の `--all` と分割した root 範囲の結果を比較しましたが、より広い `Init` / `Lean` / `Std` の全体 replay は進行中です。
 
 ## Std replay の失敗と再確認
 
@@ -85,7 +89,7 @@ Ruby 版のコミット `2860167` では `ruby tools/module_replay.rb Init --ste
 - **環境**　mutual は partial と unsafe の型と本体を検査し、安全な宣言から隔離する。両方の本体を保存し、参照可能な区分の検査中に展開する。展開回数の上限は Ruby 独自のものである。[OLean の読み書き](olean.md) は公式 Lean 4.37.1 のランタイムを使い、保存時に公式カーネルが宣言を再検査する。Ruby の read は公式 loader から得たモジュールを Ruby checker で replay する。対象は明示したモジュールと依存 closure であり、全 Std / Lean の replay ではない。[永続拡張](persistent_extensions.md) は登録名で復元する Ruby 用の JSON 記録に対応。任意の Lean 拡張や Ruby によるメタプログラム用 IR の実行は未対応。[ImportGraph](../lib/import_graph.rb) は複数の import からモジュール別の公開範囲を計算し、内部と公開側で検索結果を切り替える。extend_environment でメモリ上の環境を分岐できる。[診断](../lib/diagnostics.rb) は例外の種類に応じて環境、局所文脈、式を kernel_arguments で返す。第83節参照。識別子の内部表現やエラー全文の表示は公式と異なる。[資源制限](../lib/resources.rb) は深さ・ステップ数・中断を扱うが、ハートビートの計数単位は異なる。定理の証明は通常の照会では隠れ、弱頭簡約では展開される。再検査スクリプトは dumpDecl から公理、定理、不透明宣言、定義を区別して取り込み、定義の展開ヒントを引き継ぐ。
 - **リテラル**　[String と ByteArray](../lib/strings.rb) の射影と UTF-8 の証拠を扱う。[固定幅整数と Char](../lib/fixed_width.rb) は BitVec、Fin まで射影できる。教材用環境では剰余の上限に関する補題を信頼する。文字の妥当性の証明は [第130章](advanced.md) の方法で構築する。文字リストの符号化は [List.rec による定義](../lib/list_operations.rb) と [1文字の符号化](../lib/strings.rb) で行う。分岐は [Decidable と ite](../lib/decisions.rb) で構築する。未確定の 1 文字を符号化する弱頭正規形は、束縛変数の表示名を除き、演算の辞書と注釈を含む式全体を[公式版と照合する](../tools/utf8_probe.rb)。参照先の全定義の一致は未確認。[自然数のサイズ](../lib/nat_size.rb) は Lean 4.37.1 の64ビット環境を対象に、入力・演算結果・べき乗と左シフトの上界を検査する。公式との比較は [34件の境界テスト](../tools/NatSize.lean) を参照。
 - **信頼境界**　Prelude の公理、局所文脈と配列の整形式性を信頼する。`add_decl_core` は宣言を検査するが、`add_decl_without_checking` は公式 no-check API に合わせた信頼済み import 用であり、誤った証明も格納できる。`kernel_check` と `kernel_whnf` は環境から取り出した結果を複製する。直接登録する教材用メソッドに渡した項や、内部の infer・whnf で返った項は書き換えないこと。Ruby の永続拡張はファイルの登録名と同じ process-local factory を必要とする。Lean bridge の拡張 payload は登録名で `unsafeCast` するため、同じ名前と型 schema を持つ信頼済み OLean が前提である。任意の外部入力を安全に処理する仕組みや健全性証明はない。
-- **入力と対象範囲**　Ruby 側の入口は項と宣言。Lean ソースからの構文解析・elaboration は Lean が担当する。`.olean` は公式 loader で読み込み、Ruby replay は指定対象の依存 closure に限る。既知の Init targets の成功や recursor name audit から、全 Std / Lean の再検査・完全 parity は結論できない。
+- **入力と対象範囲**　Ruby 側の入口は項と宣言。Lean ソースからの構文解析・elaboration は Lean が担当する。`.olean` は公式 loader で読み込み、Ruby replay は指定対象の依存 closure に限る。既知の Init targets の成功や recursor name audit から、全 Std / Lean の再検査や全範囲の互換性は結論できない。
 
 ## 公式実装を読む順番
 
