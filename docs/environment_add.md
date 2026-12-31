@@ -26,7 +26,7 @@ ruby tools/environment_add_probe.rb
 ruby test/environment_add_test.rb
 ```
 
-公式ソース: [`environment.h`](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel/environment.h#L65-L98)、[`environment.cpp`](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel/environment.cpp#L148-L154)、[`environment::add(declaration)`](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel/environment.cpp#L275-L284)、[`Lean.Environment.add`](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/lean/Lean/Environment.lean#L350-L352)、[`ConstMap.insert`](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/lean/Lean/ConstMap.lean#L77-L80)、[`ConstantInfo` の8種類](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/lean/Lean/Declaration.lean#L405-L415)。
+公式ソース: [`environment.h`](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel/environment.h#L65-L98)、[`environment.cpp`](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel/environment.cpp#L148-L154)、[`environment::add(declaration)`](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel/environment.cpp#L275-L284)、[`Lean.Environment.add`](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/Lean/Environment.lean#L350-L352)、[`ConstMap.insert`](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/Lean/ConstMap.lean#L77-L80)、[`ConstantInfo` の8種類](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/Lean/Declaration.lean#L405-L415)。
 
 ## 再登録後の計算
 
@@ -56,4 +56,4 @@ ruby test/trusted_reimport_test.rb
 
 テストではさらに、複数構成子の型では射影・η規則を作らないこと、構成子を別種の定数に置き換えた後に古い射影・η情報が残らないことを確認します。
 
-再生の公式実装: [`Kernel.Environment.replay`](https://github.com/leanprover/lean4/blob/lean4-v4.37.1/src/lean/Lean/Replay.lean#L177-L204)。
+再生の公式実装: [`Kernel.Environment.replay`](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/Lean/Replay.lean#L177-L204)。
