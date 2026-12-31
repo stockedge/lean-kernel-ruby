@@ -58,12 +58,15 @@ module MiniLean
       when "mdata"
         [[ [left[2], right[2]] ], MetadataSyntax.canonical_metadata_map(left[1]) == MetadataSyntax.canonical_metadata_map(right[1])]
       when "lam", "pi"
-        same_binder = !@compare_binder_info ||
-          ((left[3] || "_") == (right[3] || "_") && (left[4] || "default") == (right[4] || "default"))
+        left_parts = Terms.strict_parts(left)
+        right_parts = Terms.strict_parts(right)
+        same_binder = !@compare_binder_info || left_parts[3..4] == right_parts[3..4]
         [[[left[1], right[1]], [left[2], right[2]]], same_binder]
       when "let"
+        left_parts = Terms.strict_parts(left)
+        right_parts = Terms.strict_parts(right)
         [[[left[1], right[1]], [left[2], right[2]], [left[3], right[3]]],
-         !!left[5] == !!right[5] && (!@compare_binder_info || (left[4] || "_") == (right[4] || "_"))]
+         left_parts[5] == right_parts[5] && (!@compare_binder_info || left_parts[4] == right_parts[4])]
       when "app"
         children = [[left[2], right[2]]]
         left_fn = left[1]

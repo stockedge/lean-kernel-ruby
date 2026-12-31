@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "diagnostics"
+require_relative "names"
 
 module MiniLean
   # JSON と同じ木。変数は名前に関係なく最も近い束縛を 0 と数える。
@@ -67,6 +68,24 @@ module MiniLean
       name.is_a?(String) || name.is_a?(Names::StructuredName)
     end
 
+    # String は Name の既存表示形式として読む。数値成分、引用されたドット、
+    # 匿名名の区別を保ち、binder name 以外の文字列には適用しない。
+    def self.canonical_binder_name(name)
+      return name unless binder_name?(name)
+      return name if name.is_a?(Names::StructuredName)
+
+      parts = Names.components(name).map do |part|
+        [part.is_a?(Integer) ? :num : :str, part]
+      end
+      canonical = Names::StructuredName.from_components(parts)
+      return canonical if canonical.to_s == name
+      # Export.lean quotes this literal component so it cannot be confused with
+      # the reserved display name for Name.anonymous.
+      return canonical if name == "«[anonymous]»" && parts == [[:str, "[anonymous]"]]
+
+      name
+    end
+
     # Index と構文表示で同じ束縛メタデータ正規化を使う。
     def self.alpha_parts(parts)
       case parts
@@ -87,13 +106,15 @@ module MiniLean
     def self.strict_parts(parts)
       case parts
       in ["lam" | "pi", _, _, name, info] if binder_name?(name) && BINDER_INFO.include?(info)
-        name == Names::StructuredName.anonymous && info == "default" ? parts.take(3) : parts
+        canonical = canonical_binder_name(name)
+        canonical == Names::StructuredName.anonymous && info == "default" ? parts.take(3) :
+          [*parts.take(3), canonical, info]
       in ["let", type, value, body]
         ["let", type, value, body, Names::StructuredName.anonymous, false]
       in ["let", type, value, body, name] if binder_name?(name)
-        ["let", type, value, body, name, false]
+        ["let", type, value, body, canonical_binder_name(name), false]
       in ["let", _, _, _, name, nondep] if binder_name?(name) && (nondep == true || nondep == false)
-        parts
+        [*parts.take(4), canonical_binder_name(name), nondep]
       else parts
       end
     end
@@ -109,12 +130,12 @@ module MiniLean
     private def binding_term(tag, domain, body, name, info)
       return [tag, domain, body] if name.nil? && info.to_s == "default"
       raise Error, "invalid binder info" unless BINDER_INFO.include?(info.to_s)
-      [tag, domain, body, name || "_", info.to_s]
+      [tag, domain, body, name.nil? ? Names::StructuredName.anonymous : name, info.to_s]
     end
 
     def bind(type, value, body, name: nil, nondep: false)
       term = ["let", type, value, body]
-      return [*term, name || "_", true] if nondep
+      return [*term, name.nil? ? Names::StructuredName.anonymous : name, true] if nondep
       term << name unless name.nil?
       term
     end

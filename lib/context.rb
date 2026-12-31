@@ -371,7 +371,8 @@ module MiniLean
           result = if value
                      bind(decl.type, value, result, name: name, nondep: decl.nondep)
                    elsif allow_rec && decl.binder_info == :rec
-                     [lambda ? "lam" : "pi", decl.type, result, name || "_", "rec"]
+                     [lambda ? "lam" : "pi", decl.type, result,
+                      name.nil? ? Names::StructuredName.anonymous : name, "rec"]
                    elsif lambda
                      lam(decl.type, result, name: name, info: decl.binder_info)
                    else

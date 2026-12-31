@@ -20,6 +20,8 @@ flowchart TD
 
 `ExprHash` は公式実装と同様に binder name をハッシュへ含めません。ハッシュ一致の後に strict comparator が名前を検査するため、匿名名と `"_"` の衝突は誤った等価判定になりません。Heartbeat accounting は binder 比較ノードを一度数え、子の比較後に名前の違いで終了します。budgeted equality も同じ正規化済み名前を比較します。
 
+OLean の従来 export は `Name` を表示文字列で運びます。strict / budgeted 比較は binder name だけを `Names.components` で読み、再び同じ canonical wire string になる場合に `StructuredName` と同じ成分列へ正規化します。`a.b` は階層名、`«a.b»` はドットを含む単一成分、`2` は数値成分、`«2»` は文字列成分として比較します。`a..b`、空文字、`.`、`002`、不要な `«a»` のような非canonical文字列は元の値を保ち、別名へまとめません。メタデータや不正な binder 値にはこの変換を行いません。
+
 確認コマンド:
 
 ```powershell

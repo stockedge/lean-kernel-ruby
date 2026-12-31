@@ -86,6 +86,18 @@ class Signature
 
   def decode(tree)
     case tree
+    # Export.lean の従来の文字列形式で匿名名は "[anonymous]"。
+    # これは実名文字列ではないので、省略形へ戻して Name.anonymous を保つ。
+    in ["lam" | "pi" => tag, domain, body, "[anonymous]", "default"]
+      [tag, decode(domain), decode(body)]
+    in ["lam" | "pi" => tag, domain, body, "[anonymous]", String => info]
+      [tag, decode(domain), decode(body), MiniLean::Names::StructuredName.anonymous, info]
+    in ["let", type, value, body, "[anonymous]"]
+      ["let", decode(type), decode(value), decode(body)]
+    in ["let", type, value, body, "[anonymous]", false]
+      ["let", decode(type), decode(value), decode(body)]
+    in ["let", type, value, body, "[anonymous]", true]
+      ["let", decode(type), decode(value), decode(body), MiniLean::Names::StructuredName.anonymous, true]
     in ["mdata", data, body]
       # 注釈は順序付きのキーと値。項の参照や宇宙変数として解釈しない。
       ["mdata", data, decode(body)]

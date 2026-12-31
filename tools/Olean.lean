@@ -108,6 +108,18 @@ private partial def nameParts : Name → List Json
 
 private def nameJson (name : Name) : Json := .arr (nameParts name).toArray
 
+private def nameRoundTrip (name : Name) : Bool :=
+  match nameOf (nameJson name) with
+  | .ok restored => restored == name
+  | .error _ => false
+
+#guard nameRoundTrip .anonymous
+#guard nameRoundTrip (.str .anonymous "_")
+#guard nameRoundTrip (.str .anonymous "a.b")
+#guard nameRoundTrip (.str (.str .anonymous "a") "b")
+#guard nameRoundTrip (.str .anonymous "2")
+#guard nameRoundTrip (.num .anonymous 2)
+
 private def positionOf (json : Json) : Decode String.Pos.Raw := do
   let byteIdx ← json.getObjValAs? Nat "byteIdx"
   return { byteIdx }

@@ -407,6 +407,19 @@ module MiniLean
 
       def parts(name) = Names.components(name.to_s)
 
+      # Lean の structured name は表示文字列を経由せず、成分の種類と値を保つ。
+      # nil は省略された binder name、つまり Name.anonymous を表す。
+      def expression_name_parts(name)
+        return [] if name.nil?
+        return name.components.map(&:last) if name.is_a?(Names::StructuredName)
+        canonical = Terms.canonical_binder_name(name)
+        return canonical.components.map(&:last) if canonical.is_a?(Names::StructuredName)
+
+        # 非canonicalな既存文字列は一成分の名前として保つ。Names.components
+        # で空の区切りや先頭ゼロを捨てて別名へ畳み込まない。
+        name.is_a?(String) ? [name] : parts(name)
+      end
+
       def level(u)
         case u
         when Integer then u
@@ -445,10 +458,10 @@ module MiniLean
           row[1] = parts(row[1])
           row[2] = row[2].map { |u| level(u) } if row.first == "const"
         when "pi", "lam"
-          row[3] = parts(row[3] || "_")
+          row[3] = expression_name_parts(row[3])
           row[4] ||= "default"
         when "let"
-          row[4] = parts(row[4] || "_")
+          row[4] = expression_name_parts(row[4])
           row[5] ||= false
         end
         row

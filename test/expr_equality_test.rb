@@ -72,6 +72,76 @@ class ExprEqualityTest < Minitest::Test
       MiniLean::ExprEqualityHeartbeat.count(strict_right, strict_left, compare_binder_info: true)
   end
 
+  def test_string_and_structured_binder_names_share_only_the_same_lean_name
+    structured = MiniLean::Names::StructuredName
+    anonymous = structured.anonymous
+    pairs = {
+      nested: ["outer.inner", structured.str(structured.str(anonymous, "outer"), "inner")],
+      dotted_component: ["«a.b»", structured.str(anonymous, "a.b")],
+      numeric_component: ["2", structured.num(anonymous, 2)],
+      numeric_text: ["«2»", structured.str(anonymous, "2")],
+      underscore: ["_", structured.str(anonymous, "_")],
+      anonymous: ["[anonymous]", anonymous],
+      literal_anonymous: ["«[anonymous]»", structured.str(anonymous, "[anonymous]")]
+    }
+    sort = ["sort", 0]
+    value = ["nat", 1]
+    body = ["var", 0]
+
+    pairs.each_value do |wire_name, structured_name|
+      ["lam", "pi"].each do |tag|
+        left = [tag, sort, body, wire_name, "default"]
+        right = [tag, sort, body, structured_name, "default"]
+        assert MiniLean::Terms.expr_equal?(left, right), "#{wire_name.inspect} vs #{structured_name.inspect}"
+        assert_equal :true, MiniLean::Terms.expr_equal_budgeted(left, right, 100)
+        assert MiniLean::Terms.expr_eqv?(left, right)
+        assert_equal :true, MiniLean::Terms.expr_eqv_budgeted(left, right, 100)
+      end
+
+      left_let = ["let", sort, value, body, wire_name]
+      right_let = ["let", sort, value, body, structured_name, false]
+      assert MiniLean::Terms.expr_equal?(left_let, right_let), "let #{wire_name.inspect}"
+      assert_equal :true, MiniLean::Terms.expr_equal_budgeted(left_let, right_let, 100)
+      assert MiniLean::Terms.expr_eqv?(left_let, right_let)
+      assert_equal :true, MiniLean::Terms.expr_eqv_budgeted(left_let, right_let, 100)
+    end
+
+    different_names = [
+      ["a.b", structured.str(anonymous, "a.b")],
+      ["2", structured.str(anonymous, "2")],
+      ["[anonymous]", structured.str(anonymous, "_")],
+      ["«[anonymous]»", anonymous],
+      ["a..b", structured.str(structured.str(anonymous, "a"), "b")],
+      ["", anonymous],
+      [".", anonymous],
+      ["002", structured.num(anonymous, 2)],
+      ["«a»", structured.str(anonymous, "a")]
+    ]
+    different_names.each do |wire_name, structured_name|
+      left = ["lam", sort, body, wire_name, "default"]
+      right = ["lam", sort, body, structured_name, "default"]
+      refute MiniLean::Terms.expr_equal?(left, right)
+      assert_equal :false, MiniLean::Terms.expr_equal_budgeted(left, right, 100)
+      assert MiniLean::Terms.expr_eqv?(left, right)
+      assert_equal :true, MiniLean::Terms.expr_eqv_budgeted(left, right, 100)
+    end
+
+    malformed = [
+      [["lam", sort, body, 1, "default"], ["lam", sort, body, 2, "default"]],
+      [["let", sort, value, body, "x", "false"], ["let", sort, value, body, "x", false]]
+    ]
+    malformed.each do |left, right|
+      refute MiniLean::Terms.expr_equal?(left, right)
+      assert_equal :false, MiniLean::Terms.expr_equal_budgeted(left, right, 100)
+    end
+
+    left_nested = ["app", ["const", "f", []], ["lam", sort, body, "x", "default"]]
+    right_nested = ["app", ["const", "f", []],
+                    ["lam", sort, body, structured.str(anonymous, "x"), "default"]]
+    assert MiniLean::Terms.expr_equal?(left_nested, right_nested)
+    assert_equal 3, MiniLean::ExprEqualityHeartbeat.count(left_nested, right_nested, compare_binder_info: true)
+  end
+
   def test_alpha_let_keys_normalize_only_valid_names_and_nondep_defaults
     five_field = ["let", ["sort", 0], ["nat", 1], ["var", 0], "x"]
     six_false_x = [*five_field, false]

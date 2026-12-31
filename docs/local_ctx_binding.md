@@ -17,7 +17,7 @@ flowchart TD
     H --> I
 ```
 
-`tools/LocalContextBinding.lean` は Lean の `LocalContext.mkLambda` / `mkForall` を9ケースで直接試し、Ruby 側の `LocalContext#mk_lambda` / `mk_pi` と比較します。dead let の保持・除去、使用中 let、nondependent let の generalize、依存する binder 型を含みます。
+`tools/LocalContextBinding.lean` は Lean の `LocalContext.mkLambda` / `mkForall` を12ケースで直接試し、Ruby 側の `LocalContext#mk_lambda` / `mk_pi` と比較します。dead let の保持・除去、使用中 let、nondependent let の generalize、依存する binder 型、匿名名と文字 `_` の区別を含みます。Rec binder は通常の Lean `BinderInfo` にない内部情報なので、Ruby 内部 API の回帰テストを [binder metadata の説明](binder_transformations.md) に分けて記録しています。
 
 `for_each_fn.cpp` は callback が false を返したノードの子を訪ねません。offset は Lambda / Pi / Let の body に入るときだけ増え、metadata と projection は offset を保ちます。Ruby の parity probe は、部分適用を含む順序、root での早期停止、metadata の中の binder と projection の深さを kind / offset の列として C++ と直接比較します。
 

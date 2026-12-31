@@ -51,6 +51,28 @@ module LocalContextBindingProbe
     rows["dead-let-under-dependent-binder"] = nested_ctx.mk_lambda(
       [type_var, let_var], type_var, remove_dead_let: true
     ) == lam(sort(1), var(0), name: "T")
+
+    anonymous_name = MiniLean::Names::StructuredName.anonymous
+    anonymous_id = :anonymous_binder
+    anonymous_var = ["fvar", anonymous_id]
+    anonymous_ctx = MiniLean::Context::LocalContext.empty
+      .mk_local_decl(anonymous_id, anonymous_name, nat, binder_info: :implicit)
+    rows["anonymous-implicit-binder"] = anonymous_ctx.mk_lambda([anonymous_var], anonymous_var) ==
+      lam(nat, var(0), info: :implicit)
+
+    underscore_name = MiniLean::Names::StructuredName.str(anonymous_name, "_")
+    underscore_id = :underscore_binder
+    underscore_var = ["fvar", underscore_id]
+    underscore_ctx = MiniLean::Context::LocalContext.empty
+      .mk_local_decl(underscore_id, underscore_name, nat, binder_info: :implicit)
+    rows["literal-underscore-implicit-binder"] = underscore_ctx.mk_lambda([underscore_var], underscore_var) ==
+      lam(nat, var(0), name: underscore_name, info: :implicit)
+
+    anonymous_let_ctx = MiniLean::Context::LocalContext.empty
+      .mk_let_decl(anonymous_id, anonymous_name, nat, zero, nondep: true)
+    rows["nondep-anonymous-let"] = anonymous_let_ctx.mk_lambda([anonymous_var], anonymous_var) ==
+      ["let", nat, zero, var(0), anonymous_name, true]
+
     rows
   end
 

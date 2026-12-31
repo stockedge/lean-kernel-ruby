@@ -43,3 +43,21 @@ private def emit (label : String) (actual expected : Expr) : IO Unit :=
   let nestedExpected := Expr.lam `T (mkSort Level.one) (mkBVar 0) BinderInfo.default
   emit "dead-let-under-dependent-binder" (nestedCtx.mkLambda #[typeVar, letVar] typeVar true)
     nestedExpected
+
+  let anonymousId : FVarId := ⟨`anonymousBinder⟩
+  let anonymousVar := mkFVar anonymousId
+  let anonymousName := Name.anonymous
+  let anonymousCtx := ({} : LocalContext).mkLocalDecl anonymousId anonymousName nat BinderInfo.implicit
+  emit "anonymous-implicit-binder" (anonymousCtx.mkLambda #[anonymousVar] anonymousVar)
+    (Expr.lam anonymousName nat (mkBVar 0) BinderInfo.implicit)
+
+  let underscoreId : FVarId := ⟨`underscoreBinder⟩
+  let underscoreVar := mkFVar underscoreId
+  let underscoreName := Name.str .anonymous "_"
+  let underscoreCtx := ({} : LocalContext).mkLocalDecl underscoreId underscoreName nat BinderInfo.implicit
+  emit "literal-underscore-implicit-binder" (underscoreCtx.mkLambda #[underscoreVar] underscoreVar)
+    (Expr.lam underscoreName nat (mkBVar 0) BinderInfo.implicit)
+
+  let anonymousLetCtx := ({} : LocalContext).mkLetDecl anonymousId anonymousName nat zero true
+  emit "nondep-anonymous-let" (anonymousLetCtx.mkLambda #[anonymousVar] anonymousVar)
+    (Expr.letE anonymousName nat zero (mkBVar 0) true)

@@ -154,4 +154,136 @@ class OleanTest < Minitest::Test
     assert_equal 2049, rows.length
     assert_equal ["app", 2047, 2047], rows.last
   end
+
+  def test_expression_export_preserves_anonymous_underscore_and_structured_binder_names
+    table = MiniLean::Olean::Declarations.new(MiniLean::Checker.new)
+    anonymous = MiniLean::Names::StructuredName.anonymous
+    underscore = MiniLean::Names::StructuredName.str(anonymous, "_")
+    dotted = MiniLean::Names::StructuredName.str(anonymous, "a.b")
+    nested = MiniLean::Names::StructuredName.str(
+      MiniLean::Names::StructuredName.str(anonymous, "a"), "b"
+    )
+    numeric_text = MiniLean::Names::StructuredName.str(anonymous, "2")
+    numeric = MiniLean::Names::StructuredName.num(anonymous, 2)
+    domain = sort(0)
+    body = var(0)
+
+    lam_anonymous = table.send(:expression, ["lam", domain, body]).last
+    lam_underscore = table.send(:expression, ["lam", domain, body, underscore, "default"]).last
+    pi_structured = table.send(:expression, ["pi", domain, body, dotted, "default"]).last
+    let_structured = table.send(:expression, ["let", domain, domain, body, nested, false]).last
+    let_numeric_text = table.send(:expression, ["let", domain, domain, body, numeric_text, false]).last
+    let_numeric = table.send(:expression, ["let", domain, domain, body, numeric, false]).last
+    malformed_spellings = ["a..b", "", ".", "002"].map do |name|
+      table.send(:expression, ["lam", domain, body, name, "default"]).last[3]
+    end
+
+    assert_equal [], lam_anonymous[3]
+    assert_equal ["_"], lam_underscore[3]
+    assert_equal ["a.b"], pi_structured[3]
+    assert_equal ["a", "b"], let_structured[4]
+    assert_equal ["2"], let_numeric_text[4]
+    assert_equal [2], let_numeric[4]
+    assert_equal [["a..b"], [""], ["."], ["002"]], malformed_spellings
+    assert_equal ["let", 0, 0, 1, [], false], table.send(:expression, ["let", domain, domain, body]).last
+  end
+
+  def test_olean_round_trip_preserves_binder_name_identity
+    anonymous = MiniLean::Names::StructuredName.anonymous
+    underscore = "_"
+    structured_nested = MiniLean::Names::StructuredName.str(
+      MiniLean::Names::StructuredName.str(anonymous, "outer"), "inner"
+    )
+    structured_dotted = MiniLean::Names::StructuredName.str(anonymous, "a.b")
+    numeric_text = MiniLean::Names::StructuredName.str(anonymous, "2")
+    numeric = MiniLean::Names::StructuredName.num(anonymous, 2)
+    literal_anonymous = MiniLean::Names::StructuredName.str(anonymous, "[anonymous]")
+    type = ->(name, info) do
+      name.nil? && info == "default" ? ["pi", sort(0), sort(0)] : ["pi", sort(0), sort(0), name || anonymous, info]
+    end
+    value = ->(name, info, let_name = :none, nondep = false) do
+      body = case let_name
+             when :none then var(0)
+             else
+               let_body = nondep ? var(1) : var(0)
+               term = ["let", sort(0), var(0), let_body]
+               let_name.nil? && !nondep ? term : [*term, let_name || anonymous, nondep]
+             end
+      name.nil? && info == "default" ? ["lam", sort(0), body] : ["lam", sort(0), body, name || anonymous, info]
+    end
+
+    specs = {
+      "AnonBinder" => { name: nil },
+      "UnderscoreBinder" => { name: underscore },
+      "StructuredNested" => { name: structured_nested, let_name: structured_nested },
+      "StructuredDotted" => { name: structured_dotted },
+      "NumericText" => { name: numeric_text },
+      "NumericValue" => { name: numeric },
+      "LiteralAnonymous" => { name: literal_anonymous },
+      "AnonLetBinder" => { name: nil, let_name: nil },
+      "UnderscoreLetBinder" => { name: underscore, let_name: underscore },
+      "NondefaultAnonymous" => { name: anonymous, info: "implicit" },
+      "NondepAnonymousLet" => { name: nil, let_name: anonymous, nondep: true }
+    }
+    environment = MiniLean::Checker.new
+    cases = specs.to_h do |name, spec|
+      binder_name = spec[:name]
+      binder_info = spec.fetch(:info, "default")
+      declaration_type = type.call(binder_name, binder_info)
+      declaration_value = value.call(binder_name, binder_info, spec.fetch(:let_name, :none), spec.fetch(:nondep, false))
+      environment = environment.add_decl_core(:definition, name: name,
+        type: declaration_type, value: declaration_value)
+      [name, [declaration_type, declaration_value, spec]]
+    end
+
+    Dir.mktmpdir do |directory|
+      path = MiniLean::Olean.write(environment, File.join(directory, "BinderNames.olean"),
+                                   module_name: "BinderNames")
+      loaded = MiniLean::Olean.read(path, view: :private, extensions: [])
+      cases.each do |name, (declaration_type, declaration_value, spec)|
+        info = loaded.constant_info(name)
+        expected_parts = lambda do |name_value|
+          case name_value
+          when nil then []
+          when MiniLean::Names::StructuredName then name_value.components
+          else MiniLean::Names.components(name_value).map do |part|
+            [part.is_a?(Integer) ? :num : :str, part]
+          end
+          end
+        end
+        actual_parts = lambda do |name_value|
+          case name_value
+          when nil then []
+          when MiniLean::Names::StructuredName then name_value.components
+          else MiniLean::Names.components(name_value).map do |part|
+            [part.is_a?(Integer) ? :num : :str, part]
+          end
+          end
+        end
+        expected_name = spec[:name]
+        actual_type_name = info.type.length >= 5 ? info.type[3] : nil
+        actual_value_name = info.value.length >= 5 ? info.value[3] : nil
+        assert_equal expected_parts.call(expected_name), actual_parts.call(actual_type_name), "#{name} Pi name"
+        assert_equal expected_parts.call(expected_name), actual_parts.call(actual_value_name), "#{name} lambda name"
+        assert MiniLean::Terms.expr_equal?(declaration_type, info.type), "#{name} strict Pi equality"
+        assert_equal :true, MiniLean::Terms.expr_equal_budgeted(declaration_type, info.type, 1000)
+        assert MiniLean::Terms.expr_equal?(declaration_value, info.value), "#{name} strict lambda equality"
+        assert_equal :true, MiniLean::Terms.expr_equal_budgeted(declaration_value, info.value, 1000)
+
+        if spec.key?(:let_name)
+          expected_let = spec[:let_name]
+          actual_let = info.value[2]
+          actual_let_name = actual_let.length >= 5 ? actual_let[4] : nil
+          assert_equal expected_parts.call(expected_let), actual_parts.call(actual_let_name), "#{name} let name"
+          assert_equal spec.fetch(:nondep, false), actual_let.length >= 6 ? actual_let[5] : false
+          assert MiniLean::Terms.expr_equal?(declaration_value, info.value), "#{name} strict let equality"
+          assert_equal :true, MiniLean::Terms.expr_equal_budgeted(declaration_value, info.value, 1000)
+        end
+        if spec.fetch(:info, "default") != "default"
+          assert_equal spec[:info], info.type[4]
+          assert_equal spec[:info], info.value[4]
+        end
+      end
+    end
+  end
 end
