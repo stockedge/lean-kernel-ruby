@@ -91,9 +91,9 @@ module MiniLean
       result
     end
 
-    def core_frame(term, context, &compute)
+    def core_frame(term, context, cheap_rec: false, cheap_proj: false, &compute)
       key, = term_key(term, context)
-      with_head_frame([:core, key], &compute)
+      with_head_frame([:core, key, cheap_rec, cheap_proj], &compute)
     end
 
     private def with_head_frame(key)

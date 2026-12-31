@@ -33,6 +33,30 @@ class ComparisonCacheTest < Minitest::Test
     assert_equal nat(1), cache.reduced_head(term, []) { nat(1) }
   end
 
+  def test_core_cycle_guard_distinguishes_cheap_reduction_modes
+    cache = MiniLean::ComparisonCache.new
+    term = app(const("head"), nat(0))
+    modes = [[false, false], [true, false], [false, true], [true, true]]
+    modes.product(modes).each do |(outer_rec, outer_proj), (inner_rec, inner_proj)|
+      next if [outer_rec, outer_proj] == [inner_rec, inner_proj]
+
+      result = cache.core_frame(term, [], cheap_rec: outer_rec, cheap_proj: outer_proj) do
+        cache.core_frame(term, [], cheap_rec: inner_rec, cheap_proj: inner_proj) { nat(1) }
+      end
+      assert_equal nat(1), result
+    end
+
+    modes.each do |cheap_rec, cheap_proj|
+      assert_raises(MiniLean::DepthExceeded) do
+        cache.core_frame(term, [], cheap_rec: cheap_rec, cheap_proj: cheap_proj) do
+          cache.core_frame(term, [], cheap_rec: cheap_rec, cheap_proj: cheap_proj) do
+            flunk "same-mode cycle should be rejected"
+          end
+        end
+      end
+    end
+  end
+
   def test_first_entry_at_each_height_needs_no_variable_renumbering
     cache = MiniLean::ComparisonCache.new
     def cache.shift(*) = raise("unexpected renumbering")

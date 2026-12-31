@@ -44,7 +44,7 @@ module MiniLean
     end
 
     def core_child(term, ctx, cheap_proj = false, cheap_rec: false)
-      @comparisons.core_frame(term, ctx) do
+      @comparisons.core_frame(term, ctx, cheap_rec: cheap_rec, cheap_proj: cheap_proj) do
         @budget ? @budget.frame { core_step(term, ctx, cheap_rec: cheap_rec, cheap_proj: cheap_proj) } : core_step(term, ctx, cheap_rec: cheap_rec, cheap_proj: cheap_proj)
       end
     end
