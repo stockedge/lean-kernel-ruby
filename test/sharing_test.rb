@@ -282,6 +282,19 @@ class SharingTest < Minitest::Test
     assert_equal index.id(deep), index.id(deep.dup)
   end
 
+  def test_term_index_uses_compact_exact_shape_keys
+    index = MiniLean::TermIndex.new
+    root = var(0)
+    600.times { |i| root = app(root, const("shape#{i}")) }
+    assert_equal index.id(root), index.id(root.dup)
+
+    shapes = index.instance_variable_get(:@by_shape)
+    assert_operator shapes.size, :>, MiniLean::TermIndex::PACKED_SHAPE_THRESHOLD
+    assert shapes.keys.all? { |key| key.is_a?(String) && key.encoding == Encoding::BINARY && key.frozen? }
+
+    refute_equal index.id(app(const("shape0"), var(0))), index.id(app(const("shape1"), var(0)))
+  end
+
   def test_only_bodies_bind_variables
     index = MiniLean::TermIndex.new
     n = const("Nat")

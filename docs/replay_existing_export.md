@@ -64,3 +64,5 @@ ruby tools/module_replay.rb `
 `selected-progress.jsonl` は訪れた宣言ごとの進捗、`selected.json` は `checked` / `generated` / `primitive` / `assumed` / `failed` / `blocked` の結果を保持します。失敗時は端末にも `failed` と依存による `blocked` の理由を個別に表示します。
 
 `test/module_replay_test.rb` は小さな fixture だけを使います。`test_existing_export_read_is_read_only_and_checks_target_header` は単一 `--only` 引数、`test_only_file_preserves_apostrophes_and_unicode_through_cli` はアポストロフィと日本語を含む一覧ファイルおよび CRLF、`test_only_file_rejects_missing_empty_invalid_and_duplicate_inputs` は不完全な一覧を確認します。`test_from_export_all_replays_every_exported_declaration` は全体結果の形と改行位置で切った prefix の拒否を確認します。いずれも source export を変更せず、Std や Init の大きな export は開きません。
+
+再検査時の式デコードと `TermIndex` のメモリ範囲は[replay のメモリと式の索引](replay_memory.md)に記載しています。

@@ -8,6 +8,7 @@ module MiniLean
   # 同じ形の部分式に同じ番号を振る。配列を丸ごとハッシュ化すると、
   # 共有している証明を参照の数だけたどってしまう。
   class TermIndex
+    PACKED_SHAPE_THRESHOLD = 1024
     # 注釈の配列は式の子ではない。内容はそのまま比較し、束縛名も残す。
     Metadata = Data.define(:value)
     OrderedMetadataMap = Data.define(:entries)
@@ -19,6 +20,9 @@ module MiniLean
       @closed_depth = ObjectSpace::WeakMap.new
       @contexts = ObjectSpace::WeakMap.new
       @next_context = 0
+      @class_ids = {}
+      @leaf_ids = {}
+      @packed_shape_keys = false
       @by_shape = {}
       @ranges = []
       @heights = []
@@ -46,10 +50,17 @@ module MiniLean
         next unless stack.last.equal?(current)
 
         children = alpha_parts(children) if @ignore_binder_names
-        key = [current.class]
-        children.each { |child| key << shape_component(child) }
-        @by_object[current] = @by_shape[key] ||= @by_shape.length
-        index = @by_object[current]
+        key = shape_key(current.class, children)
+        if !@packed_shape_keys && @by_shape.length >= PACKED_SHAPE_THRESHOLD
+          compact_shape_keys!
+          key = packed_shape_key(current.class, children)
+        end
+        index = @by_shape[key]
+        if index.nil?
+          index = @by_shape.length
+          @by_shape[key] = index
+        end
+        @by_object[current] = index
         unless @ranges[index]
           # 変数番号をずらしても式の高さは変わらない。型の再利用候補を絞るために使う。
           if @ignore_binder_names
@@ -165,6 +176,49 @@ module MiniLean
       # 索引では :u と Parameter.new(:u) は同じ名前。代入で参照を
       # 比べられるように、元の式に含まれる節は置き換えない。
       Levels.parameter_name(child)
+    end
+
+    # 一つの比較で式が多い場合も、形ごとに Ruby Array を保持しない。
+    # node / leaf / class の tag を下位 bits に分けてから固定幅で詰めるため、
+    # 異なる tag の値が同じキーになることはない。
+    def shape_key(klass, children)
+      return packed_shape_key(klass, children) if @packed_shape_keys
+
+      key = [klass]
+      children.each { |child| key << (composite?(child) ? @by_object[child] : shape_component(child)) }
+      key
+    end
+
+    def packed_shape_key(klass, children)
+      tokens = [((@class_ids[klass] ||= @class_ids.length) << 2) | 2]
+      children.each do |child|
+        token = if composite?(child)
+                  @by_object[child] << 2
+                else
+                  ((@leaf_ids[shape_component(child)] ||= @leaf_ids.length) << 2) | 1
+                end
+        tokens << token
+      end
+      tokens.pack("Q<*").freeze
+    end
+
+    def compact_shape_keys!
+      compact = {}
+      @by_shape.each do |old_key, index|
+        klass, *children = old_key
+        tokens = [((@class_ids[klass] ||= @class_ids.length) << 2) | 2]
+        children.each do |child|
+          token = if child.is_a?(Integer)
+                    child << 2
+                  else
+                    ((@leaf_ids[child] ||= @leaf_ids.length) << 2) | 1
+                  end
+          tokens << token
+        end
+        compact[tokens.pack("Q<*").freeze] = index
+      end
+      @by_shape = compact
+      @packed_shape_keys = true
     end
 
     # 必要な外側の束縛の個数。λ、Π、let は本体にだけ束縛を一つ供給する。
