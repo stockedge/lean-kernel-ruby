@@ -597,8 +597,7 @@ module MiniLean
     end
 
     def validate_level(level)
-      names = Levels.params(level)
-      unknown = names.find { |name| !@params.include?(name) } if @params
+      unknown = Levels.get_undef_param(level, @params)
       raise Error, "invalid reference to undefined universe level parameter '#{Names.kernel_display(unknown)}'" if unknown
     end
 

@@ -100,21 +100,31 @@ module MiniLean
     end
 
     # 許可リストにない parameter のうち、raw tree で最初に現れる名前を返す。
+    # nil は許可リストを指定しない呼び出しで、形式だけを検査する。
     def get_undef_param(level, allowed_params)
-      allowed = allowed_params.map { |param| parameter_name(param) }
+      allowed = allowed_params&.map { |param| parameter_name(param) }
       pending = [level]
+      seen = {}.compare_by_identity
       until pending.empty?
         current = pending.pop
+        next if seen.key?(current)
+        seen[current] = true
+
         case current
-        in Symbol | Parameter
+        in Symbol
           name = parameter_name(current)
-          return name unless allowed.include?(name)
+          return name if allowed && !allowed.include?(name)
+        in Parameter
+          raise Error, "invalid universe #{current.inspect}" unless current.name.is_a?(Symbol)
+          return current.name if allowed && !allowed.include?(current.name)
         in [:succ, child]
           pending << child
         in [:max | :imax, left, right]
           pending << right << left
-        in [:mvar, _] | Integer
-          # MVar と explicit level は universe parameter ではない。
+        in [:mvar, String | Symbol]
+          # MVar は universe parameter ではない。
+        in Integer if current >= 0
+          # explicit level は universe parameter ではない。
         else
           raise Error, "invalid universe #{current.inspect}"
         end

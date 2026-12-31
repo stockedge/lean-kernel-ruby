@@ -1,6 +1,6 @@
 module
-public import Lean.CoreM
-public meta import Lean.CoreM
+public import Lean
+public meta import Lean
 open Lean
 meta section
 
@@ -33,15 +33,23 @@ private def describe (env : Environment) (n : Name) : String :=
   IO.println s!"VIEW private {describe internal `Fact} {describe internal `Hidden}"
   IO.println s!"VIEW public {describe exported `Fact} {describe exported `Hidden}"
   IO.println s!"VIEW kernel {(exported.toKernelEnv.find? `Hidden).isSome} {(exported.toKernelEnv.find? `Fact).isSome}"
-  for unsafeFlag in [false, true] do
+  for (label, safety, unsafeFlag) in #[("safe", DefinitionSafety.safe, false),
+      ("unsafe", DefinitionSafety.unsafe, true), ("partial", DefinitionSafety.partial, true)] do
     let job ← internal.addConstAsync `Alias .defn (exportedKind? := some .axiom)
     let sig : ConstantVal := {name := `Alias, levelParams := [], type := mkSort (.succ .one)}
     job.commitSignature sig
-    let safety := if unsafeFlag then DefinitionSafety.unsafe else DefinitionSafety.safe
     let decl := Declaration.defnDecl {sig with value := mkSort .one, hints := .opaque, safety}
     let .ok done := job.asyncEnv.addDeclCore 0 10000 decl none | throwError "Alias"
     job.commitConst done (exportedInfo? := some (.axiomInfo {sig with isUnsafe := unsafeFlag}))
     job.commitCheckEnv done
-    IO.println s!"VIEW alias {describe job.mainEnv `Alias} {describe (job.mainEnv.setExporting true) `Alias}"
+    IO.println s!"VIEW alias-{label} {describe job.mainEnv `Alias} {describe (job.mainEnv.setExporting true) `Alias}"
+  let partialDecl := Declaration.defnDecl {
+    name := `PartialDecl, levelParams := [], type := mkSort (.succ .one), value := mkSort .one,
+    hints := .opaque, safety := .partial, all := [`PartialDecl]
+  }
+  -- 高水準の addDecl が partial 定義を公開公理に変える経路も確かめる。
+  addDecl partialDecl
+  let afterAddDecl ← getEnv
+  IO.println s!"VIEW addDecl-partial {describe afterAddDecl `PartialDecl} {describe (afterAddDecl.setExporting true) `PartialDecl}"
   let plain ← mkEmptyEnvironment
   IO.println s!"VIEW plain {(plain.setExporting true).isExporting}"

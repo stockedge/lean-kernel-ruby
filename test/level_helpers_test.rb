@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "minitest/autorun"
+require_relative "../lib/prelude"
 require_relative "../tools/level_helpers_probe"
 
 class LevelHelpersTest < Minitest::Test
@@ -12,6 +13,22 @@ class LevelHelpersTest < Minitest::Test
     assert_equal :u, levels.get_undef_param([:imax, :u, 0], [])
     assert_equal :u, levels.get_undef_param([:max, :u, :u], [])
     assert_nil levels.get_undef_param([:mvar, "hole"], [])
+  end
+
+  def test_undefined_parameter_helper_validates_without_an_allowlist
+    levels = MiniLean::Levels
+    assert_nil levels.get_undef_param([:max, :u, [:mvar, "hole"]], nil)
+    assert_raises(MiniLean::Error) { levels.get_undef_param(-1, nil) }
+    assert_raises(MiniLean::Error) { levels.get_undef_param([:mvar, nil], nil) }
+    assert_raises(MiniLean::Error) { levels.get_undef_param(-1, [:u]) }
+    assert_raises(MiniLean::Error) { levels.get_undef_param([:mvar, nil], [:u]) }
+  end
+
+  def test_undefined_parameter_helper_visits_shared_dags_linearly
+    level = :u
+    80.times { level = [:max, level, level] }
+    assert_equal :u, MiniLean::Levels.get_undef_param(level, [])
+    assert_nil MiniLean::Levels.get_undef_param(level, nil)
   end
 
   def test_explicitness_zero_normalization_and_successor_offset

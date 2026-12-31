@@ -236,6 +236,36 @@ class ExtensionTest < Minitest::Test
     gate&.close
   end
 
+  def test_partial_definition_export_waits_for_safety_and_becomes_unsafe_axiom
+    gate = Queue.new
+    base = MiniLean::Checker.new
+    env = base.async_environment(module_mode: true)
+    job = env.add_decl_async(:definition, name: "PartialAlias", type: base.sort(2), value: base.sort(1),
+                             safety: :partial, exported_kind: :axiom) do |worker|
+      gate.pop
+      worker
+    end
+    private_entry = job.find_async("PartialAlias")
+    public_entry = job.set_exporting(true).find_async("PartialAlias")
+
+    refute public_entry.ready?(:constant)
+    reader = Thread.new { public_entry.constant_info }
+    gate << true
+    assert reader.join(5), "reading the exported safety waited after the declaration finished"
+    assert_equal :partial, private_entry.constant_info.safety
+    assert_equal :axiom, reader.value.kind
+    assert_equal :unsafe, reader.value.safety
+    assert_equal :definition, job.to_kernel_env.find_constant("PartialAlias").kind
+    assert_equal :partial, job.to_kernel_env.find_constant("PartialAlias").safety
+
+    assert_raises(MiniLean::Error) do
+      env.add_decl_async(:definition, name: "InvalidExportKind", type: base.sort(2), value: base.sort(1),
+                         exported_kind: :theorem)
+    end
+  ensure
+    gate&.close
+  end
+
   def test_mutable_inputs_cannot_change_saved_state
     data = { labels: [String.new("x")] }
     ext = MiniLean::EnvExtension.new(data, track_gen: true)

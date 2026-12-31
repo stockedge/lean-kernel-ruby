@@ -154,11 +154,14 @@ module ExtensionProbe
     rows << "VIEW public #{describe(exported, 'Fact')} #{describe(exported, 'Hidden')}"
     kernel = exported.to_kernel_env
     rows << "VIEW kernel #{kernel.contains_constant?('Hidden')} #{kernel.contains_constant?('Fact')}"
-    %i[safe unsafe].each do |safety|
+    %i[safe unsafe partial].each do |safety|
       job = internal.add_decl_async(:definition, name: "Alias", type: base.sort(2),
                                     value: base.sort(1), safety: safety, exported_kind: :axiom)
-      rows << "VIEW alias #{describe(job, 'Alias')} #{describe(job.set_exporting(true), 'Alias')}"
+      rows << "VIEW alias-#{safety} #{describe(job, 'Alias')} #{describe(job.set_exporting(true), 'Alias')}"
     end
+    partial = internal.add_decl_async(:definition, name: "PartialDecl", type: base.sort(2),
+                                      value: base.sort(1), safety: :partial, exported_kind: :axiom)
+    rows << "VIEW addDecl-partial #{describe(partial, 'PartialDecl')} #{describe(partial.set_exporting(true), 'PartialDecl')}"
     rows << "VIEW plain #{base.async_environment.set_exporting(true).exporting?}"
     rows
   ensure

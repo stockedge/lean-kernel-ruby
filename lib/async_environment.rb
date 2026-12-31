@@ -20,7 +20,9 @@ module MiniLean
 
         # 定理は必ず safe なので、型だけで公開用の公理を作れる。
         # 定義や opaque は本体側の安全性情報が届くまで待つ。
-        unsafe = @job.kind != :theorem && @job.constant_info.safety == :unsafe
+        # Lean.AddDecl は safe 以外の定義を unsafe 公理として公開する。
+        # partial 定義も対象で、定理の公開公理は常に safe。
+        unsafe = @job.kind != :theorem && @job.constant_info.safety != :safe
         Environment::ConstantInfo.new(name: name, kind: :axiom, type: signature.type,
                                       levels: signature.levels, safety: unsafe ? :unsafe : :safe,
                                       details: {}.freeze).freeze
