@@ -158,15 +158,7 @@ module MiniLean
     # 推論・簡約結果を共有するときに表示名を除く。let の nondep は残す。
     # 不正な引数指定を正しい式と同じキーにすると、入力検査を飛ばしてしまう。
     def alpha_parts(parts)
-      case parts
-      in ["lam" | "pi", _, _, String, info] if Terms::BINDER_INFO.include?(info)
-        parts.take(3)
-      in ["let", _, _, _, String]
-        parts.take(4)
-      in ["let", _, _, _, String, true]
-        [*parts.take(4), "_", true]
-      else parts
-      end
+      Terms.alpha_parts(parts)
     end
 
     # 子の番号はそのまま使い、項に直接書かれた整数だけに印を付ける。

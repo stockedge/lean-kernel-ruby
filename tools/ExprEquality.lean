@@ -8,16 +8,28 @@ private def report (label : String) (a b : Expr) : IO Unit :=
   let nat := Expr.const `Nat []
   let x := Expr.lam `x nat (.bvar 0) .default
   let y := Expr.lam `y nat (.bvar 0) .default
+  let structuredX := Expr.lam (Name.str (Name.str .anonymous "a") "x") nat (.bvar 0) .default
+  let structuredY := Expr.lam (Name.str .anonymous "a.y") nat (.bvar 0) .default
+  let piStructuredX := mkForall (Name.str (Name.str .anonymous "a") "x") .default nat nat
+  let piStructuredY := mkForall (Name.str .anonymous "a.y") .default nat nat
   let implicitX := Expr.lam `x nat (.bvar 0) .implicit
   report "binder-name" x y
+  report "binder-structured-name" structuredX structuredY
+  report "pi-structured-name" piStructuredX piStructuredY
   report "binder-info" x implicitX
   report "binder-body" x (Expr.lam `x nat (.bvar 1) .default)
   let letX := Expr.letE `x nat (Expr.lit (.natVal 1)) (.bvar 0) false
   let letY := Expr.letE `y nat (Expr.lit (.natVal 1)) (.bvar 0) false
   let letNondep := Expr.letE `x nat (Expr.lit (.natVal 1)) (.bvar 0) true
+  let letNondepY := Expr.letE `y nat (Expr.lit (.natVal 1)) (.bvar 0) true
+  let letStructuredX := Expr.letE (Name.str (Name.str .anonymous "a") "x") nat (Expr.lit (.natVal 1)) (.bvar 0) false
+  let letStructuredY := Expr.letE (Name.str .anonymous "a.y") nat (Expr.lit (.natVal 1)) (.bvar 0) false
   let letAnonymous := Expr.letE .anonymous nat (Expr.lit (.natVal 1)) (.bvar 0) false
   let letUnderscore := Expr.letE (.str .anonymous "_") nat (Expr.lit (.natVal 1)) (.bvar 0) false
   report "let-name" letX letY
+  report "let-name-six-false" letX letY
+  report "let-name-six-true" letNondep letNondepY
+  report "let-structured-name-false" letStructuredX letStructuredY
   report "let-nondep" letX letNondep
   report "let-body" letX (Expr.letE `x nat (Expr.lit (.natVal 1)) nat false)
   report "let-short-name" letAnonymous letUnderscore

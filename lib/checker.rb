@@ -193,7 +193,7 @@ module MiniLean
     BinderGroup = Struct.new(:root, :outer, :parts)
 
     def validate_binder(term)
-      return if term.size == 3 || (term.size == 5 && term[3].is_a?(String) && BINDER_INFO.include?(term[4]))
+      return if term.size == 3 || (term.size == 5 && Terms.binder_name?(term[3]) && BINDER_INFO.include?(term[4]))
       raise Error, "invalid binder"
     end
 

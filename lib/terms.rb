@@ -58,13 +58,27 @@ module MiniLean
         return memo[term] ||= ["mdata", data, structure(body, memo)]
       end
       memo[term] ||= begin
-        parts = case term
-                in ["lam" | "pi", _, _, String, String] then term.take(3)
-                in ["let", _, _, _, String] then term.take(4)
-                in ["let", _, _, _, String, true] then [*term.take(4), "_", true]
-                else term
-                end
+        parts = alpha_parts(term)
         parts.map { |child| structure(child, memo) }
+      end
+    end
+
+    def self.binder_name?(name)
+      name.is_a?(String) || name.is_a?(Names::StructuredName)
+    end
+
+    # Index と構文表示で同じ束縛メタデータ正規化を使う。
+    def self.alpha_parts(parts)
+      case parts
+      in ["lam" | "pi", _, _, name, info] if binder_name?(name) && BINDER_INFO.include?(info)
+        parts.take(3)
+      in ["let", _, _, _, name] if binder_name?(name)
+        parts.take(4)
+      in ["let", _, _, _, name, true] if binder_name?(name)
+        [*parts.take(4), "_", true]
+      in ["let", _, _, _, name, false] if binder_name?(name)
+        parts.take(4)
+      else parts
       end
     end
 

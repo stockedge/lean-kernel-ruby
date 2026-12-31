@@ -490,7 +490,9 @@ module MiniLean
     # 型だけを取り出す経路では定義をすべて開いて本体まで進む。
     def open_definitions(term, context, group, pending, infer_only)
       while term.is_a?(Array) && term.first == "let"
-        valid = term.size == 4 || (term[4].is_a?(String) && (term.size == 5 || term.drop(5) == [true]))
+        valid_name = Terms.binder_name?(term[4])
+        valid = term.size == 4 || (term.size == 5 && valid_name) ||
+          (term.size == 6 && valid_name && (term[5] == true || term[5] == false))
         raise Error, "invalid let" unless valid
         unless infer_only
           pending << [:let_type, term, group]

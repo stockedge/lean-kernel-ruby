@@ -10,17 +10,30 @@ module ExprEqualityProbe
     nat = ["const", "Nat", []]
     const = ->(name, levels = []) { ["const", name, levels] }
     lam = ->(name, info, body = ["var", 0]) { ["lam", nat, body, name, info] }
+    pi = ->(name, info, body = ["var", 0]) { ["pi", nat, body, name, info] }
     let = ->(name, nondep = false, body = ["var", 0]) do
       term = ["let", nat, ["nat", 1], body, name]
       nondep ? [*term, true] : term
     end
+    let_explicit = ->(name, nondep, body = ["var", 0]) { ["let", nat, ["nat", 1], body, name, nondep] }
+    structured_x = MiniLean::Names::StructuredName.str(
+      MiniLean::Names::StructuredName.str(MiniLean::Names::StructuredName.anonymous, "a"), "x"
+    )
+    structured_y = MiniLean::Names::StructuredName.str(
+      MiniLean::Names::StructuredName.str(MiniLean::Names::StructuredName.anonymous, "a"), "y"
+    )
     md = ->(data, body = nat) { ["mdata", data, body] }
     projection = ->(type, index, subject) { ["proj", type, index, subject] }
     {
       "binder-name" => [lam.call("x", "default"), lam.call("y", "default")],
+      "binder-structured-name" => [lam.call(structured_x, "default"), lam.call(structured_y, "default")],
+      "pi-structured-name" => [pi.call(structured_x, "default"), pi.call(structured_y, "default")],
       "binder-info" => [lam.call("x", "default"), lam.call("x", "implicit")],
       "binder-body" => [lam.call("x", "default"), lam.call("x", "default", ["var", 1])],
       "let-name" => [let.call("x"), let.call("y")],
+      "let-name-six-false" => [let_explicit.call("x", false), let_explicit.call("y", false)],
+      "let-name-six-true" => [let_explicit.call("x", true), let_explicit.call("y", true)],
+      "let-structured-name-false" => [let_explicit.call(structured_x, false), let_explicit.call(structured_y, false)],
       "let-nondep" => [let.call("x"), let.call("x", true)],
       "let-body" => [let.call("x"), let.call("x", false, nat)],
       "let-short-name" => [["let", nat, ["nat", 1], ["var", 0]], let.call("_")],

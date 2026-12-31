@@ -7,7 +7,11 @@ class ExprEqualityTest < Minitest::Test
   def test_public_expr_equality_matches_fixed_kernel_semantics
     expected = {
       "binder-name" => [true, false], "binder-info" => [true, false], "binder-body" => [false, false],
+      "binder-structured-name" => [true, false],
+      "pi-structured-name" => [true, false],
       "let-name" => [true, false], "let-nondep" => [false, false], "let-body" => [false, false],
+      "let-name-six-false" => [true, false], "let-name-six-true" => [true, false],
+      "let-structured-name-false" => [true, false],
       "let-short-name" => [true, false], "mdata-same" => [true, true],
       "mdata-representation" => [true, true], "mdata-map-order" => [false, false],
       "mdata-value" => [false, false], "mdata-body" => [false, false],
@@ -19,6 +23,108 @@ class ExprEqualityTest < Minitest::Test
       [MiniLean::Terms.expr_eqv?(left, right), MiniLean::Terms.expr_equal?(left, right)]
     end
     assert_equal expected, actual
+  end
+
+  def test_alpha_let_keys_normalize_only_valid_names_and_nondep_defaults
+    five_field = ["let", ["sort", 0], ["nat", 1], ["var", 0], "x"]
+    six_false_x = [*five_field, false]
+    six_false_y = [*five_field.take(4), "y", false]
+    six_true_x = [*five_field.take(4), "x", true]
+    six_true_y = [*five_field.take(4), "y", true]
+    malformed_x = [*five_field.take(4), "x", "false"]
+    malformed_y = [*five_field.take(4), "y", "false"]
+    malformed_name_x = [*five_field.take(4), 0, false]
+    malformed_name_y = [*five_field.take(4), 1, false]
+    structured_x = MiniLean::Names::StructuredName.str(
+      MiniLean::Names::StructuredName.str(MiniLean::Names::StructuredName.anonymous, "a"), "x"
+    )
+    structured_y = MiniLean::Names::StructuredName.str(MiniLean::Names::StructuredName.anonymous, "a.y")
+    structured_let_x = [*five_field.take(4), structured_x, false]
+    structured_let_y = [*five_field.take(4), structured_y, false]
+    structured_pi_x = ["pi", ["sort", 0], ["var", 0], structured_x, "default"]
+    structured_pi_y = ["pi", ["sort", 0], ["var", 0], structured_y, "default"]
+
+    [MiniLean::TermIndex.new(ignore_binder_names: true)].each do |index|
+      assert_equal index.id(five_field), index.id(six_false_x)
+      assert_equal index.id(six_false_x), index.id(six_false_y)
+      assert_equal index.id(six_true_x), index.id(six_true_y)
+      refute_equal index.id(six_false_x), index.id(six_true_x)
+      refute_equal index.id(malformed_x), index.id(malformed_y)
+      refute_equal index.id(malformed_name_x), index.id(malformed_name_y)
+      assert_equal index.id(structured_let_x), index.id(structured_let_y)
+      assert_equal index.id(structured_pi_x), index.id(structured_pi_y)
+    end
+
+    packed = MiniLean::TermIndex.new(ignore_binder_names: true)
+    (MiniLean::TermIndex::PACKED_SHAPE_THRESHOLD + 1).times { |i| packed.id(["threshold-seed", i]) }
+    assert packed.instance_variable_get(:@packed_shape_keys)
+    assert_equal packed.id(five_field), packed.id(six_false_x)
+    assert_equal packed.id(six_false_x), packed.id(six_false_y)
+    assert_equal packed.id(six_true_x), packed.id(six_true_y)
+    refute_equal packed.id(six_false_x), packed.id(six_true_x)
+    refute_equal packed.id(malformed_x), packed.id(malformed_y)
+    refute_equal packed.id(malformed_name_x), packed.id(malformed_name_y)
+    assert_equal packed.id(structured_let_x), packed.id(structured_let_y)
+    assert_equal packed.id(structured_pi_x), packed.id(structured_pi_y)
+    strict = MiniLean::TermIndex.new
+    refute_equal strict.id(six_false_x), strict.id(six_false_y)
+
+    assert MiniLean::Terms.expr_eqv?(six_false_x, six_false_y)
+    refute MiniLean::Terms.expr_equal?(six_false_x, six_false_y)
+    assert_equal MiniLean::Terms.structure(five_field), MiniLean::Terms.structure(six_false_x)
+    assert_equal MiniLean::Terms.structure(six_false_x), MiniLean::Terms.structure(six_false_y)
+    assert_equal MiniLean::Terms.structure(six_true_x), MiniLean::Terms.structure(six_true_y)
+    refute_equal MiniLean::Terms.structure(six_false_x), MiniLean::Terms.structure(six_true_x)
+    refute_equal MiniLean::Terms.structure(malformed_x), MiniLean::Terms.structure(malformed_y)
+    refute MiniLean::Terms.expr_eqv?(six_false_x, six_true_x)
+    refute MiniLean::Terms.expr_eqv?(malformed_x, malformed_y)
+    refute MiniLean::Terms.expr_eqv?(malformed_name_x, malformed_name_y)
+    assert MiniLean::Terms.expr_eqv?(structured_let_x, structured_let_y)
+    assert MiniLean::Terms.expr_eqv?(structured_pi_x, structured_pi_y)
+    strict_structured = MiniLean::TermIndex.new
+    refute_equal strict_structured.id(structured_let_x), strict_structured.id(structured_let_y)
+    refute_equal strict_structured.id(structured_pi_x), strict_structured.id(structured_pi_y)
+  end
+
+  def test_checker_accepts_valid_let_binder_shapes_and_structured_names
+    checker = MiniLean::Prelude.new
+    nat = ["const", "Nat", []]
+    structured = MiniLean::Names::StructuredName.str(
+      MiniLean::Names::StructuredName.str(MiniLean::Names::StructuredName.anonymous, "scope"), "x"
+    )
+    forms = [
+      ["let", nat, ["nat", 1], ["var", 0], "x"],
+      ["let", nat, ["nat", 1], ["var", 0], "x", false],
+      ["let", nat, ["nat", 1], ["var", 0], "x", true],
+      ["let", nat, ["nat", 1], ["var", 0], structured, false],
+      ["lam", nat, ["var", 0], structured, "default"],
+      ["pi", nat, nat, structured, "default"]
+    ]
+
+    forms.each { |term| assert checker.infer(term).is_a?(Array) }
+  end
+
+  def test_checker_rejects_malformed_binders_cold_and_with_warm_alpha_cache
+    nat = ["const", "Nat", []]
+    valid_let = ["let", nat, ["nat", 1], ["var", 0], "x", false]
+    valid_lam = ["lam", nat, ["var", 0], "x", "default"]
+    malformed = [
+      ["let", nat, ["nat", 1], ["var", 0], 7, false],
+      ["let", nat, ["nat", 1], ["var", 0], "x", "false"],
+      ["let", nat, ["nat", 1], ["var", 0], "x", false, :extra],
+      ["lam", nat, ["var", 0], 7, "default"],
+      ["lam", nat, ["var", 0], "x", "unknown"]
+    ]
+
+    malformed.each do |bad_term|
+      assert_raises(MiniLean::Error) { MiniLean::Prelude.new.infer(bad_term) }
+
+      checker = MiniLean::Prelude.new
+      checker.send(:with_comparisons) do
+        assert checker.infer(bad_term.first == "lam" ? valid_lam : valid_let).is_a?(Array)
+        assert_raises(MiniLean::Error) { checker.infer(bad_term) }
+      end
+    end
   end
 
   def test_comparison_cache_exposes_the_same_two_relations
