@@ -2,6 +2,9 @@
 
 require "minitest/autorun"
 require "tmpdir"
+require "open3"
+require "rbconfig"
+require "fileutils"
 require_relative "../tools/module_replay"
 
 class ModuleReplayTest < Minitest::Test
@@ -238,6 +241,68 @@ class ModuleReplayTest < Minitest::Test
       end
       File.write(path, "changed")
       assert_raises(RuntimeError) { ModuleExport.read(path) }
+    end
+  end
+
+  def test_existing_export_read_is_read_only_and_checks_target_header
+    target = "Init.Sample#{Process.pid}#{object_id}"
+    entry = row("A", "axiom", sort(1)).merge(
+      "nodes" => [], "unsafe" => false, "partial" => false, "details" => {},
+      "visibility" => "axiom", "origin" => 0, "importedOrigin" => 0
+    )
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "modules.jsonl")
+      header = <<~HEADER
+        MODULES #{JSON.generate([target, "Init.Dependency"])}
+        ROOTS #{JSON.generate([[target, [true, [false, false]]]])}
+        EFFECTIVE #{JSON.generate([[target, [true, false]]])}
+        IMODULES #{JSON.generate([target])}
+        EDGES #{JSON.generate([target, []])}
+        SURFACE #{JSON.generate([target, [["A", "axiom"]]])}
+        EXPORTED 1
+      HEADER
+      File.write(path, JSON.generate([target, entry]) + "\n")
+      ModuleExport.save_header(path, header)
+      artifact = File.binread(path)
+      saved_header = File.binread("#{path}.header")
+
+      rows = ModuleReplay.read_existing_export(path, target: target)
+      replay = ModuleReplay.from_export(rows, steps: 2_000_000)
+      assert_equal ["assumed"], replay.run(roots: ["A"], compare_metadata: true).fetch("A")
+      assert_equal({ "axiom" => 1 }, replay.verify_exports)
+      assert_equal target, replay.checker.module_name_for("A")
+      assert_equal artifact, File.binread(path)
+      assert_equal saved_header, File.binread("#{path}.header")
+
+      error = assert_raises(RuntimeError) do
+        ModuleReplay.read_existing_export(path, target: "Init.Other")
+      end
+      assert_equal "target is absent from export module list: Init.Other", error.message
+      error = assert_raises(RuntimeError) do
+        ModuleReplay.read_existing_export(path, target: "Init.Dependency")
+      end
+      assert_equal "target is absent from export ROOTS: Init.Dependency", error.message
+      assert_raises(ArgumentError) do
+        ModuleReplay.read_existing_export(path, target: "../Other")
+      end
+
+      project = File.expand_path("..", __dir__)
+      output_dir = File.join(project, "tmp", "replay-existing", target)
+      refute Dir.exist?(output_dir)
+      begin
+        stdout, stderr, status = Open3.capture3(
+          RbConfig.ruby, File.join(project, "tools", "module_replay.rb"),
+          "--from-export=#{path}", "--steps=2000000", "--only=A", target,
+          chdir: project
+        )
+        assert status.success?, "#{stdout}\n#{stderr}"
+        assert_includes stdout, "PARTIAL 1 selected declarations and dependencies"
+        assert_includes stdout, "assumed"
+        assert_equal artifact, File.binread(path)
+        assert_equal saved_header, File.binread("#{path}.header")
+      ensure
+        FileUtils.remove_entry(output_dir) if Dir.exist?(output_dir)
+      end
     end
   end
 

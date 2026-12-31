@@ -9,7 +9,7 @@ require_relative "../lib/import_graph"
 # Array の各要素は従来どおり [モジュール名, 宣言]。
 class ModuleExport < Array
   ImportHeader = Data.define(:names, :origins, :extras, :expected_extras, :has_imports)
-  attr_reader :module_names, :origins, :extra_origins, :extras, :access
+  attr_reader :module_names, :root_modules, :origins, :extra_origins, :extras, :access
 
   # 宣言のファイルだけが書き換わったとき、古いモジュール番号を混ぜない。
   def self.save_header(path, output)
@@ -29,6 +29,12 @@ class ModuleExport < Array
     super(rows)
     lines = output.lines
     resolve_visibility(lines) if lines.any? { |line| line.start_with?("ROOTS ") }
+    root_line = lines.find { |line| line.start_with?("ROOTS ") }
+    @root_modules = if root_line
+                      JSON.parse(root_line.delete_prefix("ROOTS ")).map(&:first)
+                    else
+                      []
+                    end
     header = lines.find { |line| line.start_with?("MODULES ") }
     raise "missing module names" unless header
     @module_names = JSON.parse(header.delete_prefix("MODULES "))

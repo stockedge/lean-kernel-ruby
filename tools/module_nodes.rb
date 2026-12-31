@@ -5,20 +5,49 @@ require "json"
 
 # 全宣言の依存関係を先に読み、式の表は検査する宣言の分だけ開く。
 class ModuleNodes
-  def self.read_rows(path, offset: 0)
-    File.open(path, "rb") do |file|
-      file.seek(offset)
-      file.each_line.map do |line|
-        # 定数名と式のタグは宣言をまたいで何度も現れる。凍結して同じ文字列を共有する。
-        source, entry = JSON.parse(line, max_nesting: false, freeze: true)
-        raise "missing node table" unless entry["nodes"].is_a?(Array)
+  # File#each_line の小さな既定 read buffer は巨大 export で syscall が多くなる。
+  # 8 MiB 単位で読むが、JSON 行の開始位置は UTF-8 文字数でなく byte offset で保つ。
+  READ_BUFFER_SIZE = 8 * 1024 * 1024
 
-        # 表の差し替えと負例試験には、最上位だけ書き換えられればよい。
-        entry = entry.dup
-        entry["nodes"] = new(path, offset, line)
-        offset += line.bytesize
-        [source, entry]
+  def self.each_line(path, offset: 0, buffer_size: READ_BUFFER_SIZE)
+    return enum_for(__method__, path, offset: offset, buffer_size: buffer_size) unless block_given?
+    raise ArgumentError, "buffer size must be positive" unless buffer_size.is_a?(Integer) && buffer_size.positive?
+
+    File.open(path, "rb") do |file|
+      file.seek(offset, IO::SEEK_SET)
+      pending = +"".b
+      line_offset = offset
+      loop do
+        chunk = file.read(buffer_size)
+        break unless chunk
+
+        pending << chunk
+        cursor = 0
+        while (newline = pending.index("\n", cursor))
+          finish = newline + 1
+          line = pending.byteslice(cursor, finish - cursor)
+          yield line, line_offset
+          line_offset += line.bytesize
+          cursor = finish
+        end
+        if cursor.positive?
+          pending = pending.byteslice(cursor, pending.bytesize - cursor) || +"".b
+        end
       end
+      yield pending, line_offset unless pending.empty?
+    end
+  end
+
+  def self.read_rows(path, offset: 0)
+    each_line(path, offset: offset).map do |line, line_offset|
+      # 定数名と式のタグは宣言をまたいで何度も現れる。凍結して同じ文字列を共有する。
+      source, entry = JSON.parse(line, max_nesting: false, freeze: true)
+      raise "missing node table" unless entry["nodes"].is_a?(Array)
+
+      # 表の差し替えと負例試験には、最上位だけ書き換えられればよい。
+      entry = entry.dup
+      entry["nodes"] = new(path, line_offset, line)
+      [source, entry]
     end
   end
 

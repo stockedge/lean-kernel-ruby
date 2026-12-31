@@ -58,7 +58,7 @@ flowchart TD
 
 ## 確認済みの広い実行範囲
 
-コミット `3ddab5d` の再試行は seed `35986` で 640 runs・3,413 assertions、失敗・エラー・skip なしでした。コミット `ce6d708` 時点の upstream probe は終了コード 0 でした。いずれも当該コミット時点の記録で、後続の `fd4d203` までの全テスト成功を示しません。Std replay はコミット `23105a0` で `Lean.Order.PredTrans.instLawfulMonad` が `cyclic head reduction` となり、`fd4d203` の focused replay 確認は保留中です。[調査記録](replay_predtrans.md) と [Init の件数・範囲](coverage.md#init-全体再検査) を参照してください。
+コミット `3ddab5d` の再試行は seed `35986` で 640 runs・3,413 assertions、失敗・エラー・skip なしでした。コミット `ce6d708` 時点の upstream probe は終了コード 0 でした。いずれも当該コミット時点の記録で、後続変更までの全テスト成功を示しません。Std replay はコミット `23105a0` で `Lean.Order.PredTrans.instLawfulMonad` が `cyclic head reduction` となりました。現在は既存 Std export からその root と依存先を選んだ再検査が終了コード 0 で完了しています（74 `checked`、19 `generated`、3 `primitive`、2 `assumed`）。Std 全体の再検査ではありません。[既存 export からの実行手順と結果](replay_existing_export.md)、[循環 guard の調査](replay_predtrans.md)、[Init の件数・範囲](coverage.md#init-全体再検査)を参照してください。
 
 ## 残る境界
 

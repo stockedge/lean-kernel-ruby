@@ -1,6 +1,6 @@
 # PredTrans の再検査と循環判定
 
-Std の再検査では `Lean.Order.PredTrans.instLawfulMonad` が「循環した簡約」として失敗した。対象となったのは `Lean.Order.PredTrans.0` の射影で、局所文脈の深さは 17、文脈をさかのぼった段数は 0 だった。再現時に重なった二つの式は構造上は異なっていたが、束縛変数名だけが違い、α 同値だった。
+以前の Std 再検査では `Lean.Order.PredTrans.instLawfulMonad` が「循環した簡約」として失敗した。対象となったのは `Lean.Order.PredTrans.0` の射影で、局所文脈の深さは 17、文脈をさかのぼった段数は 0 だった。再現時に重なった二つの式は構造上は異なっていたが、束縛変数名だけが違い、α 同値だった。
 
 原因は、適用式の関数部を更新するかどうかの判定に、束縛変数名まで比較する構造比較を使っていたことだった。`core_frame` の循環検出と `core_head` のキャッシュでは束縛変数名を無視するため、名前だけ変わった関数部を更新と誤認すると、再構築した式が外側の式と同じ循環キーに戻る。関数部が α 同値なら進展していないと判定するよう修正した。α 同値でない関数部は引き続き再構築する。
 
@@ -15,13 +15,15 @@ Lean 4.37.1 の根拠は `src/kernel/type_checker.cpp:513` の `f == f0` 判定�
 
 循環検出キーに簡約モードのフラグを含める回帰テストもある。同じ式・文脈でも異なるモードなら別の計算として扱い、同一モードでの再入は循環として検出する。この修正は今回の PredTrans 失敗とは独立している。
 
-依存宣言 98 件を新しい checker で依存関係検査付きで再検査した結果、欠落依存は 0 件で、対象宣言を含めて通過した。内訳は `checked` 74 件、`generated` 19 件、`primitive` 3 件、`assumed` 2 件。
+修正後、既存 Std export を使って対象宣言と到達した依存先を再検査したところ、終了コード 0 で通過した。結果は `checked` 74 件、`generated` 19 件、`primitive` 3 件、`assumed` 2 件。この結果は選んだ宣言と依存先だけの検査であり、Std 全体の再検査ではない。別途、依存関係をすべて明示した 98 件の closure でも欠落依存 0 件で対象宣言まで通過した。
 
 公開コマンドでの再検査:
 
 ```powershell
 ruby tools/module_replay.rb Std --steps=2000000 --only=Lean.Order.PredTrans.instLawfulMonad
 ```
+
+既存 export を使う場合は `--from-export` にその `modules.jsonl` のパスを指定する。選択再検査の範囲と結果の扱いは [既存 export から選んだ宣言を再検査する](replay_existing_export.md) を参照。
 
 回帰テスト:
 

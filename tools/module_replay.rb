@@ -118,6 +118,44 @@ class ModuleReplay
     new(merge_modules(rows), **options)
   end
 
+  # 既存 artifact は検査専用で開く。ヘッダーの digest と宣言数は
+  # ModuleExport.read が確認し、target がその export の header にあることも要求する。
+  def self.read_existing_export(path, target:)
+    raise ArgumentError, "expected one Init, Std or Lean module" unless TARGET.match?(target)
+    source = File.expand_path(path)
+    raise ArgumentError, "export file does not exist: #{source}" unless File.file?(source)
+
+    rows = ModuleExport.read(source)
+    raise "target is absent from export module list: #{target}" unless rows.module_names.include?(target)
+    raise "target is absent from export ROOTS: #{target}" unless rows.root_modules.include?(target)
+    rows
+  end
+
+  # 出力先はこの checkout の中に固定する。既存ディレクトリへの symlink 経由で
+  # 別 checkout に書き込まないよう、最後に存在する親も realpath で確かめる。
+  def self.local_replay_output(target, source:)
+    root = File.realpath(File.expand_path("..", __dir__))
+    output = File.expand_path("tmp/replay-existing/#{target}", root)
+    within = ->(path) { path == root || path.start_with?(root + File::SEPARATOR) }
+    raise "replay output escapes this checkout" unless within.call(output)
+
+    source_real = File.realpath(source)
+    if source_real == output || source_real.start_with?(output + File::SEPARATOR)
+      raise "replay output would contain the source export"
+    end
+
+    ancestor = output
+    ancestor = File.dirname(ancestor) until File.exist?(ancestor) || File.symlink?(ancestor)
+    raise "replay output parent escapes this checkout" unless within.call(File.realpath(ancestor))
+    raise "replay output directory escapes this checkout" if File.exist?(output) && !within.call(File.realpath(output))
+    output
+  end
+
+  def self.validate_replay_output_file(path)
+    raise "refusing symlink replay output: #{path}" if File.symlink?(path)
+    raise "replay output is not a regular file: #{path}" if File.exist?(path) && !File.file?(path)
+  end
+
   def self.checked_environment(rows, roots:, allowed_axioms: [], **options)
     from_export(rows, **options).checked_branch(roots: roots, allowed_axioms: allowed_axioms).checker
   end
@@ -390,23 +428,39 @@ if $PROGRAM_NAME == __FILE__
   Dir.chdir(File.expand_path("..", __dir__))
   require "optparse"
   steps = ModuleReplay::DEFAULT_STEPS
+  steps_supplied = false
   roots = []
+  from_export = nil
   variants = negative = inductives = false
   OptionParser.new do |options|
-    options.on("--steps=N", Integer) { |n| steps = n }
+    options.on("--steps=N", Integer) { |n| steps = n; steps_supplied = true }
     options.on("--only=NAME", String) { |name| roots << name }
+    options.on("--from-export=PATH", String) { |path| from_export = path }
     options.on("--variants") { variants = true }
     options.on("--inductives") { inductives = true }
     options.on("--negative") { negative = true }
   end.parse!
   abort "expected positive --steps" unless steps.positive?
   abort "choose one mode" if [negative, variants, inductives, !roots.empty?].count(true) > 1
-  warn "Ruby step limit per declaration: #{steps}"
   targets = ARGV
+  if from_export
+    abort "--from-export requires an explicit module target" unless targets.size == 1
+    abort "--from-export requires --only=NAME" if roots.empty?
+    abort "--from-export requires an explicit --steps=N" unless steps_supplied
+  end
   target = targets.first || "Init.Prelude"
   abort "expected one Init, Std or Lean module" unless targets.size <= 1 && ModuleReplay::TARGET.match?(target)
-  directory = "tmp/#{target}"
-  rows, = ModuleReplay.export(target)
+  if from_export
+    source = File.expand_path(from_export)
+    directory = ModuleReplay.local_replay_output(target, source: source)
+    rows = ModuleReplay.read_existing_export(source, target: target)
+    puts "SOURCE #{source} (read only)"
+    puts "OUTPUT #{directory}"
+  else
+    directory = "tmp/#{target}"
+    rows, = ModuleReplay.export(target)
+  end
+  warn "Ruby step limit per declaration: #{steps}"
   entries = ModuleReplay.merge_modules(rows)
   options = rows.environment_options.merge(steps: steps)
   origins = rows.origins
@@ -431,11 +485,19 @@ if $PROGRAM_NAME == __FILE__
     unknown = roots - entries.map { |entry| entry.fetch("name") }
     abort "unknown declarations: #{unknown.join(', ')}" if unknown.any?
     replay = ModuleReplay.new(entries, **options)
+    if from_export
+      FileUtils.mkdir_p(directory)
+      ModuleReplay.validate_replay_output_file(File.join(directory, "selected-progress.jsonl"))
+      ModuleReplay.validate_replay_output_file(File.join(directory, "selected.json"))
+    end
     results = replay.run_logged("#{directory}/selected-progress.jsonl", target, roots: roots)
     File.write("#{directory}/selected.json", JSON.pretty_generate(results.sort.to_h))
     puts "PARTIAL #{roots.size} selected declarations and dependencies"
     p results.values.map(&:first).tally
-    abort "selection failed" if results.values.any? { |status,| %w[failed blocked].include?(status) }
+    results.each do |name, (status, *detail)|
+      puts "OUTCOME #{name} #{status} #{detail.join(' ')}" if %w[failed blocked].include?(status)
+    end
+    abort "selection failed; see #{directory}/selected.json" if results.values.any? { |status,| %w[failed blocked].include?(status) }
     exit 0
   end
 

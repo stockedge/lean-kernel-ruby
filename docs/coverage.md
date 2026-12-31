@@ -1,6 +1,6 @@
 # 実装と検査の対応表
 
-[入門](guide.md) ｜ [応用](advanced.md) ｜ [カーネル機能群の監査](kernel_parity_audit.md) ｜ [検査経路](replay_path.md) ｜ [式の公開操作](expr_public.md) ｜ [式の置換と走査](expr_traversal.md) ｜ [局所文脈と Name](local_context_parity.md) ｜ [局所文脈の束縛構築](local_ctx_binding.md) ｜ [宇宙レベル補助 API](level_helpers.md) ｜ [宇宙レベル検査](level_validation.md) ｜ [型検査診断](type_checker_diagnostics.md) ｜ [定数情報の追加](environment_add.md) ｜ [ConstantInfo アクセサー](constant_info_accessors.md) ｜ [再帰子 helper](recursor_helpers.md) ｜ [トレース登録一覧](kernel_trace_inventory.md) ｜ [型検査の各入口](checker_surface.md) ｜ [ネストした上限](nested_limits.md) ｜ [再現手順](tests.md)
+[入門](guide.md) ｜ [応用](advanced.md) ｜ [カーネル機能群の監査](kernel_parity_audit.md) ｜ [検査経路](replay_path.md) ｜ [既存 export からの再検査](replay_existing_export.md) ｜ [式の公開操作](expr_public.md) ｜ [式の置換と走査](expr_traversal.md) ｜ [局所文脈と Name](local_context_parity.md) ｜ [局所文脈の束縛構築](local_ctx_binding.md) ｜ [宇宙レベル補助 API](level_helpers.md) ｜ [宇宙レベル検査](level_validation.md) ｜ [型検査診断](type_checker_diagnostics.md) ｜ [定数情報の追加](environment_add.md) ｜ [ConstantInfo アクセサー](constant_info_accessors.md) ｜ [再帰子 helper](recursor_helpers.md) ｜ [トレース登録一覧](kernel_trace_inventory.md) ｜ [型検査の各入口](checker_surface.md) ｜ [ネストした上限](nested_limits.md) ｜ [再現手順](tests.md)
 
 比較対象は Lean 4.37.1 の [src/kernel](https://github.com/leanprover/lean4/tree/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel)。この表の単位は学習する規則。関数ごとの互換性や公式テストの網羅率を示すものではない。[検査の流れ](replay_path.md) では Ruby の宣言登録と公式モジュール replay の位置関係を図示する。
 
@@ -24,7 +24,7 @@
 | 局所文脈からの lambda / Pi 構築、dead-let 除去 | [LocalContext](../lib/context.rb) | [Lean `mkLambda` / `mkForall` 9ケース](../tools/LocalContextBinding.lean)、[Ruby 回帰](../test/local_context_binding_test.rb)、[図解](local_ctx_binding.md)。別の C++ traversal probe は node order / offset を16ケース比較。 |
 | ConstantInfo の型別情報と値判定 | [Environment::ConstantInfo](../lib/environment.rb) | [`ConstantInfo.lean`](../tools/ConstantInfo.lean) と [`info_probe.rb`](../tools/info_probe.rb) で高水準 Lean API と Ruby を比較。C++ `has_value` の規則は Lean fixture 内で metadata から計算し、native C++ メソッドを呼ぶ比較ではない。[Ruby 回帰](../test/constant_info_accessors_test.rb)、[説明](constant_info_accessors.md)。 |
 | 宣言追加、未検査の定数情報追加、再登録後の簡約 | [Environment](../lib/environment.rb)、[TrustedImport](../lib/trusted_import.rb) | [Lean `addDeclCore` / `ConstMap.insert` 比較](../tools/environment_add_probe.rb)、[Lean `Kernel.Environment.replay` 後の4計算比較](../tools/trusted_reimport_probe.rb)、[Ruby 回帰](../test/environment_add_test.rb)・[再登録回帰](../test/trusted_reimport_test.rb)、[説明](environment_add.md)。C++ `environment::add(constant_info)` 本体の `ConstMap.insert` と同じ式を Lean から比較。C++ overload を native binary で呼ぶ比較ではない。 |
-| 公式モジュールの宣言再検査とメタデータ | [ModuleReplay](../tools/module_replay.rb)、[ModuleEntry](../tools/ModuleEntry.lean) | [Init 全体再検査](#init-全体再検査)、[再検査の回帰テスト](../test/module_replay_test.rb)、[検査の図解](replay_path.md) |
+| 公式モジュールの宣言再検査とメタデータ | [ModuleReplay](../tools/module_replay.rb)、[ModuleEntry](../tools/ModuleEntry.lean) | [Init 全体再検査](#init-全体再検査)、[`--from-export` で既存 artifact を再検査](replay_existing_export.md)、[再検査の回帰テスト](../test/module_replay_test.rb)、[検査経路の図解](replay_path.md) |
 | 組み込み宣言19件の種類・安全性・展開ヒント・宇宙レベル・型・本体 | [ModuleReplay](../tools/module_replay.rb) | [依存先を含む再検査スクリプト](../tools/builtin_type_probe.rb)、[Ruby回帰](../test/builtin_type_test.rb)、[メタデータの図](builtin_type_metadata.md) |
 | モジュール読込時の Lean Options 値 (Bool / String / Nat / Int / Name / Syntax) | [OLean オプション変換](../tools/olean.rb) | [Lean Options の直接往復テスト](../test/persistent_extension_test.rb#L260)、[拡張 callback の図](persistent_extensions.md) |
 | トレース共通機構と実際の登録箇所 | [MiniLean::Trace](../lib/trace.rb) | [`ruby tools/trace_native_probe.rb`](../tools/trace_native_probe.rb) は Lean 4.37.1 の C++ 出力と Ruby を比較し、無効時、遅延評価、出力有効時、例外時、入れ子設定から戻る場合を確認する。[Lean の19判定比較](../tools/trace_parity_probe.rb)、[登録一覧](kernel_trace_inventory.md)、[回帰](../test/trace_test.rb)。Lean カーネル自身の登録クラス一覧は空。IR interpreter のイベントは Ruby 側に対応する実行器がない。 |
@@ -76,7 +76,7 @@ Ruby 版のコミット `2860167` では `ruby tools/module_replay.rb Init --ste
 
 ## Std replay の失敗と再確認
 
-コミット `23105a0` の Std replay では `Lean.Order.PredTrans.instLawfulMonad` が `cyclic head reduction` で失敗しました。これは Init 全体再検査の成功とは別の対象です。後続の `fd4d203` に対する focused replay の確認は保留中であり、成功結果として扱っていません。[調査と循環 guard の説明](replay_predtrans.md) を参照してください。
+コミット `23105a0` の Std replay では `Lean.Order.PredTrans.instLawfulMonad` が `cyclic head reduction` で失敗しました。既存 Std export から `--from-export` で選んだ root と依存先を再検査した実行は終了コード 0 で、74件 `checked`、19件 `generated`、3件 `primitive`、2件 `assumed` でした。これは選択した宣言と到達した依存先の結果で、Std 全体の再検査ではありません。[既存 export の再検査手順](replay_existing_export.md) と[循環 guard の調査](replay_predtrans.md)を参照してください。
 
 ## 公式版との違い
 

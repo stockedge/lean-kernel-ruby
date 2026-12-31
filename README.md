@@ -8,6 +8,7 @@ Ruby の配列とパターンマッチで、証明項を検査する仕組みを
 空の環境から宣言を検査する場合は `MiniLean::Checker.new` を使います。
 [宣言検査から公式モジュールの再検査まで](docs/replay_path.md) では、`add_decl_core`、`infer`、`whnf`、
 定義的等価性、`Budget`、`ModuleReplay` がつながる場所を図で追います。
+[既存 export から選んだ宣言を再検査](docs/replay_existing_export.md) では `ModuleExport.read` を使い、export を作り直さずに `--only` root と依存先を照合する方法を説明します。
 [Ruby で作った宣言を Lean から import する手順](docs/olean.md) では、公式形式の `.olean` への保存と再検査を試せます。
 [環境拡張の図解](docs/persistent_extensions.md) では、章番号を付けた教材を例に、公開範囲と import の関係を追います。
 [型推論と型検査の照合](docs/type_checker_parity.md) では、公式 `infer_type` と `check` の違い、依存射影と Prop 消去を比較します。
@@ -61,9 +62,9 @@ flowchart LR
   F --> H["不一致なら例外"]
 ```
 
-Ruby 版のコミット `2860167` では Lean 4.37.1 を使った `ruby tools/module_replay.rb Init --steps=2000000` が終了コード 0 でした。69,422 宣言 / 586 モジュールのうち、67,950 件を検査、1,456 件を生成済み、12 件を前提、4 件を組み込みとして扱い、再帰子 616 件 / 計算規則 843 件、コード生成名 22,854 件を記録しました。別の Ruby 版コミット `efd1138` でも同コマンドが終了コード 0 でした。いずれも古いコミット時点の Init 再検査結果で、後続変更の検証でも全 Lean 環境の互換性を示すものでもありません。Std の別対象ではコミット `23105a0` で `Lean.Order.PredTrans.instLawfulMonad` が `cyclic head reduction` により失敗しました。コミット `fd4d203` の focused replay は確認待ちです。[範囲と記録](docs/coverage.md#init-全体再検査)、[PredTrans 調査](docs/replay_predtrans.md)。
+Ruby 版のコミット `2860167` では Lean 4.37.1 を使った `ruby tools/module_replay.rb Init --steps=2000000` が終了コード 0 でした。69,422 宣言 / 586 モジュールのうち、67,950 件を検査、1,456 件を生成済み、12 件を前提、4 件を組み込みとして扱い、再帰子 616 件 / 計算規則 843 件、コード生成名 22,854 件を記録しました。別の Ruby 版コミット `efd1138` でも同コマンドが終了コード 0 でした。いずれも古いコミット時点の Init 再検査結果で、後続変更の検証でも全 Lean 環境の互換性を示すものでもありません。Std の別対象ではコミット `23105a0` で `Lean.Order.PredTrans.instLawfulMonad` が `cyclic head reduction` により失敗しました。既存 Std export を使った focused replay は後続の確認で終了コード 0 となり、選択対象と依存先 98件を検査しました。[範囲と記録](docs/coverage.md#init-全体再検査)、[PredTrans 調査](docs/replay_predtrans.md)。
 
-`MiniLean::Prelude.new` は読みやすい教材用環境です。公式 export を検査して作る環境は `ModuleReplay.checked_environment` で別に構築します。両者は用途と登録宣言が異なるため、教材用の結果を公式宣言の再検査結果として扱いません。
+既存 Std export から `--from-export` で `Lean.Order.PredTrans.instLawfulMonad` と依存先を選んだ再検査は終了コード 0 でした（74 checked、19 generated、3 primitive、2 assumed）。これは選択対象だけの結果で、Std 全体の再検査ではありません。[コマンドと範囲](docs/replay_existing_export.md)。`MiniLean::Prelude.new` は読みやすい教材用環境です。公式 export を検査して作る環境は `ModuleReplay.checked_environment` で別に構築します。両者は用途と登録宣言が異なるため、教材用の結果を公式宣言の再検査結果として扱いません。
 
 ## まず Ruby だけで動かす
 
