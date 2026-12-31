@@ -162,6 +162,51 @@ module ExtensionProbe
     partial = internal.add_decl_async(:definition, name: "PartialDecl", type: base.sort(2),
                                       value: base.sort(1), safety: :partial, exported_kind: :axiom)
     rows << "VIEW addDecl-partial #{describe(partial, 'PartialDecl')} #{describe(partial.set_exporting(true), 'PartialDecl')}"
+
+    # 低水準 API は公開側だけ別の ConstantInfo 種別にできる。
+    low = internal.add_const_async(:axiom, name: "LowLevelExport", exported_kind: :definition)
+    low_type = base.sort(1)
+    low.commit_signature(name: "LowLevelExport", type: low_type)
+    private_kind = low.main_env.find_async("LowLevelExport").kind
+    public_kind = low.main_env.set_exporting(true).find_async("LowLevelExport").kind
+    private_env = low.async_env.add_decl_core(:axiom, name: "LowLevelExport", type: low_type)
+    private_info = private_env.find_constant("LowLevelExport")
+    exported_info = MiniLean::Environment::ConstantInfo.new(
+      name: "LowLevelExport", kind: :definition, levels: [], type: low_type,
+      value: base.sort(0), safety: :safe, details: { hint: :opaque }
+    )
+    bad_export_info = MiniLean::Environment::ConstantInfo.new(
+      name: "LowLevelExport", kind: :definition, levels: [], type: base.sort(0),
+      value: base.sort(0), safety: :safe, details: { hint: :opaque }
+    )
+    rejected_bad_export = rejected? do
+      low.commit_const(private_env, info: private_info, exported_info: bad_export_info)
+    end
+    low.commit_const(private_env, info: private_info, exported_info: exported_info)
+    private_published = low.main_env.find_constant("LowLevelExport")
+    public_published = low.main_env.set_exporting(true).find_constant("LowLevelExport")
+    low.commit_check_env(private_env)
+    kernel_info = low.main_env.to_kernel_env.find_constant("LowLevelExport")
+    duplicate_rejected = rejected? do
+      low.commit_const(private_env, info: private_info, exported_info: exported_info)
+    end
+    rows << "VIEW low-level #{rejected_bad_export} #{duplicate_rejected} #{private_kind == :axiom} #{public_kind == :definition} #{private_published.kind == :axiom} #{public_published.kind == :definition} #{kernel_info.kind == :axiom}"
+
+    %i[axiom definition theorem opaque quotient inductive constructor recursor].each_with_index do |kind, index|
+      low_name = "LowKind#{index}"
+      probe = internal.add_const_async(:axiom, name: low_name, exported_kind: kind)
+      probe_env = probe.async_env.add_decl_core(:axiom, name: low_name, type: base.sort(1))
+      probe_info = probe_env.find_constant(low_name)
+      probe.commit_const(probe_env, info: probe_info, exported_info: probe_info)
+      probe.commit_check_env(probe_env)
+    end
+    rows << "VIEW low-kinds true"
+    hidden = internal.add_const_async(:axiom, name: "LowHidden", exported_kind: nil)
+    hidden.commit_signature(name: "LowHidden", type: base.sort(1))
+    hidden_env = hidden.async_env.add_decl_core(:axiom, name: "LowHidden", type: base.sort(1))
+    hidden.commit_check_env(hidden_env)
+    rows << "VIEW low-hidden #{hidden.main_env.contains_constant?('LowHidden')} #{hidden.main_env.set_exporting(true).contains_constant?('LowHidden')} #{!hidden.main_env.to_kernel_env.find_constant('LowHidden').nil?}"
+
     rows << "VIEW plain #{base.async_environment.set_exporting(true).exporting?}"
     rows
   ensure

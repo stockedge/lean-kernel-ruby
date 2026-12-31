@@ -266,6 +266,71 @@ class ExtensionTest < Minitest::Test
     gate&.close
   end
 
+  def test_low_level_add_const_async_publishes_arbitrary_export_kind_separately
+    base = MiniLean::Checker.new
+    env = base.async_environment(module_mode: true)
+    job = env.add_const_async(:axiom, name: "LowLevel", exported_kind: :definition)
+    assert_equal :axiom, job.main_env.find_async("LowLevel").kind
+    assert_equal :definition, job.main_env.set_exporting(true).find_async("LowLevel").kind
+
+    type = base.sort(1)
+    job.commit_signature(name: "LowLevel", type: type)
+    private_env = job.async_env.add_decl_core(:axiom, name: "LowLevel", type: type)
+    private_info = private_env.find_constant("LowLevel")
+    public_info = MiniLean::Environment::ConstantInfo.new(
+      name: "LowLevel", kind: :definition, levels: [], type: type,
+      value: base.sort(0), safety: :safe, details: { hint: :opaque }
+    )
+    job.commit_const(private_env, info: private_info, exported_info: public_info)
+    assert_equal :definition, job.exported_constant_info.kind
+    assert_equal :axiom, job.main_env.find_constant("LowLevel").kind
+    assert_equal :definition, job.main_env.set_exporting(true).find_constant("LowLevel").kind
+
+    job.commit_check_env(private_env)
+    assert_equal :axiom, job.main_env.to_kernel_env.find_constant("LowLevel").kind
+    assert_equal type, job.main_env.to_kernel_env.kernel_check(base.const("LowLevel"))
+    assert_equal private_info, job.commit_const(private_env, info: private_info, exported_info: public_info)
+  end
+
+  def test_low_level_export_signature_rejection_does_not_publish_a_partial_constant
+    base = MiniLean::Checker.new
+    env = base.async_environment(module_mode: true)
+    job = env.add_const_async(:axiom, name: "RetryExport", exported_kind: :recursor)
+    type = base.sort(1)
+    job.commit_signature(name: "RetryExport", type: type)
+    private_env = job.async_env.add_decl_core(:axiom, name: "RetryExport", type: type)
+    private_info = private_env.find_constant("RetryExport")
+    mismatch = MiniLean::Environment::ConstantInfo.new(
+      name: "RetryExport", kind: :definition, levels: [], type: base.sort(0),
+      value: base.sort(0), safety: :safe, details: {}
+    )
+
+    assert_raises(MiniLean::Error) do
+      job.commit_const(private_env, info: private_info, exported_info: mismatch)
+    end
+    public_pending = job.main_env.set_exporting(true).find_async("RetryExport")
+    assert public_pending.ready?(:signature)
+    refute public_pending.ready?(:constant)
+
+    valid = mismatch.dup
+    valid.type = type
+    job.commit_const(private_env, info: private_info, exported_info: valid)
+    assert_equal :definition, public_pending.constant_info.kind
+  end
+
+  def test_low_level_export_kinds_cover_every_constant_info_kind
+    base = MiniLean::Checker.new
+    kinds = %i[axiom definition theorem opaque quotient inductive constructor recursor]
+    kinds.each_with_index do |kind, index|
+      name = "ExportKind#{index}"
+      job = base.async_environment(module_mode: true).add_const_async(:axiom, name: name, exported_kind: kind)
+      assert_equal kind, job.main_env.set_exporting(true).find_async(name).kind
+    end
+    assert_raises(MiniLean::Error) do
+      base.async_environment.add_const_async(:axiom, name: "BadKind", exported_kind: :unknown)
+    end
+  end
+
   def test_mutable_inputs_cannot_change_saved_state
     data = { labels: [String.new("x")] }
     ext = MiniLean::EnvExtension.new(data, track_gen: true)

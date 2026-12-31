@@ -7,21 +7,34 @@ module MiniLean
     class Pending
       attr_reader :kind
 
-      def initialize(job, kind = job.kind)
+      def initialize(job, kind = job.kind, low_level: false, public_view: false)
         @job = job
         @kind = kind
+        @low_level = low_level
+        @public_view = public_view
       end
 
       def name = @job.name
       def signature = @job.signature
 
       def constant_info
+        if @low_level
+          return @job.constant_info unless @public_view
+          if kind == :axiom && @job.kind == :theorem
+            signature = @job.signature
+            return Environment::ConstantInfo.new(name: name, kind: :axiom, type: signature.type,
+                                                  levels: signature.levels, safety: :safe,
+                                                  details: {}.freeze).freeze
+          end
+          return @job.exported_constant_info
+        end
         return @job.constant_info if kind == @job.kind
 
         # 定理は必ず safe なので、型だけで公開用の公理を作れる。
         # 定義や opaque は本体側の安全性情報が届くまで待つ。
         # Lean.AddDecl は safe 以外の定義を unsafe 公理として公開する。
         # partial 定義も対象で、定理の公開公理は常に safe。
+        signature = @job.signature
         unsafe = @job.kind != :theorem && @job.constant_info.safety != :safe
         Environment::ConstantInfo.new(name: name, kind: :axiom, type: signature.type,
                                       levels: signature.levels, safety: unsafe ? :unsafe : :safe,
@@ -29,10 +42,66 @@ module MiniLean
       end
 
       def ready?(stage)
+        if @low_level
+          return @job.ready?(:signature) if @public_view && stage == :constant && kind == :axiom && @job.kind == :theorem
+          return @job.ready?(:exported_constant) if @public_view && stage == :constant
+        end
         if stage == :constant && kind == :axiom && @job.kind == :theorem
           return @job.ready?(:signature)
         end
         @job.ready?(stage)
+      end
+    end
+
+    # Lean.Environment.addConstAsync の戻り値に対応する段階的な登録結果。
+    # exported_kind は低水準 API のため ConstantInfo の全種類を受け取る。
+    class AddConstAsyncResult
+      attr_reader :main_env, :async_env, :name, :kind, :exported_kind
+
+      def initialize(job, main_env, exported_kind)
+        @job = job
+        @main_env = main_env
+        @async_env = job.worker
+        @name = job.name
+        @kind = job.kind
+        @exported_kind = exported_kind
+      end
+
+      def commit_signature(name:, type:, levels: [])
+        @job.commit_signature(name: name, type: type, levels: levels)
+      end
+
+      def exported_constant_info = @job.exported_constant_info
+
+      def commit_const(env, info: nil, exported_info: nil)
+        # 公開側の型情報を先に調べ、失敗したときは内部の完成情報をまだ公開しない。
+        # Lean 側も署名不一致では定数 promise を解決せず、署名段階だけを残す。
+        private_info = @job.validate_const(env, info: info)
+        public_info = exported_info || private_info
+        validate_exported_signature(private_info, public_info)
+        private_info = @job.commit_const(env, info: private_info)
+        @job.commit_exported_constant_info(public_info)
+        private_info
+      end
+
+      def commit_check_env(env)
+        @job.commit_check_env(env)
+        @job.commit_exported_constant_info(@job.constant_info) unless @job.ready?(:exported_constant)
+        @job.value
+      end
+
+      def fail_pending(error)
+        @job.fail_pending(error)
+      end
+
+      private
+
+      def validate_exported_signature(private_info, public_info)
+        unless public_info.is_a?(Environment::ConstantInfo) &&
+               public_info.name == private_info.name && public_info.levels == private_info.levels &&
+               Terms.expr_equal?(public_info.type, private_info.type)
+          raise Error, "exported constant has different signature"
+        end
       end
     end
 
@@ -100,13 +169,30 @@ module MiniLean
       branch
     end
 
+    # Lean の低水準 addConstAsync 相当。宣言の検査や commit は呼び出し側が行う。
+    # exported_kind は任意の ConstantInfo 種別で、公開情報は commit_const に渡せる。
+    def add_const_async(kind, name:, exported_kind: kind)
+      allowed_kinds = %i[axiom definition theorem opaque quotient inductive constructor recursor]
+      raise Error, "unknown declaration kind: #{kind}" unless allowed_kinds.include?(kind)
+      unless exported_kind.nil? || allowed_kinds.include?(exported_kind)
+        raise Error, "unknown exported kind: #{exported_kind}"
+      end
+      raise Error, "duplicate: #{name}" if @pending.key?(name) || @base.contains_constant?(name)
+
+      job = @base.begin_async_declaration(kind, name: name)
+      branch = dup
+      branch.send(:append, job, exported_kind, low_level: true)
+      AddConstAsyncResult.new(job, branch, exported_kind)
+    end
+
     private
 
     def visible_declarations = exporting? ? @public : @pending
 
-    def append(job, exported_kind)
-      @pending = @pending.merge(job.name => Pending.new(job)).freeze
-      @public = @public.merge(job.name => Pending.new(job, exported_kind)).freeze if exported_kind
+    def append(job, exported_kind, low_level: false)
+      @pending = @pending.merge(job.name => Pending.new(job, job.kind, low_level: low_level)).freeze
+      @public = @public.merge(job.name => Pending.new(job, exported_kind, low_level: low_level,
+                                                       public_view: low_level)).freeze if exported_kind
       @last = job
     end
   end

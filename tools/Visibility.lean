@@ -51,5 +51,49 @@ private def describe (env : Environment) (n : Name) : String :=
   addDecl partialDecl
   let afterAddDecl ← getEnv
   IO.println s!"VIEW addDecl-partial {describe afterAddDecl `PartialDecl} {describe (afterAddDecl.setExporting true) `PartialDecl}"
+  let low ← afterAddDecl.addConstAsync `LowLevelExport .axiom (exportedKind? := some .defn)
+  let lowSig : ConstantVal := {name := `LowLevelExport, levelParams := [], type := mkConst ``Nat}
+  low.commitSignature lowSig
+  let privateKind := (low.mainEnv.findAsync? `LowLevelExport).map (·.kind)
+  let publicKind := (low.mainEnv.setExporting true |>.findAsync? `LowLevelExport).map (·.kind)
+  let privateAxiom : AxiomVal := {name := `LowLevelExport, levelParams := [], type := mkConst ``Nat, isUnsafe := false}
+  let .ok lowChecked := low.asyncEnv.addDeclCore 0 10000 (.axiomDecl privateAxiom) none | throwError "LowLevelExport"
+  let publicDef : DefinitionVal := {name := `LowLevelExport, levelParams := [], type := mkConst ``Nat, value := mkConst ``Nat.zero, hints := .opaque, safety := .safe, all := [`LowLevelExport]}
+  let badPublicDef := {publicDef with type := mkConst ``True}
+  let badExportRejected ← try
+    low.commitConst lowChecked (info? := some (ConstantInfo.axiomInfo privateAxiom))
+      (exportedInfo? := some (ConstantInfo.defnInfo badPublicDef))
+    pure false
+  catch _ => pure true
+  low.commitConst lowChecked (info? := some (ConstantInfo.axiomInfo privateAxiom))
+    (exportedInfo? := some (ConstantInfo.defnInfo publicDef))
+  let privateInfo := low.mainEnv.find? `LowLevelExport
+  let publicInfo := (low.mainEnv.setExporting true).find? `LowLevelExport
+  low.commitCheckEnv lowChecked
+  let kernelInfo := low.mainEnv.toKernelEnv.find? `LowLevelExport
+  let duplicateCommitRejected ← try
+    low.commitConst lowChecked (info? := some (ConstantInfo.axiomInfo privateAxiom))
+      (exportedInfo? := some (ConstantInfo.defnInfo publicDef))
+    pure false
+  catch _ => pure true
+  IO.println s!"VIEW low-level {badExportRejected} {duplicateCommitRejected} {privateKind == some .axiom} {publicKind == some .defn} {privateInfo matches some (.axiomInfo _)} {publicInfo matches some (.defnInfo _)} {kernelInfo matches some (.axiomInfo _) }"
+  let exportedKinds : Array ConstantKind := #[.axiom, .defn, .thm, .opaque, .quot, .induct, .ctor, .recursor]
+  let lowNames : Array Name := #[`LowKind0, `LowKind1, `LowKind2, `LowKind3, `LowKind4, `LowKind5, `LowKind6, `LowKind7]
+  for (name, kind) in lowNames.zip exportedKinds do
+    let result ← afterAddDecl.addConstAsync name .axiom (exportedKind? := some kind)
+    let sig : ConstantVal := {name := name, levelParams := [], type := mkConst ``Nat}
+    result.commitSignature sig
+    let info : AxiomVal := {name := name, levelParams := [], type := mkConst ``Nat, isUnsafe := false}
+    let .ok done := result.asyncEnv.addDeclCore 0 10000 (.axiomDecl info) none | throwError "low kind"
+    result.commitConst done (info? := some (.axiomInfo info)) (exportedInfo? := some (.axiomInfo info))
+    result.commitCheckEnv done
+  IO.println "VIEW low-kinds true"
+  let lowHidden ← afterAddDecl.addConstAsync `LowHidden .axiom (exportedKind? := none)
+  let hiddenSig : ConstantVal := {name := `LowHidden, levelParams := [], type := mkSort .one}
+  lowHidden.commitSignature hiddenSig
+  let hiddenAxiom : AxiomVal := {name := `LowHidden, levelParams := [], type := mkSort .one, isUnsafe := false}
+  let .ok hiddenChecked := lowHidden.asyncEnv.addDeclCore 0 10000 (.axiomDecl hiddenAxiom) none | throwError "LowHidden"
+  lowHidden.commitCheckEnv hiddenChecked
+  IO.println s!"VIEW low-hidden {lowHidden.mainEnv.contains `LowHidden} {(lowHidden.mainEnv.setExporting true).contains `LowHidden} {(lowHidden.mainEnv.toKernelEnv.find? `LowHidden).isSome}"
   let plain ← mkEmptyEnvironment
   IO.println s!"VIEW plain {(plain.setExporting true).isExporting}"
