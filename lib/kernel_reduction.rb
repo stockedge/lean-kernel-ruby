@@ -97,12 +97,12 @@ module MiniLean
     end
 
     def core_application(term, ctx, cheap_rec, cheap_proj)
-        @comparisons.core_head(term, ctx, cheap_proj, cheap_rec: cheap_rec) do
+      @comparisons.core_head(term, ctx, cheap_proj, cheap_rec: cheap_rec) do
         head, args = spine(term)
         fn = core_child(head, ctx, cheap_proj, cheap_rec: cheap_rec)
         if fn.first == "lam"
           core_child(beta_apply(fn, args), ctx, cheap_proj, cheap_rec: cheap_rec)
-        elsif !@comparisons.same_syntax?(fn, head)
+        elsif !@comparisons.alpha_equal?(fn, head)
           core_child(app(fn, *args), ctx, cheap_proj, cheap_rec: cheap_rec)
         else
           # 公式版は再帰子そのものと、簡約できない適用をこの表に入れない。

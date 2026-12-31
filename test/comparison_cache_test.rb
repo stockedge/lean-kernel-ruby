@@ -57,6 +57,30 @@ class ComparisonCacheTest < Minitest::Test
     end
   end
 
+  def test_cached_alpha_renamed_head_does_not_count_as_reduction_progress
+    checker = MiniLean::Checker.new
+    head = proj("Stuck", 0, lam(sort(1), var(0), name: "x"))
+    renamed_head = proj("Stuck", 0, lam(sort(1), var(0), name: "y"))
+    term = app(head, nat(0))
+    refute MiniLean::Terms.expr_equal?(head, renamed_head)
+    assert MiniLean::Terms.expr_eqv?(head, renamed_head)
+
+    result = checker.send(:with_comparisons) do |cache|
+      cache.core_head(head, [], false) { renamed_head }
+      checker.send(:core_child, term, [], false)
+    end
+    assert_equal term, result
+
+    distinct_head = proj("Other", 0, lam(sort(1), var(0), name: "x"))
+    changed_term = app(head, nat(0))
+    changed = checker.send(:with_comparisons) do |cache|
+      cache.core_head(head, [], false) { distinct_head }
+      cache.core_head(distinct_head, [], false) { distinct_head }
+      checker.send(:core_child, changed_term, [], false)
+    end
+    assert_equal app(distinct_head, nat(0)), changed
+  end
+
   def test_first_entry_at_each_height_needs_no_variable_renumbering
     cache = MiniLean::ComparisonCache.new
     def cache.shift(*) = raise("unexpected renumbering")

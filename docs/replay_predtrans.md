@@ -1,21 +1,30 @@
-# PredTrans replay と循環検出の調査
+# PredTrans の再検査と循環判定
 
-Std replay 23105a0 では `Lean.Order.PredTrans.instLawfulMonad` が `cyclic head reduction` で失敗した。旧実装を `git show 23105a0:lib/kernel_reduction.rb` で確認すると、`cheap_rec` はないが `cheap_proj` はある。したがって mode の欠落は調査候補だが、これだけでは再現原因と確定できない。
+Std の再検査では `Lean.Order.PredTrans.instLawfulMonad` が「循環した簡約」として失敗した。対象となったのは `Lean.Order.PredTrans.0` の射影で、局所文脈の深さは 17、文脈をさかのぼった段数は 0 だった。再現時に重なった二つの式は構造上は異なっていたが、束縛変数名だけが違い、α 同値だった。
 
-独立したキャッシュ回帰テストでは、同じ項・文脈を異なる reduction mode で再入でき、同じ mode の再入は循環として拒否される。これは key の意味を検証するテストで、Std 宣言の失敗を再現した証拠ではない。
+原因は、適用式の関数部を更新するかどうかの判定に、束縛変数名まで比較する構造比較を使っていたことだった。`core_frame` の循環検出と `core_head` のキャッシュでは束縛変数名を無視するため、名前だけ変わった関数部を更新と誤認すると、再構築した式が外側の式と同じ循環キーに戻る。関数部が α 同値なら進展していないと判定するよう修正した。α 同値でない関数部は引き続き再構築する。
+
+Lean 4.37.1 の根拠は `src/kernel/type_checker.cpp:513` の `f == f0` 判定、`src/kernel/expr_eq_fn.h:15` の `operator==`、および `src/kernel/expr_eq_fn.cpp:88-92,111-112` の比較実装である。`operator==` は `is_equal` を呼び、`is_equal` は `expr_eq_fn<false>` を使う。この比較では λ と Π の束縛名・束縛情報を比較しない。Ruby 側も同じ意味になるよう `alpha_equal?` で進展を判定する。
 
 ```text
-core_child(term, context, cheap_proj)
-  └─ cycle guard
-       キー = term + context + cheap_proj (+ cheap_rec)
-          ├─ 同じ term/context、異なる mode → 別の計算経路として許可
-          └─ 同じ term/context/mode → 再帰循環として拒否
+適用式の関数部を簡約
+  ├─ λ になった                 → β 簡約
+  ├─ 元の関数部と α 同値        → 進展なし。元の式を返す
+  └─ α 同値でない関数部になった → 適用式を再構築して続ける
 ```
 
-以前の guard は term と context だけでキーを作っていた。そのため `cheap_proj` / `cheap_rec` の切り替わりによる再入を区別できなかった。`core_frame` は両 mode をキーに含め、同じ mode の循環検出は維持する。公式 Lean は `whnf_core` の cache table 自体を共有するため、通常の簡約結果のキャッシュ方式は変更していない。PredTrans の根本原因は、対象宣言の focused replay が成功した後に判断する。
+循環検出キーに簡約モードのフラグを含める回帰テストもある。同じ式・文脈でも異なるモードなら別の計算として扱い、同一モードでの再入は循環として検出する。この修正は今回の PredTrans 失敗とは独立している。
 
-Focused regression:
+依存宣言 98 件を新しい checker で依存関係検査付きで再検査した結果、欠落依存は 0 件で、対象宣言を含めて通過した。内訳は `checked` 74 件、`generated` 19 件、`primitive` 3 件、`assumed` 2 件。
+
+公開コマンドでの再検査:
 
 ```powershell
-ruby -Itest test/comparison_cache_test.rb --name '/core_cycle_guard_distinguishes_cheap_reduction_modes/'
+ruby tools/module_replay.rb Std --steps=2000000 --only=Lean.Order.PredTrans.instLawfulMonad
+```
+
+回帰テスト:
+
+```powershell
+ruby -Itest test/comparison_cache_test.rb --name '/cached_alpha_renamed_head_does_not_count_as_reduction_progress|core_cycle_guard_distinguishes_cheap_reduction_modes/'
 ```
