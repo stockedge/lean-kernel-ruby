@@ -3,6 +3,7 @@
 require "minitest/autorun"
 require_relative "../tools/local_context_parity_probe"
 require_relative "../tools/local_context_slots_probe"
+require_relative "../tools/local_context_native_probe"
 
 class LocalContextParityTest < Minitest::Test
   def test_local_context_kernel_results
@@ -48,5 +49,49 @@ class LocalContextParityTest < Minitest::Test
     context = MiniLean::Context::LocalContext.empty
     assert_raises(IndexError) { context.get_at?(-1) }
     assert_raises(IndexError) { context.get_at?(0) }
+  end
+
+  def test_binding_metadata_and_empty_fvar_lists
+    type = ["const", "Nat"]
+    binder_names = { default: "default", implicit: "implicit", :strictImplicit => "strictImplicit",
+                     :instImplicit => "instImplicit" }
+    binder_names.each do |info, term_name|
+      fvar = ["fvar", :x]
+      context = MiniLean::Context::LocalContext.empty.mk_local_decl(fvar, "shown", type, binder_info: info)
+      declaration = context.get!(:x)
+      assert_equal info, declaration.binder_info
+      stored_info = term_name
+      [context.mk_lambda([fvar], fvar), context.mk_pi([fvar], fvar)].each do |term|
+        stored_info.nil? ? assert_nil(term[4]) : assert_equal(stored_info, term[4])
+      end
+    end
+    body = ["const", "Nat.zero"]
+    empty = MiniLean::Context::LocalContext.empty
+    assert_equal body, empty.mk_lambda([], body)
+    assert_equal body, empty.mk_pi([], body)
+
+    type_id = ["fvar", :type]
+    value_id = ["fvar", :value]
+    dependent = empty.mk_local_decl(type_id, "T", type).mk_local_decl(value_id, "x", type_id)
+    assert_equal ["lam", type, ["lam", ["var", 0], ["var", 0], "x", "default"], "T", "default"],
+      dependent.mk_lambda([type_id, value_id], value_id)
+  end
+
+  def test_direct_cpp_local_ctx_header_probe
+    binary = File.expand_path("../tmp/local_context_native.exe", __dir__)
+    skip "build tools/local_context_native_probe.rb first" unless File.file?(binary)
+
+    assert_output(/LocalContext C\+\+\/Ruby matched: 15 rows; C\+\+ internal Rec marker is outside Lean Expr.BinderInfo/) do
+      LocalContextNativeProbe.compare!(binary: binary)
+    end
+  end
+
+  def test_internal_rec_marker_is_outside_ruby_expr_binder_info
+    context = MiniLean::Context::LocalContext.empty.mk_local_decl(
+      :rec, "rec", ["const", "Nat"], binder_info: :rec
+    )
+    fvar = ["fvar", :rec]
+    assert_raises(MiniLean::Error) { context.mk_lambda([fvar], fvar) }
+    assert_raises(MiniLean::Error) { context.mk_pi([fvar], fvar) }
   end
 end

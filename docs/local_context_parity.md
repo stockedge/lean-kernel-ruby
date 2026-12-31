@@ -70,3 +70,29 @@ flowchart LR
 `ruby tools/local_context_parity_probe.rb` は `tools/LocalContextParity.lean` の `Kernel.check`、`Kernel.whnf`、`Kernel.isDefEqGuarded` の結果を Ruby と照合します。重複する表示名、匿名・内部 ID、文脈外の変数、通常・`nondep` let、依存 let、局所変数上の射影と不正な射影を扱います。固定期待値の回帰は `ruby test/local_context_parity_test.rb` です。
 
 `ruby tools/local_context_slots_probe.rb` は Lean 4.37.1 の LocalContext と Ruby を17行で照合します。位置の欠番、末尾の詰め戻し、番号を再利用しないこと、同じ表示名、重複 ID の前提外の挙動、let の可視性、mkForall / mkLambda に対応する束縛項の構築、補助宣言名、名前変更と未使用名、単一・一括の宣言更新、macro scope を含む構造化名を確認します。名前比較は Lean と Ruby の Name 木の各成分を直接出力して行い、context A から B へ切り替えるときの既存 scope 番号も照合します。`_@` や `_hyg` を含む通常の文字列成分が、予約成分と取り違えられないことも確認します。検査環境へ変換した後に kernel_check と kernel_whnf でも使えることを確認します。
+
+### C++ `local_ctx` の宣言 accessor と束縛構築
+
+```mermaid
+flowchart LR
+  A[local_ctx.mk_local_decl] --> B[local_decl の index / ID / 表示名 / 型 / value / binderInfo]
+  B --> C[mk_ref と find / get / get_type]
+  B --> D[mk_lambda / mk_pi]
+  D --> E[名前 / domain / body / binderInfo を照合]
+  F[空の fvar 配列] --> G[本文をそのまま返す]
+```
+
+`ruby tools/local_context_native_probe.rb` は Lean 4.37.1 C++ `kernel::local_ctx` を直接呼び、15個の公開相当ケースを Ruby と比べます。宣言 accessor と `mk_ref`、名前・fvar による lookup、let value、lambda / forall の binder metadata、未使用 let の除去、空の束縛リスト、複数 binder の依存順を確認します。binder info は default / implicit / strict implicit / instance implicit の4種を確認します。Native wrapper は `kernel/local_ctx.h` を include して同じ関数を呼び、Ruby の結果と固定ラベルごとに比較します。
+
+別の16番目の確認では C++ `binder_info::Rec` が `local_decl.get_info()` から lambda / forall に保持されます。Lean 4.37.1 の公開 `Lean.Expr.BinderInfo` は default / implicit / strictImplicit / instImplicit の4 constructor だけで、C++ `Rec` に対応する constructor はありません（[`Lean/Expr.lean`](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/Lean/Expr.lean#L80-L89)、[`kernel/expr.h`](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel/expr.h#L27-L40)）。そのため Ruby 側も公開式形式の binder info を4種に保ち、C++ 専用の `Rec` は表現しません。この差は `local_ctx.h` の C++ API 固有です。
+
+初回は Lean 4.37.1 のソースと libc++ header を指定して wrapper を作ります。
+
+```powershell
+./tools/build_local_context_native.ps1 `
+  -LeanSourceRoot "<Lean 4.37.1 source root>" `
+  -LibcxxInclude "<libc++ include directory>"
+ruby tools/local_context_native_probe.rb
+```
+
+この比較では低水準 C++ `local_ctx` の明示 FVarId 版を対象にします。`name_generator` convenience overload、buffer / initializer-list forwarding overload と C++ exception の文言はこの固定行列に含めません。

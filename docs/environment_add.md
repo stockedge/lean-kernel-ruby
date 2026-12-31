@@ -28,6 +28,35 @@ ruby test/environment_add_test.rb
 
 公式ソース: [`environment.h`](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel/environment.h#L65-L98)、[`environment.cpp`](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel/environment.cpp#L148-L154)、[`environment::add(declaration)`](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel/environment.cpp#L275-L284)、[`Lean.Environment.add`](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/Lean/Environment.lean#L350-L352)、[`ConstMap.insert`](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/Lean/ConstMap.lean#L77-L80)、[`ConstantInfo` の8種類](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/Lean/Declaration.lean#L405-L415)。
 
+## C++ の `add(constant_info)` 直接比較
+
+`environment_add_probe.rb` は Lean の `ConstMap.insert` を Ruby と比較する。別に [`declaration_add_native.cpp`](../tools/declaration_add_native.cpp) の C++ 橋渡しから、private な `environment::add(constant_info)` が呼ぶ `lean_environment_add` を直接実行する。8種の既存情報が追加後に名前で見つかり、同じ情報を保つことを Ruby と照合する。型の妥当でない axiom / definition 情報については Ruby の未検査追加と保存を別に確認する。C++ の overload は [`environment.h:67`](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel/environment.h#L67) で private、追加実装は [`environment.cpp:148-154`](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel/environment.cpp#L148-L154) にある。
+
+native 橋渡しは Lean 側の `@&` 引数を C++ の借用参照として受け取る。`object_ref::to_obj_arg()` が参照数を増やした値を `lean_environment_add` に渡し、返された新しい環境を Lean 側で受け取る。この所有権の受け渡しを守らないと、環境中の `ConstantInfo` を後で読む時に `lean_ctor_get` の範囲検査に失敗する。根拠は [`object_ref.h:20-21`](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/runtime/object_ref.h#L20-L21) と [`environment.cpp:152-154`](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel/environment.cpp#L152-L154)。
+
+```mermaid
+flowchart LR
+  A[Lean Kernel.Environment と ConstantInfo] --> B[C++ が使う lean_environment_add]
+  B --> C[追加後に名前で検索]
+  C --> D{保存された情報が入力と同一?}
+  D -->|はい| E[成功を返す]
+  D -->|いいえ| F[比較失敗]
+  G[Ruby add_constant_info] --> H[8種を追加]
+  H --> I[名前検索と情報全体を比較]
+  G --> K[型の妥当でない2件も追加]
+  K --> L[保存結果を確認]
+  E --> J[Ruby の結果と照合]
+  I --> J
+```
+
+```powershell
+.\tools\build_declaration_add_native.ps1 -LeanSourceRoot (Join-Path $env:TEMP 'lean4-v4.37.1-typechecker-src') -LibcxxInclude (Join-Path $env:TEMP 'llvm-23.1.3-libcxx-headers/libcxx/include')
+ruby tools/constant_info_add_probe.rb
+ruby -Itest test/constant_info_add_test.rb
+```
+
+`test/constant_info_add_test.rb` は通常のテスト実行で Ruby 側の8種と、型が妥当でない2件の保存を確認する。C++ と Ruby の8種を比較するテストは、`MINILEAN_NATIVE_PROBES=1` を設定したときだけ実行する。
+
 ## 再登録後の計算
 
 定数情報を map に入れただけでは、射影・η簡約・再帰子・商型の計算に必要な補助情報までは作られません。Ruby 側は帰納型と構成子の情報から補助表を組み直します。構造体の射影とη展開は「添字なし・再帰なし・構成子が一つ」で、対応する構成子情報もそろった場合だけ有効にします。複数構成子の型や構成子を axiom に置き換えた型には、古い射影やη規則を残しません。再帰子情報は、家族・構成子・再帰子のどの順で届いても再構築します。

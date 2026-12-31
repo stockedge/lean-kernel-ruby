@@ -7,6 +7,8 @@
 #include "runtime/alloc.h"
 #include "runtime/interrupt.h"
 
+extern "C" lean::object * lean_environment_add(lean::b_obj_arg env, lean::b_obj_arg info);
+
 extern "C" uint8_t lean_ruby_add_decl_with_limits(
     b_lean_obj_arg env_obj, b_lean_obj_arg decl_obj, size_t max_heartbeats, b_lean_obj_arg cancel_opt) {
     lean::environment env(env_obj, true);
@@ -31,4 +33,11 @@ extern "C" uint8_t lean_ruby_add_decl_with_limits(
     } catch (...) {
         std::terminate();
     }
+}
+
+extern "C" lean::object * lean_ruby_add_constant_info(
+    b_lean_obj_arg env_obj, b_lean_obj_arg info_obj) {
+    lean::environment env(env_obj, true);
+    lean::constant_info info(info_obj, true);
+    return lean_environment_add(env.to_obj_arg(), info.to_obj_arg());
 }

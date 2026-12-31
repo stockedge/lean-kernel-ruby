@@ -5,6 +5,9 @@ open Lean
 opaque addDeclWithLimits (env : @& Kernel.Environment) (decl : @& Declaration) (maxHeartbeats : USize)
   (cancelTk? : @& Option IO.CancelToken) : UInt8
 
+@[extern "lean_ruby_add_constant_info"]
+opaque addConstantInfoNative (env : @& Kernel.Environment) (info : @& ConstantInfo) : Kernel.Environment
+
 private def emit (label : String) (status : UInt8) : IO Unit := do
   IO.println s!"DECL_NATIVE {label} {status.toNat}"
 
@@ -23,10 +26,42 @@ private def mkOpaqueDecl (name : Name) (type value : Expr) : Declaration :=
 private def partialDefinition (name : Name) (type value : Expr) : DefinitionVal :=
   { name, levelParams := [], type, value, hints := .regular 0, safety := .partial, all := [name] }
 
+private def withName : ConstantInfo → Name → ConstantInfo
+  | .axiomInfo v, n => .axiomInfo { v with name := n }
+  | .defnInfo v, n => .defnInfo { v with name := n }
+  | .thmInfo v, n => .thmInfo { v with name := n }
+  | .opaqueInfo v, n => .opaqueInfo { v with name := n }
+  | .quotInfo v, n => .quotInfo { v with name := n }
+  | .inductInfo v, n => .inductInfo { v with name := n }
+  | .ctorInfo v, n => .ctorInfo { v with name := n }
+  | .recInfo v, n => .recInfo { v with name := n }
+
+private def infoRows (env : Kernel.Environment) : IO Unit := do
+  let kinds : List (String × (ConstantInfo → Bool)) := [
+    ("axiom", fun | .axiomInfo _ => true | _ => false),
+    ("definition", fun | .defnInfo _ => true | _ => false),
+    ("theorem", fun | .thmInfo _ => true | _ => false),
+    ("opaque", fun | .opaqueInfo _ => true | _ => false),
+    ("quotient", fun | .quotInfo _ => true | _ => false),
+    ("inductive", fun | .inductInfo _ => true | _ => false),
+    ("constructor", fun | .ctorInfo _ => true | _ => false),
+    ("recursor", fun | .recInfo _ => true | _ => false)
+  ]
+  for (label, isKind) in kinds do
+    let some (_, info) := env.constants.toList.find? (fun (_, info) => isKind info)
+      | throw <| IO.userError s!"Lean environment has no {label} constant"
+    let fresh := withName info (Name.str `NativeInfo label)
+    let extended := addConstantInfoNative env fresh
+    let stored := extended.constants.find? fresh.name
+    IO.println s!"INFOADD {label} {if stored == some fresh then 1 else 0}"
+
 unsafe def main : IO Unit := do
   initSearchPath (← findSysroot)
   let env ← importModules #[{ module := `Lean }] {}
   let kenv := env.toKernelEnv
+  infoRows kenv
+  if (← IO.getEnv "MINILEAN_INFO_ONLY") == some "1" then
+    return
   let nat := mkConst ``Nat
   let proposition := mkAppN (mkConst ``Eq [Level.succ Level.zero]) #[nat, mkConst ``Nat.zero, mkConst ``Nat.zero]
   let sort0 := mkSort Level.zero
