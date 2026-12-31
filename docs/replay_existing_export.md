@@ -40,10 +40,27 @@ ruby tools/module_replay.rb `
 
 全体モードは `ModuleReplay.run` を export 内の全宣言から開始し、結果名が統合後の宣言名と一致すること、各結果が `checked` / `generated` / `primitive` / `assumed` のいずれかであることを確認します。同じ名前が複数モジュールから届く場合は通常の競合解決で一つの宣言にまとめるため、全体結果の件数は JSONL の物理行数でなく、統合後の異なる宣言名の数です。結果 JSON は宣言名をキーに、状態と付加情報を配列で保存します。その後、通常の全体再検査と同じ公理名、宣言の出所、補助名、公開 view、recursor 規則数を検証します。1件でも宣言名が欠けるか、`failed` / `blocked` / `missing` / `cycle` など許可外の結果になれば終了コードは成功になりません。全体結果は `replay.json`、進捗は `progress.jsonl` に保存します。大きな Std export での `--all` 実行はこの手順では起動していません。
 
+選ぶ宣言名を複数渡す場合は `--only-file=PATH` を使えます。UTF-8 のテキストで、1行に宣言名を一つだけ書きます。改行は LF / CRLF のどちらも使え、最後の改行は任意です。名前の文字列はそのまま扱うため、アポストロフィや日本語を含む名前もシェルの引数引用なしで渡せます。
+
+```text
+O'Brien.theorem
+Unicode.雪の補題
+```
+
+```powershell
+ruby tools/module_replay.rb `
+  --from-export="<既存 export のパス>/modules.jsonl" `
+  --steps=2000000 `
+  --only-file="<宣言名一覧のパス>/roots.txt" `
+  Std
+```
+
+空ファイル、空行、重複名、BOM 付き UTF-8、不正な UTF-8、存在しないファイルは、export の読み込みや replay を始める前にエラーになります。行の前後に空白を足しても名前の一部として保持するため、宣言が見つからなければ unknown declaration として失敗します。`--only` と `--only-file` は同時に指定できません。`--from-export` と使う場合は `--steps` も明示してください。
+
 入力の確認範囲も区別します。`ModuleExport.read` は `modules.jsonl` の SHA-256 と `.header` に記録された `EXPORTED` 行数を照合します。ヘッダーを残したままファイルを改行位置で切り詰めても、digest または行数が合わず読み込みに失敗します。`--all` の結果名検査は、この読み込み済み artifact に載った宣言をすべて処理したことを確認します。artifact と `.header` の両方を別の短い内容に合わせて作り直した場合に、元の Lean module にあった宣言の欠落まで判定する独立の署名や既知の完全件数はありません。したがって「全体」は入力 artifact に記録された範囲を指し、元の module 全体との独立した完全性証明ではありません。
 
 このモードでは module target、`--only` root、`--steps` を明示します。source export は読み取りだけです。replay の記録は現在の checkout 内 `tmp/replay-existing/Std/` に書き、source export がその出力先に置かれている場合は停止します。選択した root が export にない場合は、宣言を検査する前に報告します。
 
 `selected-progress.jsonl` は訪れた宣言ごとの進捗、`selected.json` は `checked` / `generated` / `primitive` / `assumed` / `failed` / `blocked` の結果を保持します。失敗時は端末にも `failed` と依存による `blocked` の理由を個別に表示します。
 
-`test/module_replay_test.rb` の `test_existing_export_read_is_read_only_and_checks_target_header` は一件の小さな fixture を一時ディレクトリに作り、`ModuleExport.read`、metadata 比較、target 検証、単一の `--only` CLI 引数、source と header の不変を確認します。`test_from_export_all_replays_every_exported_declaration` は小さな fixture 全体を `--all` で再検査し、宣言名、結果の形、改行位置で切った prefix の拒否、source の不変を確認します。Std や Init の大きな export はこれらのテストでは開きません。
+`test/module_replay_test.rb` は小さな fixture だけを使います。`test_existing_export_read_is_read_only_and_checks_target_header` は単一 `--only` 引数、`test_only_file_preserves_apostrophes_and_unicode_through_cli` はアポストロフィと日本語を含む一覧ファイルおよび CRLF、`test_only_file_rejects_missing_empty_invalid_and_duplicate_inputs` は不完全な一覧を確認します。`test_from_export_all_replays_every_exported_declaration` は全体結果の形と改行位置で切った prefix の拒否を確認します。いずれも source export を変更せず、Std や Init の大きな export は開きません。

@@ -151,6 +151,25 @@ class ModuleReplay
     output
   end
 
+  # --only-file is a UTF-8, one-declaration-name-per-line input. Keep every
+  # name byte-for-byte after newline removal so quotes and Unicode survive argv.
+  def self.read_only_roots(path)
+    source = File.expand_path(path)
+    raise ArgumentError, "--only-file does not exist: #{source}" unless File.file?(source)
+
+    contents = File.binread(source).force_encoding(Encoding::UTF_8)
+    raise ArgumentError, "--only-file must be valid UTF-8: #{source}" unless contents.valid_encoding?
+    raise ArgumentError, "--only-file is empty: #{source}" if contents.empty?
+    raise ArgumentError, "--only-file must not start with a UTF-8 BOM: #{source}" if contents.start_with?("\uFEFF")
+
+    roots = contents.lines(chomp: true)
+    raise ArgumentError, "--only-file contains no declaration names: #{source}" if roots.empty?
+    raise ArgumentError, "--only-file contains a blank line: #{source}" if roots.any? { |name| name.strip.empty? }
+    raise ArgumentError, "--only-file contains duplicate declaration names: #{source}" unless roots.uniq.size == roots.size
+
+    roots
+  end
+
   def self.validate_replay_output_file(path)
     raise "refusing symlink replay output: #{path}" if File.symlink?(path)
     raise "replay output is not a regular file: #{path}" if File.exist?(path) && !File.file?(path)
@@ -430,12 +449,14 @@ if $PROGRAM_NAME == __FILE__
   steps = ModuleReplay::DEFAULT_STEPS
   steps_supplied = false
   roots = []
+  only_file = nil
   from_export = nil
   all = false
   variants = negative = inductives = false
   OptionParser.new do |options|
     options.on("--steps=N", Integer) { |n| steps = n; steps_supplied = true }
     options.on("--only=NAME", String) { |name| roots << name }
+    options.on("--only-file=PATH", String) { |path| only_file = path }
     options.on("--from-export=PATH", String) { |path| from_export = path }
     options.on("--all") { all = true }
     options.on("--variants") { variants = true }
@@ -443,11 +464,19 @@ if $PROGRAM_NAME == __FILE__
     options.on("--negative") { negative = true }
   end.parse!
   abort "expected positive --steps" unless steps.positive?
-  abort "choose one mode" if [negative, variants, inductives, !roots.empty?, all].count(true) > 1
+  abort "choose one mode" if [negative, variants, inductives, !roots.empty?, !only_file.nil?, all].count(true) > 1
+  if only_file
+    begin
+      roots = ModuleReplay.read_only_roots(only_file)
+    rescue ArgumentError, SystemCallError => e
+      abort e.message
+    end
+  end
+  abort "duplicate selected roots" unless roots.uniq.size == roots.size
   targets = ARGV
   if from_export
     abort "--from-export requires an explicit module target" unless targets.size == 1
-    abort "--from-export requires either --only=NAME or --all" if roots.empty? && !all
+    abort "--from-export requires --only=NAME, --only-file=PATH or --all" if roots.empty? && !all
     abort "--from-export requires an explicit --steps=N" unless steps_supplied
   elsif all
     abort "--all requires --from-export"

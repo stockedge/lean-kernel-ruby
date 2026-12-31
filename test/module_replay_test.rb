@@ -364,6 +364,82 @@ class ModuleReplayTest < Minitest::Test
     end
   end
 
+  def test_only_file_preserves_apostrophes_and_unicode_through_cli
+    target = "Init.NamedFixture#{Process.pid}#{object_id}"
+    names = ["O'Brien", "雪宇宙"]
+    entries = names.map do |name|
+      [target, row(name, "axiom", sort(1)).merge(
+        "nodes" => [], "unsafe" => false, "partial" => false, "details" => {},
+        "visibility" => "axiom", "origin" => 0, "importedOrigin" => 0
+      )]
+    end
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "modules.jsonl")
+      only_path = File.join(directory, "roots.txt")
+      header = <<~HEADER
+        MODULES #{JSON.generate([target])}
+        ROOTS #{JSON.generate([[target, [true, [false, false]]]])}
+        EFFECTIVE #{JSON.generate([[target, [true, false]]])}
+        IMODULES #{JSON.generate([target])}
+        EDGES #{JSON.generate([target, []])}
+        SURFACE #{JSON.generate([target, names.map { |name| [name, "axiom"] }])}
+        EXPORTED #{entries.size}
+      HEADER
+      File.binwrite(path, entries.map { |source, entry| JSON.generate([source, entry]) }.join("\n") + "\n")
+      ModuleExport.save_header(path, header)
+      File.binwrite(only_path, names.join("\r\n") + "\r\n")
+      assert_equal names, ModuleReplay.read_only_roots(only_path)
+
+      project = File.expand_path("..", __dir__)
+      output_dir = File.join(project, "tmp", "replay-existing", target)
+      refute Dir.exist?(output_dir)
+      begin
+        stdout, stderr, status = Open3.capture3(
+          RbConfig.ruby, File.join(project, "tools", "module_replay.rb"),
+          "--from-export=#{path}", "--steps=2000000", "--only-file=#{only_path}", target,
+          chdir: project
+        )
+        assert status.success?, "#{stdout}\n#{stderr}"
+        assert_includes stdout, "PARTIAL 2 selected declarations and dependencies"
+        result = JSON.parse(File.read(File.join(output_dir, "selected.json")))
+        assert_equal names.sort, result.keys.sort
+        assert result.values.all? { |status, _detail| status == "assumed" }
+      ensure
+        FileUtils.remove_entry(output_dir) if Dir.exist?(output_dir)
+      end
+    end
+  end
+
+  def test_only_file_rejects_missing_empty_invalid_and_duplicate_inputs
+    Dir.mktmpdir do |directory|
+      missing = File.join(directory, "missing.txt")
+      error = assert_raises(ArgumentError) { ModuleReplay.read_only_roots(missing) }
+      assert_match "does not exist", error.message
+
+      path = File.join(directory, "roots.txt")
+      File.binwrite(path, "")
+      assert_match "is empty", assert_raises(ArgumentError) { ModuleReplay.read_only_roots(path) }.message
+      File.binwrite(path, "A\n\nB\n")
+      assert_match "blank line", assert_raises(ArgumentError) { ModuleReplay.read_only_roots(path) }.message
+      File.binwrite(path, "A\nA\n")
+      assert_match "duplicate", assert_raises(ArgumentError) { ModuleReplay.read_only_roots(path) }.message
+      File.binwrite(path, "A\n\xFF".b)
+      assert_match "valid UTF-8", assert_raises(ArgumentError) { ModuleReplay.read_only_roots(path) }.message
+      File.binwrite(path, "\xEF\xBB\xBFA\n".b)
+      assert_match "BOM", assert_raises(ArgumentError) { ModuleReplay.read_only_roots(path) }.message
+
+      project = File.expand_path("..", __dir__)
+      script = File.join(project, "tools", "module_replay.rb")
+      _stdout, stderr, status = Open3.capture3(RbConfig.ruby, script, "--only-file=#{missing}", chdir: project)
+      refute status.success?
+      assert_includes stderr, "does not exist"
+      File.binwrite(path, "")
+      _stdout, stderr, status = Open3.capture3(RbConfig.ruby, script, "--only-file=#{path}", chdir: project)
+      refute status.success?
+      assert_includes stderr, "is empty"
+    end
+  end
+
   def test_checked_environment_rejects_inconsistent_module_indices
     entry = row("A", "axiom", sort(1)).merge("unsafe" => false, "partial" => false,
                                            "details" => {}, "origin" => 1)
