@@ -57,4 +57,55 @@ class LevelHelpersTest < Minitest::Test
     refute levels.is_lt?([:max, :u, :v], [:max, :u, :v])
   end
 
+  def test_public_predicate_helpers_match_level_kind_semantics
+    levels = MiniLean::Levels
+    assert levels.is_one?(1)
+    assert levels.is_one?([:succ, 0])
+    refute levels.is_one?([:max, 1, 0])
+    assert levels.has_param?([:imax, :u, [:succ, :v]])
+    assert levels.has_param?([:imax, :u, 0]) # raw tree still contains the left parameter
+    assert levels.has_mvar?([:imax, :u, [:mvar, "hole"]])
+    refute levels.has_param?([:mvar, "hole"])
+    assert levels.is_not_zero?([:imax, :u, [:succ, 0]])
+    refute levels.is_not_zero?([:imax, :u, 0])
+  end
+
+  def test_geq_direction_and_imax_rules
+    levels = MiniLean::Levels
+    assert levels.is_geq?([:succ, :u], :u)
+    refute levels.is_geq?(:u, [:succ, :u])
+    assert levels.is_geq?([:max, :u, :v], :u)
+    assert levels.is_geq?([:imax, :u, :v], :v)
+    refute levels.is_geq?(:u, [:imax, :u, :v])
+    assert levels.is_geq_core?(levels.normal([:max, :u, :v]), :u)
+  end
+
+  def test_update_lparams_traversal_and_callback_replacement_helpers
+    levels = MiniLean::Levels
+    assert_equal [:succ, :v], levels.update_succ([:succ, :u], :v)
+    assert_equal :v, levels.update_max([:max, :u, :v], 0, :v)
+    assert_equal %i[u v], levels.lparams_to_levels(%i[u v])
+
+    tree = [:max, [:max, :u, :v], [:succ, :w]]
+    visited = []
+    levels.for_each_level(tree) do |part|
+      visited << part
+      !part.equal?(tree[1])
+    end
+    assert_equal [tree, tree[1], tree[2], :w], visited
+
+    replaced = levels.replace_level_with([:max, :u, [:succ, :u]]) do |part|
+      part == :u ? [:succ, :v] : nil
+    end
+    assert_equal [:succ, [:succ, :v]], replaced
+
+    shared = [:max, :u, :u]
+    visits = []
+    levels.replace_level_with(shared) do |part|
+      visits << part
+      part == :u ? :v : nil
+    end
+    assert_equal [shared, :u, :u], visits
+  end
+
 end

@@ -88,6 +88,103 @@ module MiniLean
       false
     end
 
+    # level.h の has_param / is_not_zero / is_one を Ruby の level 表現で公開する。
+    # 明示数は Integer に畳むが、手で作られた succ zero も同じ一として扱う。
+    def has_param?(level) = !params(level).empty?
+    def is_not_zero?(level) = positive?(level)
+    def is_one?(level)
+      level == 1 || (level.is_a?(Array) && level.length == 2 && level[0] == :succ && level[1] == 0)
+    end
+
+    # C++ の update_* は子が同じオブジェクトなら元の節を返す。
+    # 変更があった場合は公式の mk_* と同じ簡約付き constructor を使う。
+    def update_succ(level, new_child)
+      raise Error, "expected a successor universe" unless level.is_a?(Array) && level.first == :succ
+      return level if level[1].equal?(new_child)
+
+      succ(new_child)
+    end
+
+    def update_max(level, new_left, new_right)
+      unless level.is_a?(Array) && %i[max imax].include?(level.first)
+        raise Error, "expected max or imax universe"
+      end
+      return level if level[1].equal?(new_left) && level[2].equal?(new_right)
+
+      level.first == :max ? make_max(new_left, new_right) : imax(new_left, new_right)
+    end
+
+    # C++ is_geq(l1, l2) は l1 >= l2。leq? は左 <= 右なので引数順を反転する。
+    def is_geq?(left, right) = leq?(right, left)
+
+    # 公式 is_geq_core は正規化済み入力を前提にする。呼び出し側が守れる
+    # よう別 API として残し、入力を正規化する is_geq? と混同しない。
+    def is_geq_core?(normalized_left, normalized_right)
+      leq?(normalized_right, normalized_left)
+    end
+
+    def lparams_to_levels(parameters)
+      parameters.map { |name| parameter_name(name) }
+    end
+
+    # level.h の for_each は preorder で callback を呼び、false の枝は掘らない。
+    # 同じ子が二度現れる DAG でも公式どおり各出現を訪ねる。
+    def for_each_level(root)
+      pending = [root]
+      until pending.empty?
+        level = pending.pop
+        next unless yield level
+
+        case level
+        in [:succ, child]
+          pending << child
+        in [:max | :imax, left, right]
+          pending << right << left
+        in Symbol | Parameter | [:mvar, String | Symbol]
+          # 葉
+        in Integer if level >= 0
+          # 葉
+        else raise Error, "invalid universe #{level.inspect}"
+        end
+      end
+      nil
+    end
+
+    # replace(level, f) と同じ preorder の置換。置換した節の子には入らず、
+    # 変更された祖先だけ update_succ / update_max 相当で再構築する。
+    def replace_level_with(root, &replacement)
+      results = []
+      stack = [[root, false]]
+      until stack.empty?
+        level, ready = stack.pop
+        if ready
+          results << case level
+                     in [:succ, child] then update_succ(level, results.pop)
+                     in [:max | :imax, left, right]
+                       right_result = results.pop
+                       left_result = results.pop
+                       update_max(level, left_result, right_result)
+                     else level
+                     end
+        else
+          value = replacement.call(level)
+          if !value.nil?
+            results << value
+            next
+          end
+          case level
+          in [:succ, child]
+            stack << [level, true] << [child, false]
+          in [:max | :imax, left, right]
+            stack << [level, true] << [right, false] << [left, false]
+          else
+            results << level
+          end
+        end
+      end
+      results.fetch(0)
+    end
+
     # C++ level::to_offset は先頭の successor だけを取り除く。
     # `offset` は既存の Ruby API 名としてこの pair を返す。
     def offset(level)

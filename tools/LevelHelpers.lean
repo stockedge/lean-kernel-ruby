@@ -22,6 +22,27 @@ opaque kernelLevelHelperUndef (level : @& Level) (allowed : @& List Name) : Opti
 @[extern "lean_ruby_level_helper_lt"]
 opaque kernelLevelHelperLt (left right : @& Level) : UInt8
 
+@[extern "lean_ruby_level_helper_misc"]
+opaque kernelLevelHelperMisc (level : @& Level) : UInt8
+
+@[extern "lean_ruby_level_helper_geq"]
+opaque kernelLevelHelperGeq (left right : @& Level) : UInt8
+
+@[extern "lean_ruby_level_helper_update_succ"]
+opaque kernelLevelHelperUpdateSucc (level child : @& Level) : Level
+
+@[extern "lean_ruby_level_helper_update_max"]
+opaque kernelLevelHelperUpdateMax (level left right : @& Level) : Level
+
+@[extern "lean_ruby_level_helper_lparams"]
+opaque kernelLevelHelperLparams (names : @& List Name) : List Level
+
+@[extern "lean_ruby_level_helper_for_each"]
+opaque kernelLevelHelperForEach (level : @& Level) (stopAtMax : UInt8) : List Level
+
+@[extern "lean_ruby_level_helper_replace_param"]
+opaque kernelLevelHelperReplaceParam (level replacement : @& Level) : Level
+
 unsafe def main : IO Unit := do
   let u := Level.param `u
   let v := Level.param `v
@@ -58,3 +79,38 @@ unsafe def main : IO Unit := do
   ]
   for (label, left, right) in ltCases do
     IO.println s!"LEVELLT {label} {(kernelLevelHelperLt left right).toNat}"
+
+  let miscCases : Array (String × Level) := #[
+    ("misc-zero", .zero), ("misc-one", .succ .zero),
+    ("misc-param", u), ("misc-mvar", .mvar ⟨`hole⟩),
+    ("misc-max", .max .zero (.succ u)), ("misc-imax", .imax u .zero)
+  ]
+  for (label, level) in miscCases do
+    IO.println s!"LEVELMISC {label} {(kernelLevelHelperMisc level).toNat}"
+
+  let geqCases : Array (String × Level × Level) := #[
+    ("contains-param", .max u v, u), ("succ-offset", .succ u, u),
+    ("zero-bottom", .max u v, .zero), ("reverse-false", u, .max u v),
+    ("imax-split", .imax u v, v)
+  ]
+  for (label, left, right) in geqCases do
+    IO.println s!"LEVELGEQ {label} {(kernelLevelHelperGeq left right).toNat}"
+
+  let updates : Array (String × Level) := #[
+    ("succ", kernelLevelHelperUpdateSucc (.succ u) v),
+    ("max-simplifies", kernelLevelHelperUpdateMax (.max u v) .zero v),
+    ("imax-simplifies", kernelLevelHelperUpdateMax (.imax u v) u (.succ v)),
+    ("replace-param", kernelLevelHelperReplaceParam (.max u (.succ u)) (.succ v))
+  ]
+  for (label, level) in updates do
+    IO.println s!"LEVELUPDATE {label} {encodeLevel level |>.compress}"
+
+  let names := [`u, `v]
+  let paramLevels := kernelLevelHelperLparams names
+  IO.println s!"LEVELLPARAMS {Json.arr (paramLevels.toArray.map encodeLevel) |>.compress}"
+
+  let visitTree := Level.max (Level.max u v) (.succ w)
+  for stopAtMax in [false, true] do
+    let visited := kernelLevelHelperForEach visitTree (if stopAtMax then 1 else 0)
+    let label := if stopAtMax then "pruned" else "full"
+    IO.println s!"LEVELVISIT {label} {Json.arr (visited.toArray.map encodeLevel) |>.compress}"

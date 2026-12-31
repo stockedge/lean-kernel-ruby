@@ -41,6 +41,20 @@ module LevelHelpersProbe
     "explicit-depth" => [[:succ, [:succ, 0]], [:succ, 0]]
   }.freeze
 
+  MISC_CASES = {
+    "misc-zero" => 0, "misc-one" => 1, "misc-param" => :u,
+    "misc-mvar" => [:mvar, "hole"], "misc-max" => [:max, 0, [:succ, :u]],
+    "misc-imax" => [:imax, :u, 0]
+  }.freeze
+
+  GEQ_CASES = {
+    "contains-param" => [[:max, :u, :v], :u],
+    "succ-offset" => [[:succ, :u], :u],
+    "zero-bottom" => [[:max, :u, :v], 0],
+    "reverse-false" => [:u, [:max, :u, :v]],
+    "imax-split" => [[:imax, :u, :v], :v]
+  }.freeze
+
   def flags(level)
     (MiniLean::Levels.is_explicit?(level) ? 1 : 0) |
       (MiniLean::Levels.normalizes_to_zero?(level) ? 2 : 0)
@@ -85,7 +99,45 @@ module LevelHelpersProbe
     lt_rows = LT_CASES.map do |label, (left, right)|
       ["LEVELLT #{label}", lt_flags(left, right).to_s]
     end
-    (level_rows + undef_rows + lt_rows).to_h
+    misc_rows = MISC_CASES.map do |label, level|
+      flags = (MiniLean::Levels.is_one?(level) ? 1 : 0) |
+        (MiniLean::Levels.has_param?(level) ? 2 : 0) |
+        (MiniLean::Levels.has_mvar?(level) ? 4 : 0) |
+        (MiniLean::Levels.is_not_zero?(level) ? 8 : 0)
+      ["LEVELMISC #{label}", flags.to_s]
+    end
+    geq_rows = GEQ_CASES.map do |label, (left, right)|
+      bits = (MiniLean::Levels.is_geq?(left, right) ? 1 : 0) |
+        (MiniLean::Levels.is_geq_core?(MiniLean::Levels.normal(left), MiniLean::Levels.normal(right)) ? 2 : 0)
+      ["LEVELGEQ #{label}", bits.to_s]
+    end
+    updates = {
+      "succ" => MiniLean::Levels.update_succ([:succ, :u], :v),
+      "max-simplifies" => MiniLean::Levels.update_max([:max, :u, :v], 0, :v),
+      "imax-simplifies" => MiniLean::Levels.update_max([:imax, :u, :v], :u, [:succ, :v]),
+      "replace-param" => MiniLean::Levels.replace_level_with([:max, :u, [:succ, :u]]) do |part|
+        part == :u ? [:succ, :v] : nil
+      end
+    }
+    update_rows = updates.map do |label, level|
+      ["LEVELUPDATE #{label}", JSON.generate(encode_level(level))]
+    end
+    params = MiniLean::Levels.lparams_to_levels(%i[u v])
+    lparams_rows = [["LEVELLPARAMS", JSON.generate(params.map { |name| encode_level(name) })]]
+    visit_tree = [:max, [:max, :u, :v], [:succ, :w]]
+    visit_levels = lambda do |prune|
+      seen = []
+      MiniLean::Levels.for_each_level(visit_tree) do |part|
+        seen << part
+        !(prune && part.equal?(visit_tree[1]))
+      end
+      seen
+    end
+    visits = { "full" => visit_levels.call(false), "pruned" => visit_levels.call(true) }
+    visit_rows = visits.map do |label, levels|
+      ["LEVELVISIT #{label}", JSON.generate(levels.map { |level| encode_level(level) })]
+    end
+    (level_rows + undef_rows + lt_rows + misc_rows + geq_rows + update_rows + lparams_rows + visit_rows).to_h
   end
 
   def compare!(binary: ENV.fetch("LEAN_LEVEL_HELPERS_NATIVE", File.expand_path("../tmp/level_helpers_native.exe", __dir__)))
@@ -94,9 +146,12 @@ module LevelHelpersProbe
     output, status = Open3.capture2e(binary)
     raise "native level helper probe failed (#{status.exitstatus}): #{output}" unless status.success?
     native = output.lines.filter_map do |line|
-      match = line.match(/\A(LEVELHELP|LEVELUNDEF|LEVELLT) (\S+) (.*)\r?\n?\z/)
+      match = line.match(/\A(LEVELHELP|LEVELUNDEF|LEVELLT|LEVELMISC|LEVELGEQ|LEVELUPDATE|LEVELVISIT) (\S+) (.*)\r?\n?\z/)
       ["#{match[1]} #{match[2]}", match[3].strip] if match
     end.to_h
+    if match = output.match(/^LEVELLPARAMS (.*)$/)
+      native["LEVELLPARAMS"] = match[1].strip
+    end
     ruby = ruby_rows
     raise "native helper labels differ: Lean=#{native.keys.sort}, Ruby=#{ruby.keys.sort}" unless native.keys.sort == ruby.keys.sort
     native.each do |label, actual|
