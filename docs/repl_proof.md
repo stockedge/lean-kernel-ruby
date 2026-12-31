@@ -58,3 +58,36 @@ REPL で次を入力します。
 4. Lean が利用できない環境では `#prove` の Ruby 検査後も項が表示され、状態が `利用不可` になることを確認します。`拒否` と同じ結果として扱わないでください。
 
 REPL が受理した項はこの checker と、表示された場合は公式 Lean 4.37.1 が検査した項です。tactic script がそのまま Lean の tactic language と互換になるわけではありません。
+
+## goal の変化を記録する
+
+同じ script を `#trace_proof` に渡すと、各 command の前後に開いている goal と仮定を表示します。
+
+```text
+#trace_proof forall (x : Nat) (x : Nat), Nat := by intro x; intro x; exact x
+```
+
+```mermaid
+flowchart LR
+  A["intro x: goal に x : Nat を追加"] --> B["intro x: もう一つの x を追加"]
+  B --> C["exact x: 内側の仮定を候補に設定"]
+  C --> D["Ruby Checker が閉じた項を検査"]
+  D --> E["公式 Lean の状態を別表示"]
+```
+
+同名の仮定は `x (内側)` と `x (外側)` のように区別します。表示に Ruby の local token や object ID は含めません。戻り値は `[:trace_proof, result]` で、`result[:events]` の各 event は `{ command:, before:, after: }` を持ちます。失敗 command には `:error` も入ります。`after` が `nil` で `error` がない event は、tactic が候補を設定し、次に `Proof#run` が Ruby checker で検査する状態を表します。
+
+```text
+候補項を設定: Proof#run の Ruby checker 検査待ち
+候補項: ...
+Ruby Checker: 受理 (Proof#run の最終検査)
+公式 Lean 検証: 受理 (...)
+```
+
+script command が失敗した場合はその前の仮定と goal、エラーを表示します。Ruby checker と公式 Lean は実行しなかったと明示し、REPL は次の入力を受け付けます。command event の snapshot は immutable で、名前の表示に必要な同一性を保ちながら内部 ID は出しません。
+
+### goal の履歴を読む練習
+
+1. 上の例で2回目の `intro x` の後を読み、どちらの仮定が `exact x` に選ばれるか確認します。
+2. 最後を `exact missing` に変えます。失敗 event に `before` が残り、`after` と公式検証が実行されないことを確認します。
+3. `assumption` の後に未知 tactic を置き、候補設定後に script が止まる場合と、最終 checker まで到達する場合を区別してください。

@@ -119,7 +119,15 @@ module MiniLean
         [:nat, advance.text.to_i]
       elsif current.kind == :name
         name = advance.text
-        name == "Type" ? [:sort, 1] : (name == "Prop" ? [:sort, 0] : [:name, name])
+        if name == "_"
+          [:hole]
+        elsif name == "Type"
+          [:sort, 1]
+        elsif name == "Prop"
+          [:sort, 0]
+        else
+          [:name, name]
+        end
       else
         fail_at("expected an expression")
       end
@@ -207,6 +215,7 @@ module MiniLean
     def valid_surface?(node)
       return false unless node.is_a?(Array)
       case node.first
+      when :hole then node.length == 1
       when :name then node.length == 2 && node[1].is_a?(String)
       when :sort then node.length == 2 && node[1].is_a?(Integer) && node[1] >= 0
       when :nat then node.length == 2 && node[1].is_a?(Integer) && node[1] >= 0

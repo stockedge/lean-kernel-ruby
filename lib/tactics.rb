@@ -12,10 +12,11 @@ module MiniLean
     class Goal
       attr_reader :type, :hypotheses
 
-      def initialize(type, hypotheses)
-        @type = freeze_copy(type)
+      def initialize(type, hypotheses, identity_map: nil)
+        @type = freeze_copy(type, identity_map)
         @hypotheses = hypotheses.map do |hypothesis|
-          Hypothesis.new(hypothesis.name, freeze_copy(hypothesis.type), freeze_copy(hypothesis.term))
+          Hypothesis.new(freeze_copy(hypothesis.name, identity_map), freeze_copy(hypothesis.type, identity_map),
+                         freeze_copy(hypothesis.term, identity_map))
         end.freeze
         freeze
       end
@@ -28,12 +29,21 @@ module MiniLean
 
       private
 
-      def freeze_copy(value)
+      def freeze_copy(value, identity_map)
         case value
-        when Array then value.map { |item| freeze_copy(item) }.freeze
-        when Hash then value.to_h { |key, item| [freeze_copy(key), freeze_copy(item)] }.freeze
+        when Array then value.map { |item| freeze_copy(item, identity_map) }.freeze
+        when Hash then value.to_h { |key, item| [freeze_copy(key, identity_map), freeze_copy(item, identity_map)] }.freeze
         when String then value.dup.freeze
-        else value
+        else
+          return value if value.nil? || value.equal?(true) || value.equal?(false) || value.is_a?(Numeric) || value.is_a?(Symbol)
+          return value unless identity_map
+
+          identity_map.fetch(value) do
+            copy = value.dup.freeze
+            identity_map[value] = copy
+          rescue TypeError
+            value
+          end
         end
       end
     end
@@ -118,6 +128,14 @@ module MiniLean
         Goal.new(@goal_type, @hypotheses)
       end
 
+      # Read-only trace snapshot. The shared map keeps local identity tokens
+      # stable across snapshots without exposing or freezing live tokens.
+      def trace_goal(identity_map: {}.compare_by_identity)
+        return nil if @solution
+
+        Goal.new(@goal_type, @hypotheses, identity_map: identity_map)
+      end
+
       def introduce!(name = nil)
         ensure_open!
         unless @goal_type.is_a?(Array) && @goal_type.first == "pi"
@@ -138,12 +156,11 @@ module MiniLean
       def assume!(name = nil)
         ensure_open!
         hypothesis = if name.nil?
-          goal_shape = Terms.structure(@goal_type)
-          @hypotheses.find { |candidate| Terms.structure(candidate.type) == goal_shape }
+          @hypotheses.find { |candidate| types_definitionally_equal?(candidate.type, @goal_type) }
         else
           selected = @hypotheses.find { |candidate| candidate.name == name.to_s }
           raise Error, "no hypothesis named #{name.to_s.inspect}" unless selected
-          unless Terms.structure(selected.type) == Terms.structure(@goal_type)
+          unless types_definitionally_equal?(selected.type, @goal_type)
             raise Error, "hypothesis #{name.to_s.inspect} does not have the goal type"
           end
           selected
@@ -159,7 +176,7 @@ module MiniLean
 
         hypothesis = @hypotheses.find { |candidate| candidate.name == name.to_s }
         raise Error, "no hypothesis named #{name.to_s.inspect}" unless hypothesis
-        unless Terms.structure(hypothesis.type) == Terms.structure(@goal_type)
+        unless types_definitionally_equal?(hypothesis.type, @goal_type)
           raise Error, "hypothesis #{name.to_s.inspect} does not have the goal type"
         end
 
@@ -175,6 +192,12 @@ module MiniLean
       end
 
       private
+
+      def types_definitionally_equal?(left, right)
+        left_closed = close(@introduced, left, "pi")
+        right_closed = close(@introduced, right, "pi")
+        @checker.kernel_is_def_eq_guarded?(left_closed, right_closed)
+      end
 
       def ensure_open!
         raise Error, "proof is already solved" if @solution

@@ -6,6 +6,7 @@ require_relative "prelude"
 require_relative "official_lean_verifier"
 require_relative "tactics"
 require_relative "tactic_script"
+require_relative "proof_trace"
 
 module MiniLean
   class LearningRepl
@@ -63,15 +64,27 @@ module MiniLean
         [:trace, result]
       when /\A#prove\s+(.+)\s+:=\s+by\s+(.+)\z/m
         surface = macros.expand(@parser.parse(Regexp.last_match(1)))
-        goal, = @elaborator.elaborate(surface)
-        checker.universe(goal)
-        proof = Tactics::Proof.new(checker, goal, tactics: @tactics)
-        term = Tactics::Script.new(@tactics).run(proof, Regexp.last_match(2))
-        verification = proof.verify(verifier: @verifier)
+        goal, term, verification = complete_proof(surface, Regexp.last_match(2))
         emit("証明項: #{term.inspect}")
         emit_verification(verification)
         [:prove, { goal: goal, term: term, verification_status: verification.status,
                    verification_message: verification.message }.freeze]
+      when /\A#trace_proof\s+(.+)\s+:=\s+by\s+(.+)\z/m
+        surface = macros.expand(@parser.parse(Regexp.last_match(1)))
+        events = []
+        begin
+          goal, term, verification = complete_proof(surface, Regexp.last_match(2)) { |event| events << event }
+        rescue Error, Tactics::Error, ArgumentError => error
+          return render_failed_proof_trace(events, error)
+        end
+        event_snapshot = events.dup.freeze
+        emit(ProofTrace.new.render(event_snapshot))
+        emit("候補項: #{term.inspect}")
+        emit("Ruby Checker: 受理 (Proof#run の最終検査)")
+        emit_verification(verification)
+        [:trace_proof, { goal: goal, term: term, events: event_snapshot,
+                         local_status: :accepted, official_status: verification.status,
+                         official_message: verification.message }.freeze]
       when /\A#verify\s+(.+)\z/m
         surface = macros.expand(@parser.parse(Regexp.last_match(1)))
         term, type = @elaborator.elaborate(surface)
@@ -79,7 +92,7 @@ module MiniLean
         emit("official Lean verification: #{result.status} (#{result.message})")
         [:verify, result.status, result.message]
       else
-        raise LeanSyntaxParser::ParseError, "expected #check, #reduce, #whnf, #trace, #prove, or #verify command"
+        raise LeanSyntaxParser::ParseError, "expected #check, #reduce, #whnf, #trace, #prove, #trace_proof, or #verify command"
       end
     rescue Error, Tactics::Error, LeanSyntaxParser::ParseError, ArgumentError => error
       emit("error: #{error.message}")
@@ -99,6 +112,34 @@ module MiniLean
     end
 
     private
+
+    def complete_proof(surface, script_source, &observer)
+      goal, = @elaborator.elaborate(surface)
+      checker.universe(goal)
+      proof = Tactics::Proof.new(checker, goal, tactics: @tactics)
+      term = Tactics::Script.new(@tactics).run(proof, script_source, &observer)
+      [goal, term, proof.verify(verifier: @verifier)]
+    end
+
+    def render_failed_proof_trace(events, error)
+      event_snapshot = events.dup.freeze
+      emit(ProofTrace.new.render(event_snapshot))
+      command_failed = events.any? { |event| event[:error] }
+      script_rejected = error.is_a?(Tactics::Error)
+      if command_failed || script_rejected
+        emit("tactic script: 拒否 (#{error.message})")
+        emit("Ruby Checker: 未実行")
+      elsif events.any? && events.last[:after].nil?
+        emit("Ruby Checker: 拒否 (#{error.message})")
+      else
+        emit("目標の準備: 拒否 (#{error.message})")
+        emit("Ruby Checker: 未実行")
+      end
+      emit("公式 Lean 検証: 未実行")
+      local_status = command_failed || script_rejected ? :not_run : :rejected
+      [:trace_proof, { term: nil, events: event_snapshot, local_status: local_status,
+                       official_status: :not_run, error: error.message }.freeze]
+    end
 
     def emit_verification(result)
       label = { accepted: "受理", rejected: "拒否", unavailable: "利用不可" }.fetch(result.status)

@@ -71,6 +71,67 @@ class ReplProofTest < Minitest::Test
     assert_match(/error:/, @output.string)
   end
 
+  def test_trace_proof_shows_goal_transitions_candidate_checker_and_official_result
+    result = @repl.process_line(
+      "#trace_proof forall (A : Type) (x : A), A := by intro A; intro x; assumption"
+    )
+
+    assert_equal :trace_proof, result.first
+    details = result.fetch(1)
+    assert_equal :accepted, details.fetch(:local_status)
+    assert_equal :accepted, details.fetch(:official_status)
+    events = details.fetch(:events)
+    assert_predicate events, :frozen?
+    assert_equal ["intro A", "intro x", "assumption"], events.map { |event| event.fetch(:command) }
+    assert_predicate events.first, :frozen?
+    assert_predicate events.first.fetch(:before), :frozen?
+    assert_nil events.last.fetch(:after)
+    refute events.last.key?(:error)
+    assert_match(/A : Type/, @output.string)
+    assert_match(/x : A/, @output.string)
+    assert_match(/候補項を設定/, @output.string)
+    assert_match(/Ruby Checker: 受理/, @output.string)
+    assert_match(/公式 Lean 検証: 受理/, @output.string)
+    refute_match(/#<Object:/, @output.string)
+  end
+
+  def test_trace_proof_disambiguates_shadowed_names
+    @repl = MiniLean::LearningRepl.new(output: @output, verifier: verifier_result(:accepted, "shadow fixture"))
+    result = @repl.process_line(
+      "#trace_proof forall (x : Nat) (x : Nat), Nat := by intro x; intro x; exact x"
+    )
+
+    assert_equal :trace_proof, result.first
+    assert_equal :accepted, result.last.fetch(:local_status)
+    assert_match(/x \(内側\) : Nat/, @output.string)
+    assert_match(/x \(外側\) : Nat/, @output.string)
+    refute_match(/#<Object:/, @output.string)
+  end
+
+  def test_trace_proof_failure_has_no_checker_or_official_claim_and_recovers
+    @repl = MiniLean::LearningRepl.new(output: @output, verifier: verifier_result(:accepted, "recovery fixture"))
+    failed = @repl.process_line("#trace_proof forall (x : Nat), Nat := by intro x; missing")
+    next_result = @repl.process_line("#check 3")
+
+    assert_equal :trace_proof, failed.first
+    assert_equal :not_run, failed.last.fetch(:local_status)
+    assert_equal :not_run, failed.last.fetch(:official_status)
+    assert_equal "missing", failed.last.fetch(:events).last.fetch(:command)
+    assert_match(/unknown tactic/, failed.last.fetch(:events).last.fetch(:error))
+    assert_equal :check, next_result.first
+    assert_match(/Ruby Checker: 未実行/, @output.string)
+    assert_match(/公式 Lean 検証: 未実行/, @output.string)
+  end
+
+  def test_trace_proof_preserves_official_verifier_unavailable_status
+    @repl = MiniLean::LearningRepl.new(output: @output, verifier: verifier_result(:unavailable, "Lean missing fixture"))
+    result = @repl.process_line("#trace_proof forall (x : Nat), Nat := by intro x; assumption")
+
+    assert_equal :accepted, result.last.fetch(:local_status)
+    assert_equal :unavailable, result.last.fetch(:official_status)
+    assert_match(/公式 Lean 検証: 利用不可/, @output.string)
+  end
+
   private
 
   def verifier_result(status, message)

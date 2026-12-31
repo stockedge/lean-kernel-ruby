@@ -15,11 +15,12 @@ module MiniLean
         @registry = registry
       end
 
-      def run(proof, source)
+      def run(proof, source, &observer)
         raise ArgumentError, "expected a tactic proof" unless proof.is_a?(Proof)
 
         commands = parse(source)
-        executor = ->(state, name, arguments) { execute(state, name, arguments) }
+        identity_map = {}.compare_by_identity
+        executor = ->(state, name, arguments) { execute(state, name, arguments, observer, identity_map) }
         proof.run do
           commands.each { |name, arguments| executor.call(proof, name, arguments) }
         end
@@ -46,26 +47,59 @@ module MiniLean
         raise Error, "tactic script must be valid UTF-8"
       end
 
-      def execute(proof, name, arguments)
+      def execute(proof, name, arguments, observer, identity_map)
         case name
         when :intro
           if arguments.empty?
-            invoke(name, proof)
+            invoke_observed(proof, "intro", observer, identity_map) { invoke(name, proof) }
           else
-            arguments.each { |binder| invoke(name, proof, binder) }
+            arguments.each do |binder|
+              invoke_observed(proof, "intro #{binder}", observer, identity_map) { invoke(name, proof, binder) }
+            end
           end
         when :assumption
-          raise Error, "assumption accepts at most one hypothesis name" if arguments.length > 1
-          invoke(name, proof, *arguments)
+          command = ( [name, *arguments].join(" ") )
+          invoke_observed(proof, command, observer, identity_map) do
+            raise Error, "assumption accepts at most one hypothesis name" if arguments.length > 1
+            invoke(name, proof, *arguments)
+          end
         when :exact
-          raise Error, "exact expects exactly one hypothesis name" unless arguments.length == 1
-          invoke(name, proof, arguments.first)
+          command = ([name, *arguments].join(" "))
+          invoke_observed(proof, command, observer, identity_map) do
+            raise Error, "exact expects exactly one hypothesis name" unless arguments.length == 1
+            invoke(name, proof, arguments.first)
+          end
         when :user
-          raise Error, "user tactic requires a Ruby callable and is unavailable in text scripts"
+          invoke_observed(proof, ([name, *arguments].join(" ")), observer, identity_map) do
+            raise Error, "user tactic requires a Ruby callable and is unavailable in text scripts"
+          end
         else
-          raise Error, "unknown tactic: #{name}" unless @registry.registered?(name)
-          invoke(name, proof, *arguments)
+          invoke_observed(proof, ([name, *arguments].join(" ")), observer, identity_map) do
+            raise Error, "unknown tactic: #{name}" unless @registry.registered?(name)
+            invoke(name, proof, *arguments)
+          end
         end
+      end
+
+      def invoke_observed(proof, command, observer, identity_map)
+        before = observer && proof.trace_goal(identity_map: identity_map)
+        begin
+          result = yield
+          after = observer && proof.trace_goal(identity_map: identity_map)
+        rescue StandardError => error
+          notify(observer, command, before, nil, error.message) if observer
+          raise
+        end
+        notify(observer, command, before, after)
+        result
+      end
+
+      def notify(observer, command, before, after, error = nil)
+        return unless observer
+
+        event = { command: command.dup.freeze, before: before, after: after }
+        event[:error] = error.to_s.dup.freeze unless error.nil?
+        observer.call(event.freeze)
       end
 
       def invoke(name, proof, *arguments)

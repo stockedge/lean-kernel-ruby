@@ -2,6 +2,7 @@
 
 require "minitest/autorun"
 require_relative "../lib/elaboration"
+require_relative "../lib/lean_syntax_parser"
 
 class ElaborationTest < Minitest::Test
   include MiniLean::Terms
@@ -30,6 +31,60 @@ class ElaborationTest < Minitest::Test
 
     assert_equal lam(const("A"), app(app(const("identity"), const("A")), var(0)), name: "x"), term
     assert_equal pi(const("A"), const("A"), name: "x"), type
+  end
+
+  def test_explicit_hole_is_inferred_from_a_later_dependent_argument
+    surface = MiniLean::LeanSyntaxParser.new.parse("(fun (A : Type) (x : A) => x) _ 3")
+    term, type = @elaborator.elaborate(surface)
+
+    identity = lam(sort(1), lam(var(0), var(0), name: "x"), name: "A")
+    assert_equal app(app(identity, const("Nat")), nat(3)), term
+    assert_equal const("Nat"), type
+    assert @checker.check(term, type)
+  end
+
+  def test_explicit_hole_under_nested_binders_can_solve_to_an_outer_type
+    surface = MiniLean::LeanSyntaxParser.new.parse(
+      "fun (A : Type) (x : A) => (fun (B : Type) (y : B) => y) _ x"
+    )
+    term, type = @elaborator.elaborate(surface)
+    inner_identity = lam(sort(1), lam(var(0), var(0), name: "y"), name: "B")
+    expected = lam(sort(1), lam(var(0), app(app(inner_identity, var(1)), var(0)), name: "x"), name: "A")
+
+    assert_equal expected, term
+    assert_equal pi(sort(1), pi(var(0), var(1), name: "x"), name: "A"), type
+    assert @checker.check(term, type)
+  end
+
+  def test_unsolved_explicit_hole_is_rejected
+    surface = MiniLean::LeanSyntaxParser.new.parse("(fun (x : Nat) => x) _")
+    error = assert_raises(MiniLean::Elaborator::ElaborationError) { @elaborator.elaborate(surface) }
+    assert_match(/unsolved metavariable/, error.message)
+  end
+
+  def test_explicit_hole_cannot_capture_a_local_binder
+    hole, = @elaborator.send(:elaborate_node, [:hole], [], [], [])
+    error = assert_raises(MiniLean::Elaborator::ElaborationError) do
+      @elaborator.send(:assign, hole[1], var(0), ["x"], [const("Nat")])
+    end
+    assert_match(/local context/, error.message)
+  end
+
+  def test_underscore_hole_is_distinct_from_an_underscore_binder_name
+    surface = MiniLean::LeanSyntaxParser.new.parse("(fun (_ : Nat) => 1) _")
+    assert_equal [:app, [:lam, "_", [:name, "Nat"], [:nat, 1]], [:hole]], surface
+  end
+
+  def test_implicit_hole_under_let_and_lambda_keeps_the_definition_scope
+    term, type = @elaborator.elaborate(
+      [:let, "T", [:sort, 0], [:name, "A"],
+       [:lam, "x", [:name, "T"], [:app, [:name, "identity"], [:name, "x"]]]]
+    )
+    expected = ["let", sort(0), const("A"),
+                lam(var(0), app(app(const("identity"), var(1)), var(0)), name: "x"), "T"]
+    assert_equal expected, term
+    assert_equal pi(const("A"), const("A"), name: "x"), type
+    assert @checker.check(term, type)
   end
 
   def test_unifies_alpha_renamed_dependent_binders_and_rebases_meta_scope
@@ -179,5 +234,27 @@ class ElaborationTest < Minitest::Test
     assert_raises(MiniLean::Elaborator::ElaborationError) do
       @elaborator.send(:assign, 1, var(0), [], [])
     end
+  end
+
+  def test_unifier_chains_holes_idempotently
+    first = @elaborator.send(:fresh)
+    second = @elaborator.send(:fresh)
+
+    @elaborator.send(:unify, first, second, [], [])
+    @elaborator.send(:unify, second, const("A"), [], [])
+    @elaborator.send(:unify, first, const("A"), [], [])
+
+    assert_equal const("A"), @elaborator.send(:instantiate, first)
+    assert_equal const("A"), @elaborator.send(:instantiate, second)
+  end
+
+  def test_occurs_check_follows_a_hole_inside_dependent_binders
+    hole = @elaborator.send(:fresh)
+    recursive_type = pi(sort(0), pi(var(0), hole, name: "x"), name: "A")
+
+    error = assert_raises(MiniLean::Elaborator::ElaborationError) do
+      @elaborator.send(:unify, hole, recursive_type, [], [])
+    end
+    assert_match(/occurs check/, error.message)
   end
 end

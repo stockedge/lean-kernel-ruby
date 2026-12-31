@@ -57,6 +57,10 @@ module MiniLean
       in [:nat, Integer => value] if value >= 0
         term = nat(value)
         [term, checker.infer(term)]
+      in [:hole]
+        term_hole = fresh(context_size: types.length)
+        type_hole = fresh(context_size: types.length)
+        [term_hole, type_hole]
       in [:name, String => name]
         index = names.rindex(name)
         if index

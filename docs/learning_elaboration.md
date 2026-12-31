@@ -8,7 +8,7 @@
 ruby examples/elaboration.rb
 ```
 
-プログラムでは `[:name, "a"]` が名前参照、`[:app, f, x]` が関数適用です。`[:lam, "x", domain, body]` は名前付きラムダ、`[:pi, "x", domain, codomain]` は依存関数型を表します。たとえば `[:lam, "x", [:name, "A"], [:name, "x"]]` は、束縛変数を `var(0)` に変えた恒等関数になります。
+プログラムでは `[:name, "a"]` が名前参照、`[:app, f, x]` が関数適用、`[:hole]` が明示的な `_` placeholder です。`[:lam, "x", domain, body]` は名前付きラムダ、`[:pi, "x", domain, codomain]` は依存関数型を表します。たとえば `[:lam, "x", [:name, "A"], [:name, "x"]]` は、束縛変数を `var(0)` に変えた恒等関数になります。
 
 ```ruby
 checker = MiniLean::Checker.new
@@ -67,6 +67,22 @@ term, type = elaborator.elaborate([:app, [:name, "identity"], [:name, "a"]])
 
 適用時に elaborator は Π 型を見て `?m0` を仮置きします。明示引数 `a` の型 `A` と Π の domain を unifier で合わせると `?m0 := A` が得られ、最終項は `identity A a` になります。代入前に occurs check が循環代入を拒み、範囲検査は現在の局所束縛から外へ出る de Bruijn 変数を拒みます。
 
+## 明示的 `_` placeholder
+
+式の中の `_` は parser が `[:hole]` に変えます。hole は項自身とその型の二つの metavariable を作り、適用の Π domain が型を、後続の依存引数が項を制約します。
+
+```lean
+(fun (A : Type) (x : A) => x) _ 3
+```
+
+`3` の型が `Nat` なので、unifier は先行する `_` を `Nat` に決めます。elaborator の出力は `((fun (A : Type) (x : A) => x) Nat) 3 : Nat` です。hole は binder の中でも現在の局所文脈に結び付きます。
+
+```lean
+fun (A : Type) (x : A) => (fun (B : Type) (y : B) => y) _ x
+```
+
+この `_` は後ろの `x` の型から `A` に解決されます。hole より後に項を制約する引数がなければ、たとえば `(fun (x : Nat) => x) _` は未解決 metavariable として拒否されます。unifier は作成時より後の binder を捕捉する代入も拒みます。`_` を binder 名に書いたときは binder slot の文字列 `"_"` で、式中の `[:hole]` と別です。bare `_` を式位置に置く parser syntax は常に placeholder を意味します。
+
 ## 依存 binder の中で unification する
 
 Π 型や λ の binder 名は表示用です。unifier は domain を現在の文脈で比べ、body を binder が一つ増えた文脈で比べるため、次の二つは alpha-renaming されていても対応します。
@@ -77,6 +93,8 @@ term, type = elaborator.elaborate([:app, [:name, "identity"], [:name, "a"]])
 ```
 
 metavariable には作成時の局所スコープの大きさを記録します。たとえば外側の `A` の下で作った `?m` が内側の `x` の body で `A` に割り当てられると、保存時に `x` の束縛を除き、body へ戻すときに de Bruijn index を一段ずらします。外側で作った metavariable を内側の `x` 自体に割り当てると、スコープ外の変数を捕まえるため拒否します。
+
+暗黙引数の穴は binder や let の中でも同じ規則です。穴の代入に別の穴が入ったときは、後から解決した代入まで追って具体化するため、`?m0 := ?m1`, `?m1 := A` は繰り返し具体化しても `A` になります。occurs check は Π や λ の body の奥まで調べ、`?m := Π (x : A), ?m` のような循環を拒みます。この surface AST には明示的 `_` hole はなく、let の `type_or_nil == nil` はその値の型を推論する指定です。
 
 unifier は `const` の universe 引数のようなデータ配列を kernel 式タグ付き配列と分けてたどります。`[:succ, u]` のような level のタグは式の子ではなく、level 引数リストの各要素を順に比較します。これによりリストの先頭要素を式タグと取り違えません。
 

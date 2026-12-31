@@ -47,11 +47,14 @@ Get-Content examples/elaboration_transcript.in -Raw | ruby examples/learning_rep
 - `let x : A := value; body` と型注釈を省いた `let x := value; body`
 - 関数適用 `f x y` と括弧 `(f x)`
 - 非負の自然数リテラル `0`, `42`
+- expression position の `_` placeholder
 - `Type` は `Sort 1`、`Prop` は `Sort 0`
 - `forall` / `∀`、`=>` / `⇒` / `↦` も対応する binder 記号として使えます
 - コマンド `#check expression`, `#reduce expression`, `#whnf expression`, `#verify expression`
 
 識別子は ASCII の英字または `_` で始まり、その後に英数字、`_`、`'`、`.` を続けられます。Unicode の論理記号は一部対応していますが、Unicode 識別子、`match`、一般の notation はありません。`#reduce` はこの教材が扱う項の範囲で、関数適用と binder の中も再帰して正規化します。`#whnf` は checker の weak-head normal form を表示し、ラムダ本体や未適用引数の中には入りません。どちらも kernel checker の還元規則を利用します。
+
+`_` は式の中では `[:hole]` になり、型と値の制約が最後まで解決した場合だけ完成項になります。関数の結果型に続く依存引数から項が決まるケースと binder 内で外側の名前へ解決するケースをサポートします。項を決める制約がない `_` は未解決 metavariable としてエラーです。binder slot の `"_"` は表示名として保持され、式位置の placeholder とは別です。通常の parser source では bare `_` は常に placeholder なので、`_` という名前の binder を式中から参照する構文はありません。
 
 Parser API:
 

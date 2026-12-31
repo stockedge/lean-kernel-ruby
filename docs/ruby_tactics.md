@@ -117,6 +117,20 @@ term = MiniLean::Tactics::Script.new(registry).run(
 
 未登録コマンド、空のコマンド、引数の数が違う `exact` や `assumption`、不正な token は拒否します。`user` は Ruby callable が必要なので text script からは呼び出せません。登録 tactic の引数個数エラーも `Tactics::Error` になり、REPL は次の行を処理できます。登録 tactic が誤った項を返しても、最終的な checker 検査を通らない限り term は返りません。
 
+`exact x` と `assumption` は、仮定の型と goal 型をカーネルの definitional equality で比較します。比較時は導入済みの局所変数を Π binder で閉じるため、依存する型の中でも簡約を使えます。たとえば `x : Nat` で goal が `(fun (T : Type) => T) Nat` の場合、両者の型は一致します。
+
+observer block を渡すと、各 tactic invocation の前後を記録できます。複数名を渡した `intro A x` は binder ごとに一つの event を出します。event hash と Goal snapshot は immutable で、shadowing した局所変数の同一性も event 間で保たれます。
+
+```ruby
+events = []
+term = MiniLean::Tactics::Script.new(registry).run(proof, "intro A x; exact x") do |event|
+  events << event
+end
+events.each { |event| p [event[:command], event[:before], event[:after], event[:error]] }
+```
+
+解決した command では `after` が `nil` です。失敗した command も event を出し、`error` に immutable なメッセージを入れてから例外を再送出します。
+
 ## Ruby と公式 Lean の両方で確認する
 
 ```powershell
