@@ -32,7 +32,7 @@ ruby test/environment_add_test.rb
 
 `environment_add_probe.rb` は Lean の `ConstMap.insert` を Ruby と比較する。別に [`declaration_add_native.cpp`](../tools/declaration_add_native.cpp) の C++ 橋渡しから、private な `environment::add(constant_info)` が呼ぶ `lean_environment_add` を直接実行する。8種の既存情報が追加後に名前で見つかり、同じ情報を保つことを Ruby と照合する。型の妥当でない axiom / definition 情報については Ruby の未検査追加と保存を別に確認する。C++ の overload は [`environment.h:67`](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel/environment.h#L67) で private、追加実装は [`environment.cpp:148-154`](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel/environment.cpp#L148-L154) にある。
 
-native 橋渡しは Lean 側の `@&` 引数を C++ の借用参照として受け取る。`object_ref::to_obj_arg()` が参照数を増やした値を `lean_environment_add` に渡し、返された新しい環境を Lean 側で受け取る。この所有権の受け渡しを守らないと、環境中の `ConstantInfo` を後で読む時に `lean_ctor_get` の範囲検査に失敗する。根拠は [`object_ref.h:20-21`](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/runtime/object_ref.h#L20-L21) と [`environment.cpp:152-154`](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel/environment.cpp#L152-L154)。
+native 橋渡しは Lean 側の `@&` 引数を C++ の借用参照として受け取る。`object_ref::to_obj_arg()` が参照数を増やした値を `lean_environment_add` に渡し、返された新しい環境を Lean 側で受け取る。この所有権の受け渡しを守らないと、環境中の `ConstantInfo` を後で読む時に `lean_ctor_get` の範囲検査に失敗する。根拠は [`object_ref.h:20-44`](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/runtime/object_ref.h#L20-L44) と [`environment.cpp:152-154`](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel/environment.cpp#L152-L154)。
 
 ```mermaid
 flowchart LR
