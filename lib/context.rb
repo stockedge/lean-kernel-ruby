@@ -61,6 +61,7 @@ module MiniLean
 
         def set_binder_info(binder_info)
           raise Error, "cannot set binder info on a let declaration" if is_let(allow_nondep: true)
+          raise Error, "invalid binder info" unless Terms::BINDER_INFO.include?(binder_info.to_s)
 
           with(binder_info: binder_info)
         end
@@ -201,6 +202,18 @@ module MiniLean
       end
 
       def mk_local_decl(fvar_id, user_name, type, binder_info: :default, kind: :default)
+        raise Error, "invalid binder info" unless BINDER_INFO.include?(binder_info.to_s)
+
+        add_decl(LocalDecl.new(num_indices, id_of(fvar_id), user_name, type, binder_info, nil, false, kind))
+      end
+
+      # C++ local_ctx can carry its private Rec marker, which is not a public
+      # Lean Expr.BinderInfo constructor. Keep it behind this explicit API.
+      def mk_internal_local_decl(fvar_id, user_name, type, binder_info: :rec, kind: :default)
+        unless BINDER_INFO.include?(binder_info.to_s) || binder_info == :rec
+          raise Error, "invalid internal binder info"
+        end
+
         add_decl(LocalDecl.new(num_indices, id_of(fvar_id), user_name, type, binder_info, nil, false, kind))
       end
 
@@ -311,6 +324,16 @@ module MiniLean
                    generalize_nondep_let: generalize_nondep_let)
       end
 
+      def mk_internal_lambda(fvars, body, remove_dead_let: false, generalize_nondep_let: false)
+        mk_binding(fvars, body, lambda: true, remove_dead_let: remove_dead_let,
+                   generalize_nondep_let: generalize_nondep_let, allow_rec: true)
+      end
+
+      def mk_internal_pi(fvars, body, remove_dead_let: false, generalize_nondep_let: false)
+        mk_binding(fvars, body, lambda: false, remove_dead_let: remove_dead_let,
+                   generalize_nondep_let: generalize_nondep_let, allow_rec: true)
+      end
+
       private
 
       def replace_decl(original, updated)
@@ -334,7 +357,7 @@ module MiniLean
         "#{name}_#{index}"
       end
 
-      def mk_binding(fvars, body, lambda:, remove_dead_let:, generalize_nondep_let:)
+      def mk_binding(fvars, body, lambda:, remove_dead_let:, generalize_nondep_let:, allow_rec: false)
         result = body
         fvars.reverse_each do |fvar|
           decl = get!(fvar)
@@ -347,6 +370,8 @@ module MiniLean
           name = name.to_s unless name.nil? || name.is_a?(Names::StructuredName)
           result = if value
                      bind(decl.type, value, result, name: name, nondep: decl.nondep)
+                   elsif allow_rec && decl.binder_info == :rec
+                     [lambda ? "lam" : "pi", decl.type, result, name || "_", "rec"]
                    elsif lambda
                      lam(decl.type, result, name: name, info: decl.binder_info)
                    else

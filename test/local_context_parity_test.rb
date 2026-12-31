@@ -81,17 +81,29 @@ class LocalContextParityTest < Minitest::Test
     binary = File.expand_path("../tmp/local_context_native.exe", __dir__)
     skip "build tools/local_context_native_probe.rb first" unless File.file?(binary)
 
-    assert_output(/LocalContext C\+\+\/Ruby matched: 15 rows; C\+\+ internal Rec marker is outside Lean Expr.BinderInfo/) do
+    assert_output(/LocalContext C\+\+\/Ruby matched: 15 public rows plus internal Rec declaration\/lambda\/pi/) do
       LocalContextNativeProbe.compare!(binary: binary)
     end
   end
 
-  def test_internal_rec_marker_is_outside_ruby_expr_binder_info
-    context = MiniLean::Context::LocalContext.empty.mk_local_decl(
-      :rec, "rec", ["const", "Nat"], binder_info: :rec
-    )
+  def test_internal_rec_marker_uses_explicit_non_public_interface
+    empty = MiniLean::Context::LocalContext.empty
     fvar = ["fvar", :rec]
+    type = ["const", "Nat"]
+    assert_raises(MiniLean::Error) { empty.mk_local_decl(fvar, "rec", type, binder_info: :rec) }
+    context = empty.mk_internal_local_decl(fvar, "rec", type, binder_info: :rec)
+    assert_equal ["lam", type, ["var", 0], "rec", "rec"], context.mk_internal_lambda([fvar], fvar)
+    assert_equal ["pi", type, ["var", 0], "rec", "rec"], context.mk_internal_pi([fvar], fvar)
     assert_raises(MiniLean::Error) { context.mk_lambda([fvar], fvar) }
     assert_raises(MiniLean::Error) { context.mk_pi([fvar], fvar) }
+    assert_raises(MiniLean::Error) { context.get!(fvar).set_binder_info(:rec) }
+    assert_raises(MiniLean::Error) do
+      empty.lam(type, ["var", 0], name: "rec", info: :rec)
+    end
+    checker = MiniLean::Checker.new
+    error = assert_raises(MiniLean::Error) do
+      checker.kernel_infer_type(["lam", ["sort", 1], ["var", 0], "rec", "rec"])
+    end
+    assert_equal "invalid binder", error.message
   end
 end

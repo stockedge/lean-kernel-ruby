@@ -82,9 +82,23 @@ flowchart LR
   F[空の fvar 配列] --> G[本文をそのまま返す]
 ```
 
-`ruby tools/local_context_native_probe.rb` は Lean 4.37.1 C++ `kernel::local_ctx` を直接呼び、15個の公開相当ケースを Ruby と比べます。宣言 accessor と `mk_ref`、名前・fvar による lookup、let value、lambda / forall の binder metadata、未使用 let の除去、空の束縛リスト、複数 binder の依存順を確認します。binder info は default / implicit / strict implicit / instance implicit の4種を確認します。Native wrapper は `kernel/local_ctx.h` を include して同じ関数を呼び、Ruby の結果と固定ラベルごとに比較します。
+`ruby tools/local_context_native_probe.rb` は Lean 4.37.1 C++ `kernel::local_ctx` を直接呼び、15個の公開相当ケースと C++ `Rec` の3 accessor を Ruby と比べます。宣言 accessor と `mk_ref`、名前・fvar による lookup、let value、lambda / forall の binder metadata、未使用 let の除去、空の束縛リスト、複数 binder の依存順を確認します。binder info は default / implicit / strict implicit / instance implicit の4種を確認します。Native wrapper は `kernel/local_ctx.h` を include して同じ関数を呼び、Ruby の結果と固定ラベルごとに比較します。
 
-別の16番目の確認では C++ `binder_info::Rec` が `local_decl.get_info()` から lambda / forall に保持されます。Lean 4.37.1 の公開 `Lean.Expr.BinderInfo` は default / implicit / strictImplicit / instImplicit の4 constructor だけで、C++ `Rec` に対応する constructor はありません（[`Lean/Expr.lean`](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/Lean/Expr.lean#L80-L89)、[`kernel/expr.h`](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel/expr.h#L27-L40)）。そのため Ruby 側も公開式形式の binder info を4種に保ち、C++ 専用の `Rec` は表現しません。この差は `local_ctx.h` の C++ API 固有です。
+### C++ 内部用 `Rec` binder
+
+```mermaid
+flowchart LR
+  A[Lean public Expr.BinderInfo: four kinds] --> B[mk_local_decl / mk_lambda / mk_pi]
+  C[C++ binder_info::Rec] --> D[mk_internal_local_decl]
+  D --> E[mk_internal_lambda / mk_internal_pi]
+  F[public constructor] --> G[Rec input rejected]
+  E --> H[internal term carries rec metadata]
+  H --> I[Checker public input still rejects rec]
+```
+
+C++ の `binder_info::Rec` は `local_decl.get_info()` から lambda / forall に保持されます。Lean 4.37.1 の公開 `Lean.Expr.BinderInfo` は default / implicit / strictImplicit / instImplicit の4 constructor だけで、C++ `Rec` に対応する constructor はありません（[`Lean/Expr.lean`](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/Lean/Expr.lean#L80-L89)、[`kernel/expr.h`](https://github.com/leanprover/lean4/blob/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel/expr.h#L27-L40)）。Ruby では `mk_internal_local_decl` と `mk_internal_lambda` / `mk_internal_pi` がこの低水準 C++ 用 metadata を明示的に扱います。通常の `mk_local_decl`、`LocalDecl#set_binder_info`、`Terms.lam` / `Terms.pi` は4種のみ受け付け、Checker も `rec` を含む式入力を拒否します。
+
+`test_internal_rec_marker_uses_explicit_non_public_interface` は内側 interface での出力形、public constructor の拒否、Checker の公開入力検証を確認します。Native probe の Rec 行は C++ local declaration、lambda、forall の3 accessor を Ruby 内部 interface と照合します。
 
 初回は Lean 4.37.1 のソースと libc++ header を指定して wrapper を作ります。
 

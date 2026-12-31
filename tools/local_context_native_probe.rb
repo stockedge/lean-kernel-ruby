@@ -102,20 +102,22 @@ module LocalContextNativeProbe
     end
     raise "unexpected C++ LocalContext bits: #{native_mask}" unless native_mask == LABELS.values.sum
     rec_supported = begin
-      context = MiniLean::Context::LocalContext.empty.mk_local_decl(
-        :rec, "rec", const("Nat"), binder_info: :rec
+      type = const("Nat")
+      context = MiniLean::Context::LocalContext.empty.mk_internal_local_decl(
+        :rec, "rec", type, binder_info: :rec
       )
       fvar = ["fvar", :rec]
-      context.mk_lambda([fvar], fvar)
-      context.mk_pi([fvar], fvar)
-      true
+      declaration = context.get!(:rec)
+      context.mk_internal_lambda([fvar], fvar) == ["lam", type, var(0), "rec", "rec"] &&
+        context.mk_internal_pi([fvar], fvar) == ["pi", type, var(0), "rec", "rec"] &&
+        declaration.binder_info == :rec
     rescue MiniLean::Error
       false
     end
-    unless native_rec_mask == 7 && !rec_supported
+    unless native_rec_mask == 7 && rec_supported
       raise "internal Rec boundary changed: C++ mask=#{native_rec_mask} Ruby representable=#{rec_supported}"
     end
-    puts "LocalContext C++/Ruby matched: #{LABELS.size} rows; C++ internal Rec marker is outside Lean Expr.BinderInfo"
+    puts "LocalContext C++/Ruby matched: #{LABELS.size} public rows plus internal Rec declaration/lambda/pi"
     true
   end
 end
