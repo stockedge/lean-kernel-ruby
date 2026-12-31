@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "json"
+require "digest/sha2"
 require "open3"
 require "fileutils"
 require_relative "../lib/checker"
@@ -56,6 +57,19 @@ class ModuleReplay
   end
 
   DEFAULT_STEPS = 150_000
+  REPLAY_RECORD_VERSION = 1
+
+  # Stable, 1-based root partitions. Dependencies are not partitioned: run(roots:)
+  # follows and checks their complete transitive closure for every shard.
+  def self.root_shard(names, index, count)
+    raise ArgumentError, "expected positive shard count" unless count.is_a?(Integer) && count.positive?
+    raise ArgumentError, "shard index must be between 1 and shard count" unless index.is_a?(Integer) && index.between?(1, count)
+
+    ordered = names.uniq.sort
+    start = (ordered.size * (index - 1)) / count
+    finish = (ordered.size * index) / count
+    ordered[start...finish] || []
+  end
 
   attr_reader :checker
 
@@ -450,6 +464,7 @@ if $PROGRAM_NAME == __FILE__
   steps_supplied = false
   roots = []
   only_file = nil
+  root_shard = nil
   from_export = nil
   all = false
   variants = negative = inductives = false
@@ -457,6 +472,11 @@ if $PROGRAM_NAME == __FILE__
     options.on("--steps=N", Integer) { |n| steps = n; steps_supplied = true }
     options.on("--only=NAME", String) { |name| roots << name }
     options.on("--only-file=PATH", String) { |path| only_file = path }
+    options.on("--root-shard=INDEX/COUNT", String, "Replay one deterministic root partition") do |value|
+      match = /\A([1-9][0-9]*)\/([1-9][0-9]*)\z/.match(value)
+      raise OptionParser::InvalidArgument, value unless match
+      root_shard = match.captures.map(&:to_i)
+    end
     options.on("--from-export=PATH", String) { |path| from_export = path }
     options.on("--all") { all = true }
     options.on("--variants") { variants = true }
@@ -464,7 +484,7 @@ if $PROGRAM_NAME == __FILE__
     options.on("--negative") { negative = true }
   end.parse!
   abort "expected positive --steps" unless steps.positive?
-  abort "choose one mode" if [negative, variants, inductives, !roots.empty?, !only_file.nil?, all].count(true) > 1
+  abort "choose one mode" if [negative, variants, inductives, !roots.empty?, !only_file.nil?, !root_shard.nil?, all].count(true) > 1
   if only_file
     begin
       roots = ModuleReplay.read_only_roots(only_file)
@@ -476,10 +496,12 @@ if $PROGRAM_NAME == __FILE__
   targets = ARGV
   if from_export
     abort "--from-export requires an explicit module target" unless targets.size == 1
-    abort "--from-export requires --only=NAME, --only-file=PATH or --all" if roots.empty? && !all
+    abort "--from-export requires --only=NAME, --only-file=PATH, --root-shard=I/N or --all" if roots.empty? && !root_shard && !all
     abort "--from-export requires an explicit --steps=N" unless steps_supplied
   elsif all
     abort "--all requires --from-export"
+  elsif root_shard
+    abort "--root-shard requires --from-export"
   end
   target = targets.first || "Init.Prelude"
   abort "expected one Init, Std or Lean module" unless targets.size <= 1 && ModuleReplay::TARGET.match?(target)
@@ -531,6 +553,43 @@ if $PROGRAM_NAME == __FILE__
       puts "OUTCOME #{name} #{status} #{detail.join(' ')}" if %w[failed blocked].include?(status)
     end
     abort "selection failed; see #{directory}/selected.json" if results.values.any? { |status,| %w[failed blocked].include?(status) }
+    exit 0
+  end
+
+  if root_shard
+    shard_index, shard_count = root_shard
+    roots = ModuleReplay.root_shard(entries.map { |entry| entry.fetch("name") }, shard_index, shard_count)
+    abort "root shard is empty" if roots.empty?
+    FileUtils.mkdir_p(directory)
+    stem = format("selected-shard-%04d-of-%04d", shard_index, shard_count)
+    result_path = File.join(directory, "#{stem}.json")
+    metadata_path = File.join(directory, "#{stem}.coverage.json")
+    progress_path = File.join(directory, "#{stem}-progress.jsonl")
+    [result_path, metadata_path, progress_path].each { |path| ModuleReplay.validate_replay_output_file(path) }
+    results = ModuleReplay.new(entries, **options).run_logged(progress_path, target, roots: roots)
+    File.write(result_path, JSON.pretty_generate(results.sort.to_h))
+    accepted = %w[checked generated primitive assumed]
+    root_results_ok = roots.all? { |name| results.key?(name) && accepted.include?(results.fetch(name).first) }
+    closure_ok = results.values.all? { |result| accepted.include?(result.first) }
+    metadata = {
+      "recordVersion" => ModuleReplay::REPLAY_RECORD_VERSION,
+      "target" => target,
+      "exportSha256" => Digest::SHA256.file(source).hexdigest,
+      "leanToolchain" => File.read("lean-toolchain", encoding: "UTF-8").strip,
+      "stepLimit" => steps,
+      "partition" => { "index" => shard_index, "count" => shard_count, "scheme" => "sorted-name-balanced-v1" },
+      "coverage" => { "totalRoots" => entries.size, "shardRoots" => roots.size,
+                      "checkedRoots" => roots.select { |name| results.key?(name) && accepted.include?(results.fetch(name).first) },
+                      "dependencyClosureChecked" => closure_ok,
+                      "partitionComplete" => root_results_ok && closure_ok,
+                      "complete" => false,
+                      "invalidOutcomes" => results.filter_map { |name, result| name unless accepted.include?(result.first) } }
+    }
+    File.write(metadata_path, JSON.pretty_generate(metadata))
+    puts "PARTITION #{shard_index}/#{shard_count} #{roots.size}/#{entries.size} roots; dependency closures checked"
+    puts "COVERAGE incomplete (this partition alone is not a complete replay)"
+    p results.values.map(&:first).tally
+    abort "selection failed; see #{result_path}" if results.values.any? { |status,| %w[failed blocked].include?(status) }
     exit 0
   end
 

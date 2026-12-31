@@ -8,6 +8,68 @@ require "fileutils"
 require_relative "../tools/module_replay"
 
 class ModuleReplayTest < Minitest::Test
+  def test_root_shards_are_deterministic_balanced_and_disjoint
+    names = %w[E B D A C F G]
+    shards = (1..3).map { |index| ModuleReplay.root_shard(names, index, 3) }
+
+    assert_equal [%w[A B], %w[C D], %w[E F G]], shards
+    assert_equal names.sort, shards.flatten.sort
+    assert_equal names.size, shards.flatten.uniq.size
+    assert_equal [], ModuleReplay.root_shard(%w[A B], 3, 4)
+    assert_raises(ArgumentError) { ModuleReplay.root_shard(names, 0, 3) }
+    assert_raises(ArgumentError) { ModuleReplay.root_shard(names, 1, 0) }
+  end
+
+  def test_root_shard_checks_cross_partition_dependencies_and_never_claims_full_coverage
+    target = "Init.ShardFixture#{Process.pid}#{object_id}"
+    common = { "nodes" => [], "unsafe" => false, "partial" => false,
+               "details" => {}, "visibility" => "full", "origin" => 0, "importedOrigin" => 0 }
+    entries = [
+      [target, row("A", "theorem", sort(0), sort(0)).merge(common)],
+      [target, row("B", "theorem", sort(0), ["const", "A", []], ["A"]).merge(common)]
+    ]
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "modules.jsonl")
+      header = <<~HEADER
+        MODULES #{JSON.generate([target])}
+        ROOTS #{JSON.generate([[target, [true, [false, false]]]])}
+        EFFECTIVE #{JSON.generate([[target, [true, false]]])}
+        IMODULES #{JSON.generate([target])}
+        EDGES #{JSON.generate([target, []])}
+        SURFACE #{JSON.generate([target, [["A", "full"], ["B", "full"]]])}
+        EXPORTED 2
+      HEADER
+      File.write(path, entries.map { |pair| JSON.generate(pair) }.join("\n") + "\n")
+      ModuleExport.save_header(path, header)
+
+      project = File.expand_path("..", __dir__)
+      output_dir = File.join(project, "tmp", "replay-existing", target)
+      begin
+        stdout, stderr, status = Open3.capture3(
+          RbConfig.ruby, File.join(project, "tools", "module_replay.rb"),
+          "--from-export=#{path}", "--steps=2000000", "--root-shard=2/2", target,
+          chdir: project
+        )
+        refute status.success?, "#{stdout}\n#{stderr}"
+        assert File.file?(File.join(output_dir, "selected-shard-0002-of-0002.json")), "#{stdout}\n#{stderr}"
+        result = JSON.parse(File.read(File.join(output_dir, "selected-shard-0002-of-0002.json")))
+        assert_equal "failed", result.fetch("A").first
+        assert_equal "blocked", result.fetch("B").first
+        coverage = JSON.parse(File.read(File.join(output_dir, "selected-shard-0002-of-0002.coverage.json")))
+        assert_equal 1, coverage.fetch("recordVersion")
+        assert_equal "leanprover/lean4:v4.37.1", coverage.fetch("leanToolchain")
+        assert_equal 2_000_000, coverage.fetch("stepLimit")
+        assert_equal [], coverage.fetch("coverage").fetch("checkedRoots")
+        refute coverage.fetch("coverage").fetch("dependencyClosureChecked")
+        refute coverage.fetch("coverage").fetch("partitionComplete")
+        refute coverage.fetch("coverage").fetch("complete")
+        assert_equal %w[A B], coverage.fetch("coverage").fetch("invalidOutcomes").sort
+      ensure
+        FileUtils.remove_entry(output_dir) if Dir.exist?(output_dir)
+      end
+    end
+  end
+
   include MiniLean::Terms
 
   def test_replay_targets_are_single_library_module_names

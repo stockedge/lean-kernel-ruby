@@ -2,6 +2,29 @@
 
 `--from-export` は既にある `modules.jsonl` を `ModuleExport.read` で開き、Lean export を作り直さずに選んだ宣言と依存先を再検査します。読み込み時に header の digest と `EXPORTED` 件数を確認し、指定した `Std` などの module が header に含まれることを確かめます。`ModuleReplay.merge_modules` が export に記録された内部 / 公開 view と同名宣言の競合を解決し、`run` は訪れた宣言の metadata を比較します。
 
+## 大きな replay を root 範囲に分ける
+
+ホスト再起動などで長い処理が中断される場合は、`--root-shard=INDEX/COUNT` を使います。全宣言名を辞書順に並べ、隣接する root をできるだけ同じ件数になるよう分けます。各 shard は自分の root ごとに依存閉包をたどり、依存先も通常どおり検査して metadata を比較します。
+
+```powershell
+ruby tools/module_replay.rb --from-export=tmp/Std/modules.jsonl --steps=2000000 --root-shard=1/8 Std
+ruby tools/module_replay.rb --from-export=tmp/Std/modules.jsonl --steps=2000000 --root-shard=2/8 Std
+```
+
+```mermaid
+flowchart TD
+  E[既存 export] --> S[宣言名を辞書順に整列]
+  S --> P[root 集合を 1/N ... N/N に分割]
+  P --> R[この shard の各 root]
+  R --> D[依存閉包を再帰的に検査]
+  D --> M[metadata と export origin を照合]
+  M --> O[結果 JSON と coverage JSON を保存]
+```
+
+出力は `tmp/replay-existing/Std/selected-shard-0001-of-0008.json`、同名の `.coverage.json`、progress JSONL です。coverage 記録には `recordVersion`、Lean toolchain、step limit、export の SHA-256、分割規則、root 件数を保存します。失敗や blocked が依存閉包に一つでもある場合、`dependencyClosureChecked` と `partitionComplete` は `false` になり、`checkedRoots` からも除かれます。各 shard の `coverage.complete` は常に `false` です。このリポジトリには shard 群の集約検証器がないため、個別 shard や複数の shard の成功だけで全体 replay 完了とは判断できません。全 root 範囲を実行したかは `partition.index/count` と `checkedRoots` を見て確認してください。同じ export を使っていない shard は `exportSha256` が異なります。
+
+`COUNT` は正の整数で、`INDEX` は 1 から `COUNT` までです。root 数より `COUNT` が大きい場合は空の shard が発生するため、その分割数は使わないでください。
+
 ```mermaid
 flowchart LR
   A[既存 modules.jsonl と header] -->|read only| B[ModuleExport.read]
