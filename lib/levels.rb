@@ -88,6 +88,8 @@ module MiniLean
       false
     end
 
+    # C++ level::to_offset は先頭の successor だけを取り除く。
+    # `offset` は既存の Ruby API 名としてこの pair を返す。
     def offset(level)
       n = 0
       while level.is_a?(Array) && level.first == :succ
@@ -95,6 +97,115 @@ module MiniLean
         level = level.last
       end
       level.is_a?(Integer) ? [0, n + level] : [level, n]
+    end
+
+    # 許可リストにない parameter のうち、raw tree で最初に現れる名前を返す。
+    def get_undef_param(level, allowed_params)
+      allowed = allowed_params.map { |param| parameter_name(param) }
+      pending = [level]
+      until pending.empty?
+        current = pending.pop
+        case current
+        in Symbol | Parameter
+          name = parameter_name(current)
+          return name unless allowed.include?(name)
+        in [:succ, child]
+          pending << child
+        in [:max | :imax, left, right]
+          pending << right << left
+        in [:mvar, _] | Integer
+          # MVar と explicit level は universe parameter ではない。
+        else
+          raise Error, "invalid universe #{current.inspect}"
+        end
+      end
+      nil
+    end
+
+    # Explicit level は zero から successor だけを重ねた形。
+    def is_explicit?(level)
+      while level.is_a?(Array) && level.first == :succ
+        level = level[1]
+      end
+      level.is_a?(Integer) && level >= 0
+    end
+
+    # level.cpp の normalizes_to_zero は max の両枝と imax の右枝を見る。
+    def normalizes_to_zero?(level) = zero?(level)
+
+    # level.cpp の get_depth。explicit numeral は successor の段数を深さとする。
+    def depth(level)
+      return level if level.is_a?(Integer)
+      return 0 unless level.is_a?(Array)
+
+      memo = {}.compare_by_identity
+      stack = [[level, false]]
+      until stack.empty?
+        node, ready = stack.pop
+        next if memo.key?(node)
+        case node
+        in [:succ, child]
+          if ready
+            memo[node] = memo.fetch(child) + 1
+          else
+            stack << [node, true] << [child, false]
+          end
+        in [:max | :imax, left, right]
+          if ready
+            memo[node] = [memo.fetch(left), memo.fetch(right)].max + 1
+          else
+            stack << [node, true] << [right, false] << [left, false]
+          end
+        else
+          memo[node] = 0
+        end
+      end
+      memo.fetch(level)
+    end
+
+    LEVEL_KIND_RANK = { 0 => 0, :succ => 1, :max => 2, :imax => 3, :param => 4, :mvar => 5 }.freeze
+
+    def level_kind_rank(level)
+      return level.zero? ? 0 : 1 if level.is_a?(Integer)
+      return 4 if level.is_a?(Symbol) || level.is_a?(Parameter)
+      return LEVEL_KIND_RANK.fetch(level.first) if level.is_a?(Array)
+
+      raise Error, "invalid universe #{level.inspect}"
+    end
+
+    # level.cpp の全順序。子へ進むたびに深さ、kind、hash の検査を繰り返す。
+    def is_lt?(left, right, use_hash: true)
+      pending = [[left, right]]
+      until pending.empty?
+        a, b = pending.pop
+        next if same_tree?(a, b)
+        depth_order = depth(a) <=> depth(b)
+        return depth_order.negative? unless depth_order.zero?
+
+        rank = level_kind_rank(a)
+        rank_order = rank <=> level_kind_rank(b)
+        return rank_order.negative? unless rank_order.zero?
+
+        if use_hash
+          require_relative "expr_hash" unless MiniLean.const_defined?(:ExprHash, false)
+          hash_order = ExprHash.compute_level(a) <=> ExprHash.compute_level(b)
+          return hash_order.negative? unless hash_order.zero?
+        end
+
+        case rank
+        when 0
+          return false
+        when 1
+          pending << [a.is_a?(Integer) ? a - 1 : a[1], b.is_a?(Integer) ? b - 1 : b[1]]
+        when 2, 3
+          pending << [a[2], b[2]] << [a[1], b[1]]
+        when 4
+          return compare_names(parameter_name(a), parameter_name(b)).negative?
+        when 5
+          return compare_names(a[1].to_s, b[1].to_s).negative?
+        end
+      end
+      false
     end
 
     def plus(level, amount)
