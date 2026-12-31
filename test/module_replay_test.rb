@@ -306,6 +306,64 @@ class ModuleReplayTest < Minitest::Test
     end
   end
 
+  def test_from_export_all_replays_every_exported_declaration
+    target = "Init.FullFixture#{Process.pid}#{object_id}"
+    names = %w[Classical.choice Quot.lcInv Quot.sound isScalarObj lcAny lcCast lcErased lcProof
+               lcUnreachable lcVoid sorryAx]
+    entries = names.map do |name|
+      [target, row(name, "axiom", sort(1)).merge(
+        "nodes" => [], "unsafe" => false, "partial" => false, "details" => {},
+        "visibility" => "axiom", "origin" => 0, "importedOrigin" => 0
+      )]
+    end
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "modules.jsonl")
+      header = <<~HEADER
+        MODULES #{JSON.generate([target])}
+        ROOTS #{JSON.generate([[target, [true, [false, false]]]])}
+        EFFECTIVE #{JSON.generate([[target, [true, false]]])}
+        IMODULES #{JSON.generate([target])}
+        EDGES #{JSON.generate([target, []])}
+        SURFACE #{JSON.generate([target, names.map { |name| [name, "axiom"] }])}
+        EXPORTED #{entries.size}
+      HEADER
+      File.write(path, entries.map { |source, entry| JSON.generate([source, entry]) }.join("\n") + "\n")
+      ModuleExport.save_header(path, header)
+      artifact = File.binread(path)
+      saved_header = File.binread("#{path}.header")
+      truncated_path = File.join(directory, "truncated.jsonl")
+      File.binwrite(truncated_path, artifact.lines[0...-1].join)
+      File.binwrite("#{truncated_path}.header", saved_header)
+      error = assert_raises(RuntimeError) { ModuleExport.read(truncated_path) }
+      assert_equal "module header does not match declarations", error.message
+      ModuleExport.save_header(truncated_path, header)
+      error = assert_raises(RuntimeError) { ModuleExport.read(truncated_path) }
+      assert_equal "incomplete export", error.message
+
+      project = File.expand_path("..", __dir__)
+      output_dir = File.join(project, "tmp", "replay-existing", target)
+      refute Dir.exist?(output_dir)
+
+      begin
+        stdout, stderr, status = Open3.capture3(
+          RbConfig.ruby, File.join(project, "tools", "module_replay.rb"),
+          "--from-export=#{path}", "--steps=2000000", "--all", target,
+          chdir: project
+        )
+        assert status.success?, "#{stdout}\n#{stderr}"
+        assert_includes stdout, "ALL #{names.size} exported declarations"
+        assert_includes stdout, "{\"assumed\" => #{names.size}}"
+        result = JSON.parse(File.read(File.join(output_dir, "replay.json")))
+        assert_equal names.sort, result.keys.sort
+        assert result.values.all? { |status, _detail| status == "assumed" }
+        assert_equal artifact, File.binread(path)
+        assert_equal saved_header, File.binread("#{path}.header")
+      ensure
+        FileUtils.remove_entry(output_dir) if Dir.exist?(output_dir)
+      end
+    end
+  end
+
   def test_checked_environment_rejects_inconsistent_module_indices
     entry = row("A", "axiom", sort(1)).merge("unsafe" => false, "partial" => false,
                                            "details" => {}, "origin" => 1)

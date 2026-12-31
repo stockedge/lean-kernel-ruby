@@ -431,22 +431,26 @@ if $PROGRAM_NAME == __FILE__
   steps_supplied = false
   roots = []
   from_export = nil
+  all = false
   variants = negative = inductives = false
   OptionParser.new do |options|
     options.on("--steps=N", Integer) { |n| steps = n; steps_supplied = true }
     options.on("--only=NAME", String) { |name| roots << name }
     options.on("--from-export=PATH", String) { |path| from_export = path }
+    options.on("--all") { all = true }
     options.on("--variants") { variants = true }
     options.on("--inductives") { inductives = true }
     options.on("--negative") { negative = true }
   end.parse!
   abort "expected positive --steps" unless steps.positive?
-  abort "choose one mode" if [negative, variants, inductives, !roots.empty?].count(true) > 1
+  abort "choose one mode" if [negative, variants, inductives, !roots.empty?, all].count(true) > 1
   targets = ARGV
   if from_export
     abort "--from-export requires an explicit module target" unless targets.size == 1
-    abort "--from-export requires --only=NAME" if roots.empty?
+    abort "--from-export requires either --only=NAME or --all" if roots.empty? && !all
     abort "--from-export requires an explicit --steps=N" unless steps_supplied
+  elsif all
+    abort "--all requires --from-export"
   end
   target = targets.first || "Init.Prelude"
   abort "expected one Init, Std or Lean module" unless targets.size <= 1 && ModuleReplay::TARGET.match?(target)
@@ -513,8 +517,28 @@ if $PROGRAM_NAME == __FILE__
   end
 
   replay = ModuleReplay.new(entries, **options)
+  if from_export
+    FileUtils.mkdir_p(directory)
+    ModuleReplay.validate_replay_output_file(File.join(directory, "progress.jsonl"))
+    ModuleReplay.validate_replay_output_file(File.join(directory, "replay.json"))
+    puts "ALL #{entries.size} exported declarations"
+  end
   results = replay.run_logged("#{directory}/progress.jsonl", target)
   File.write("#{directory}/replay.json", JSON.pretty_generate(results.sort.to_h))
+  results.each do |name, (status, *detail)|
+    puts "OUTCOME #{name} #{status} #{detail.join(' ')}" unless %w[checked assumed generated primitive].include?(status)
+  end
+  expected_names = entries.map { |entry| entry.fetch("name") }.sort
+  unless results.keys.sort == expected_names
+    missing = expected_names - results.keys
+    unexpected = results.keys - expected_names
+    abort "incomplete replay names: missing #{missing.first(10).join(', ')}; unexpected #{unexpected.first(10).join(', ')}"
+  end
+  invalid = results.select { |_, (status, _)| !%w[checked assumed generated primitive].include?(status) }
+  unless invalid.empty?
+    detail = invalid.first(10).map { |name, (status, why)| "#{name}: #{status} #{why}" }.join("; ")
+    abort "incomplete replay outcomes: #{detail}"
+  end
   counts = results.values.map(&:first).tally
   p counts
   recursors = entries.select { |entry| entry["kind"] == "recursor" && results.fetch(entry["name"]).first == "generated" }
