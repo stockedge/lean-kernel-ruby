@@ -201,8 +201,8 @@ module MiniLean
     # This walker counts Lean runtime object fields and array elements, rather
     # than JSON object properties.
     def charge_data_value_syntax(syntax)
-      object_field = syntax_object?(syntax) ? 1 : 0
-      consume(object_field) && (object_field.zero? || charge_syntax(syntax))
+      # Syntax.missing が即値でも、DataValue.ofSyntax のフィールドは一つ数える。
+      consume(1) && charge_syntax(syntax)
     end
 
     def syntax_object?(syntax)

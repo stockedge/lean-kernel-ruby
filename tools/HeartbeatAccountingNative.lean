@@ -50,6 +50,16 @@ private def emitCumulative (packed : UInt64) : IO Unit := do
 
 unsafe def main : IO Unit := do
   initSearchPath (← findSysroot)
+  if (← IO.getEnv "MINILEAN_HEARTBEAT_METADATA_ONLY") == some "1" then
+    let leftData := DataValue.ofSyntax Syntax.missing
+    let rightData := DataValue.ofSyntax (Syntax.atom SourceInfo.none "x")
+    let leftBody := Expr.mdata (KVMap.empty.insert `probe leftData) (Expr.sort Level.zero)
+    let rightBody := Expr.mdata (KVMap.empty.insert `probe rightData) (Expr.sort Level.zero)
+    let left := Expr.lam `x (Expr.sort Level.zero) leftBody BinderInfo.default
+    let right := Expr.lam `y (Expr.sort Level.zero) rightBody BinderInfo.default
+    emit "metadata-missing-syntax-budget-10" (measureBudgeted left right 10)
+    emit "metadata-missing-syntax-budget-8" (measureBudgeted left right 8)
+    return
   let env ← importModules #[{ module := `Lean }] {}
   let kenv := env.toKernelEnv
   let left := lam `x

@@ -25,6 +25,8 @@ Ruby は `Budget.add_heartbeats` で alloc.cpp 側の遅延加算を表します
 
 `ruby tools/check_system_placement_probe.rb` は native `check_system` 経路を loose variable、キャンセル、sort、累積2回目の timeout、上限到達後のキャンセルに加え、定義的等価性、弱頭簡約、Nat.rec で照合します。定義的等価性の閾値fixtureは alpha 同値、連続 binder、binder domain、mixed lam/pi、metadata、beta 簡約後に等しい別の body を含みます。alpha / nested-alpha と alpha-equivalent domain は max heartbeat 1 で成功し、beta-equivalent bodies は 9 で timeout、10 で成功します。metadata 比較は 1 で timeout、2 で成功し、mixed lam/pi は 14 で timeout、15 で不一致を返します。
 
+`Syntax.missing` を含む `DataValue.ofSyntax` の比較では、DataValue の構成子フィールドを数え落とさないようにします。詳細と小さな native 閾値probeは [Syntax.missing を含む metadata 比較の予算](heartbeat_metadata_budget.md) を参照してください。
+
 追加の閾値行列は metadata を含む式、`Subtype` の値投影と依存する証明投影、それらを包む metadata を使い、`infer_type`、完全検査の `type_checker.check`、定義的等価性を別々に測ります。Ruby は `kernel_infer_type` を `infer_type` に、`Checker#infer` を完全検査に対応させ、全て同じ上限で native と照合します。metadata application は infer で3、完全検査で5が最小成功上限です。依存 projection は infer で7、完全検査で44、proof projection を含む defeq は47、metadata 付き defeq は48が最小成功上限でした。各行の直前の上限では timeout し、Lean と Ruby が全て一致します。
 
 ```mermaid

@@ -3,6 +3,7 @@
 require "minitest/autorun"
 require_relative "../lib/prelude"
 require_relative "../lib/budgeted_expr_equality"
+require_relative "../tools/heartbeat_metadata_probe"
 
 class HeartbeatAccountingTest < Minitest::Test
   def test_budgeted_equality_flushes_consumed_units_even_when_unequal
@@ -15,6 +16,37 @@ class HeartbeatAccountingTest < Minitest::Test
 
     assert_equal :false, result
     assert_equal 10, counter.total
+  end
+
+  def test_missing_syntax_metadata_charges_each_data_value_wrapper
+    make_term = lambda do |name, syntax|
+      body = ["mdata", { "probe" => { "ofSyntax" => { "v" => syntax } } }, ["sort", 0]]
+      ["lam", ["sort", 0], body, name, "default"]
+    end
+    complete_counter = MiniLean::Budget::Counter.new(0)
+    exhausted_counter = MiniLean::Budget::Counter.new(0)
+
+    complete = MiniLean::BudgetedExprEquality.new(10, compare_binder_info: true,
+                                                   heartbeat_counter: complete_counter).compare(
+                                                     make_term.call("x", "missing"),
+                                                     make_term.call("y", { "atom" => { "info" => "none", "val" => "x" } })
+                                                   )
+    exhausted = MiniLean::BudgetedExprEquality.new(8, compare_binder_info: true,
+                                                    heartbeat_counter: exhausted_counter).compare(
+                                                      make_term.call("x", "missing"),
+                                                      make_term.call("y", { "atom" => { "info" => "none", "val" => "x" } })
+                                                    )
+
+    assert_equal :false, complete
+    assert_equal 9, complete_counter.total
+    assert_equal :exhausted, exhausted
+    assert_equal 7, exhausted_counter.total
+  end
+
+  def test_native_missing_syntax_metadata_budget_matches_ruby
+    skip "set MINILEAN_NATIVE_PROBES=1 to run the native probe" unless ENV["MINILEAN_NATIVE_PROBES"] == "1"
+
+    assert_equal HeartbeatMetadataProbe.ruby_rows, HeartbeatMetadataProbe.native_rows
   end
 
   def test_hash_mismatch_and_unconsumed_exhaustion_do_not_add_heartbeats
