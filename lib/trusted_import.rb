@@ -38,6 +38,9 @@ module MiniLean
 
     def install_constant_info(info)
       name = info.name
+      affected_families = @family_details.filter_map do |family, details|
+        family if details[:constructors]&.include?(name)
+      end
       schemes = @schemes
       types = @types
       values = @values
@@ -69,12 +72,62 @@ module MiniLean
         @hidden_values[name] = stored.value
       when :quotient, :inductive, :constructor
         @family_details[name] = details
-        if stored.kind == :inductive && details.fetch(:params, 0).positive? && details[:constructors]
-          @containers[name] = Inductive::Container.new(details[:params], details[:constructors], details[:all] || [name])
+        if stored.kind == :inductive
+          rebuild_constant_info_family(name)
+          params = details.fetch(:params, 0)
+          if params.positive? && details[:constructors]
+            @containers[name] = Inductive::Container.new(params, details[:constructors], details[:all] || [name])
+          end
+        elsif stored.kind == :constructor
+          rebuild_constant_info_family(details[:inductive]) if details[:inductive]
         end
       when :recursor
         @family_details[name] = details
         install_constant_info_recursor(name, stored)
+      end
+      affected_families.each { |family| rebuild_constant_info_family(family) }
+      rebuild_constant_info_recursors
+    end
+
+    # Compact projection/η tables are derived from the checked family and its
+    # constructor metadata. Rebuild them after either half is re-imported so
+    # insertion order cannot create a partial or stale record entry.
+    def rebuild_constant_info_family(name)
+      details = @family_details[name]
+      return unless details && @declaration_kinds[name] == :inductive
+
+      params = details.fetch(:params, 0)
+      indices = details.fetch(:indices, 0)
+      constructors = Array(details[:constructors])
+      if constructors.one?
+        ctor = constructors.first
+        ctor_details = @family_details[ctor]
+        unless @declaration_kinds[ctor] == :constructor && ctor_details&.fetch(:inductive, nil) == name
+          @projections.delete(name)
+          @records.delete(name)
+          return
+        end
+
+        @projections[name] = [params, ctor, indices]
+        unless indices.zero? && !details.fetch(:recursive, false)
+          @records.delete(name)
+          return
+        end
+
+        field_count = ctor_details.fetch(:fields, 0)
+        @records[name] = [params, ctor, field_count]
+      else
+        @projections.delete(name)
+        @records.delete(name)
+      end
+    end
+
+    def rebuild_constant_info_recursors
+      @family_details.each do |name, details|
+        next unless @declaration_kinds[name] == :recursor
+
+        info = @constant_infos[name]
+        install_constant_info_recursor(name, info) if info
       end
     end
 

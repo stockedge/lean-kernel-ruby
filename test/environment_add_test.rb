@@ -60,6 +60,104 @@ class EnvironmentAddTest < Minitest::Test
     assert_equal env.quotient_initialized?, reloaded.quotient_initialized?
   end
 
+  def test_reimported_record_supports_projection_and_eta_in_any_order
+    env = MiniLean::Prelude.new
+    nat = const("Nat")
+    pair = const("EnvAdd.Pair")
+    family = env.add_decl_core(:inductive, families: {
+      "EnvAdd.Pair" => [sort(1), { "EnvAdd.Pair.mk" => pi(nat, pi(nat, pair)) }]
+    }).add_decl_core(:axiom, name: "EnvAdd.neutralPair", type: pair)
+    records = %w[EnvAdd.Pair EnvAdd.Pair.mk EnvAdd.Pair.rec].map { |name| family.constant_info(name) }
+    pair_value = app(const("EnvAdd.Pair.mk"), nat(7), nat(8))
+    projection = proj("EnvAdd.Pair", 0, pair_value)
+    motive = lam(pair, nat)
+    branch = lam(nat, lam(nat, var(1)))
+    eta = app(const("EnvAdd.Pair.rec", 1), motive, branch, const("EnvAdd.neutralPair"))
+    expected_eta = proj("EnvAdd.Pair", 0, const("EnvAdd.neutralPair"))
+
+    family_only = MiniLean::Prelude.new.add_constant_info(records.first)
+    refute family_only.instance_variable_get(:@records).key?("EnvAdd.Pair")
+    refute family_only.instance_variable_get(:@projections).key?("EnvAdd.Pair")
+
+    [records, records.reverse].each do |order|
+      imported = order.reduce(family) { |current, info| current.add_constant_info(info) }
+      assert_equal nat(7), imported.whnf(projection)
+      assert_equal expected_eta, imported.whnf(eta)
+    end
+  end
+
+  def test_reimported_indexed_recursive_family_reduces_and_reimported_quotient_computes
+    env = MiniLean::Prelude.new
+    nat = const("Nat")
+    ix = const("EnvAdd.Ix")
+    ix_family = env.add_decl_core(:inductive, families: {
+      "EnvAdd.Ix" => [pi(nat, sort(1)), {
+        "EnvAdd.Ix.zero" => app(ix, nat(0)),
+        "EnvAdd.Ix.step" => pi(nat, pi(app(ix, var(0)), app(ix, app(const("Nat.succ"), var(1)))) )
+      }]
+    })
+    ix_infos = %w[EnvAdd.Ix EnvAdd.Ix.zero EnvAdd.Ix.step EnvAdd.Ix.rec].map { |name| ix_family.constant_info(name) }
+    motive = lam(nat, lam(app(ix, var(0)), nat))
+    zero_case = nat(0)
+    step_case = lam(nat, lam(app(ix, var(0)), lam(nat, app(const("Nat.succ"), var(0)))))
+    indexed_value = app(const("EnvAdd.Ix.step"), nat(0), const("EnvAdd.Ix.zero"))
+    indexed_rec = app(const("EnvAdd.Ix.rec", 1), motive, zero_case, step_case, nat(0), indexed_value)
+
+    [ix_infos, ix_infos.reverse].each do |order|
+      imported = order.reduce(ix_family) { |current, info| current.add_constant_info(info) }
+      assert_equal nat(1), imported.whnf(indexed_rec)
+    end
+
+    quotient_infos = %w[Quot Quot.mk Quot.lift Quot.ind].map { |name| env.constant_info(name) }
+    relation = pi(nat, pi(nat, sort(0)))
+    quotient_value = app(const("Quot.mk", 1), nat, relation, nat(7))
+    quotient_lift = app(const("Quot.lift", 1, 1), nat, relation, nat,
+                        lam(nat, var(0)), const("Nat.zero"), quotient_value)
+    [quotient_infos, quotient_infos.reverse].each do |order|
+      imported = order.reduce(env) { |current, info| current.add_constant_info(info) }
+      assert_equal nat(7), imported.whnf(quotient_lift)
+    end
+  end
+
+  def test_reimported_non_record_family_does_not_install_record_eta
+    env = MiniLean::Prelude.new
+    bit = const("EnvAdd.Bit")
+    family = env.add_decl_core(:inductive, families: {
+      "EnvAdd.Bit" => [sort(1), { "EnvAdd.off" => bit, "EnvAdd.on" => bit }]
+    })
+    infos = %w[EnvAdd.Bit EnvAdd.off EnvAdd.on EnvAdd.Bit.rec].map { |name| family.constant_info(name) }
+    imported = infos.reverse.reduce(family) { |current, info| current.add_constant_info(info) }
+    assert_equal const("EnvAdd.Bit.rec"), imported.whnf(const("EnvAdd.Bit.rec"))
+    refute imported.instance_variable_get(:@records).key?("EnvAdd.Bit")
+    refute imported.instance_variable_get(:@projections).key?("EnvAdd.Bit")
+  end
+
+  def test_replacing_a_reimported_record_constructor_clears_projection_and_eta_metadata
+    env = MiniLean::Prelude.new
+    nat = const("Nat")
+    pair = const("EnvAdd.Pair")
+    family = env.add_decl_core(:inductive, families: {
+      "EnvAdd.Pair" => [sort(1), { "EnvAdd.Pair.mk" => pi(nat, pi(nat, pair)) }]
+    }).add_decl_core(:axiom, name: "EnvAdd.neutralPair", type: pair)
+    infos = %w[EnvAdd.Pair EnvAdd.Pair.mk EnvAdd.Pair.rec].map { |name| family.constant_info(name) }
+    imported = infos.reduce(family) { |current, info| current.add_constant_info(info) }
+    old_ctor = imported.constant_info("EnvAdd.Pair.mk")
+    replacement = MiniLean::Environment::ConstantInfo.new(
+      name: old_ctor.name, kind: :axiom, levels: old_ctor.levels, type: old_ctor.type,
+      value: nil, safety: :safe, details: {}
+    )
+    stale = imported.add_constant_info(replacement)
+    neutral = const("EnvAdd.neutralPair")
+    eta = app(const("EnvAdd.Pair.rec", 1), lam(pair, nat), lam(nat, lam(nat, var(1))), neutral)
+    projection = proj("EnvAdd.Pair", 0, app(const("EnvAdd.Pair.mk"), nat(7), nat(8)))
+
+    refute stale.constructor?("EnvAdd.Pair.mk")
+    refute stale.instance_variable_get(:@records).key?("EnvAdd.Pair")
+    refute stale.instance_variable_get(:@projections).key?("EnvAdd.Pair")
+    assert_equal eta, stale.whnf(eta)
+    assert_raises(MiniLean::Error) { stale.kernel_infer_type(projection) }
+  end
+
   def test_replacing_special_info_clears_stale_runtime_tables
     env = MiniLean::Prelude.new
     ctor_info = env.constant_info("Nat.zero")
