@@ -1,6 +1,6 @@
 # 実装と検査の対応表
 
-[入門](guide.md) ｜ [応用](advanced.md) ｜ [カーネル機能群の監査](kernel_parity_audit.md) ｜ [検査経路](replay_path.md) ｜ [式の公開操作](expr_public.md) ｜ [式の置換と走査](expr_traversal.md) ｜ [型検査の各入口](checker_surface.md) ｜ [ネストした上限](nested_limits.md) ｜ [局所文脈と Name](local_context_parity.md) ｜ [再現手順](tests.md)
+[入門](guide.md) ｜ [応用](advanced.md) ｜ [カーネル機能群の監査](kernel_parity_audit.md) ｜ [検査経路](replay_path.md) ｜ [式の公開操作](expr_public.md) ｜ [式の置換と走査](expr_traversal.md) ｜ [局所文脈と Name](local_context_parity.md) ｜ [局所文脈の束縛構築](local_ctx_binding.md) ｜ [定数情報の追加](environment_add.md) ｜ [ConstantInfo アクセサー](constant_info_accessors.md) ｜ [再帰子 helper](recursor_helpers.md) ｜ [トレース登録一覧](kernel_trace_inventory.md) ｜ [型検査の各入口](checker_surface.md) ｜ [ネストした上限](nested_limits.md) ｜ [再現手順](tests.md)
 
 比較対象は Lean 4.37.1 の [src/kernel](https://github.com/leanprover/lean4/tree/6be762c4573d467cf3159beda61a8e74cc269a36/src/kernel)。この表の単位は学習する規則。関数ごとの互換性や公式テストの網羅率を示すものではない。[検査の流れ](replay_path.md) では Ruby の宣言登録と公式モジュール replay の位置関係を図示する。
 
@@ -20,11 +20,14 @@
 | 宇宙変数・succ・max・imax | [Levels](../lib/levels.rb) | [多相恒等関数](../test/extended_test.rb) |
 | OLean 往復時の宇宙パラメータ名と metadata 照合 | [Signature](../tools/signature.rb)、[ModuleReplay](../tools/module_replay.rb) | [同数の名前変更を拒否](../test/module_replay_test.rb)、[公式 OLean 往復](../test/olean_test.rb)、[図解](olean.md#宇宙パラメータ名を保って往復する) |
 | 公式 export で生成された再帰子の宇宙レベル名 | [再帰子名の監査](../tools/recursor_level_audit.rb) | [JSONL 監査と負例](../test/recursor_level_audit_test.rb)、[Init export の確認](olean.md#宇宙パラメータ名を保って往復する) |
-| 再帰子の簡約（弱頭正規形） | [Inductive](../lib/inductive.rb)、[Recursor](../lib/recursor.rb) | [Lean との8件比較](../tools/inductive_whnf_parity_probe.rb)、[Ruby 回帰](../test/inductive_whnf_parity_test.rb)、[説明](recursor_helpers.md)。構成子、別名、余剰引数、K、η、射影を主引数にした例と停止例を含む。 |
-| 公式モジュールの宣言再検査とメタデータ | [ModuleReplay](../tools/module_replay.rb)、[ModuleEntry](../tools/ModuleEntry.lean) | [コミット `2860167` での Init 全体再検査](#コミット-2860167-での-init-全体再検査)、[再検査の回帰テスト](../test/module_replay_test.rb)、[検査の図解](replay_path.md) |
+| 再帰子の簡約（弱頭正規形）と公開 helper の主要境界 | [Inductive](../lib/inductive.rb)、[Recursor](../lib/recursor.rb) | [Lean との8件比較](../tools/inductive_whnf_parity_probe.rb)、[K-target 比較](../tools/def_eq_probe.rb)、[Ruby 回帰](../test/inductive_whnf_parity_test.rb)、[helper の図解](recursor_helpers.md)。構成子、別名、余剰引数、K、η、射影 major と停止例を含む。すべての helper overload / 任意入力を網羅する証拠ではない。 |
+| 局所文脈からの lambda / Pi 構築、dead-let 除去 | [LocalContext](../lib/context.rb) | [Lean `mkLambda` / `mkForall` 9ケース](../tools/LocalContextBinding.lean)、[Ruby 回帰](../test/local_context_binding_test.rb)、[図解](local_ctx_binding.md)。別の C++ traversal probe は node order / offset を16ケース比較。 |
+| ConstantInfo の型別情報と値判定 | [Environment::ConstantInfo](../lib/environment.rb) | [`ConstantInfo.lean`](../tools/ConstantInfo.lean) と [`info_probe.rb`](../tools/info_probe.rb) で高水準 Lean API と Ruby を比較。C++ `has_value` の規則は Lean fixture 内で metadata から計算し、native C++ メソッドを呼ぶ比較ではない。[Ruby 回帰](../test/constant_info_accessors_test.rb)、[説明](constant_info_accessors.md)。 |
+| 宣言追加、未検査の定数情報追加、再登録後の簡約 | [Environment](../lib/environment.rb)、[TrustedImport](../lib/trusted_import.rb) | [Lean `addDeclCore` / `ConstMap.insert` 比較](../tools/environment_add_probe.rb)、[Lean `Kernel.Environment.replay` 後の4計算比較](../tools/trusted_reimport_probe.rb)、[Ruby 回帰](../test/environment_add_test.rb)・[再登録回帰](../test/trusted_reimport_test.rb)、[説明](environment_add.md)。C++ `environment::add(constant_info)` 本体の `ConstMap.insert` と同じ式を Lean から比較。C++ overload を native binary で呼ぶ比較ではない。 |
+| 公式モジュールの宣言再検査とメタデータ | [ModuleReplay](../tools/module_replay.rb)、[ModuleEntry](../tools/ModuleEntry.lean) | [Init 全体再検査](#init-全体再検査)、[再検査の回帰テスト](../test/module_replay_test.rb)、[検査の図解](replay_path.md) |
 | 組み込み宣言19件の種類・安全性・展開ヒント・宇宙レベル・型・本体 | [ModuleReplay](../tools/module_replay.rb) | [依存先を含む再検査スクリプト](../tools/builtin_type_probe.rb)、[Ruby回帰](../test/builtin_type_test.rb)、[メタデータの図](builtin_type_metadata.md) |
 | モジュール読込時の Lean Options 値 (Bool / String / Nat / Int / Name / Syntax) | [OLean オプション変換](../tools/olean.rb) | [Lean Options の直接往復テスト](../test/persistent_extension_test.rb#L260)、[拡張 callback の図](persistent_extensions.md) |
-| トレースオプションの Boolean 判定、親設定の継承、出力と例外時の復元 | [MiniLean::Trace](../lib/trace.rb) | [Lean の19判定との直接比較](../tools/trace_parity_probe.rb)、[C++ と Ruby の出力比較](../tools/trace_native_probe.rb)、[出力・例外の回帰テスト](../test/trace_test.rb)、[図解](kernel_trace.md)。選んだ出力経路の比較であり、全トレースクラスと呼び出し箇所を網羅しません。 |
+| トレース共通機構と実際の登録箇所 | [MiniLean::Trace](../lib/trace.rb) | [Lean の19判定比較](../tools/trace_parity_probe.rb)、[C++ と Ruby の出力比較](../tools/trace_native_probe.rb)、[登録一覧](kernel_trace_inventory.md)、[回帰](../test/trace_test.rb)。Lean カーネル自身の登録クラス一覧は空。IR interpreter のイベントは Ruby 側に対応する実行器がない。 |
 | 公理・定義・定理・不透明定義・多相宣言 | [Environment](../lib/environment.rb) | [不透明性](../test/extended_test.rb) |
 | `addDeclCore` の unsafe / partial 再帰と mutual 安全性 | [Declaration](../lib/declaration.rb)、[Environment](../lib/environment.rb) | [Lean 4.37.1 との比較用スクリプト](../tools/declaration_core_audit_probe.rb)、[Ruby回帰](../test/declaration_core_audit_test.rb)、[図解](declaration_core_audit.md) |
 | 宣言登録の heartbeat 境界とキャンセル順序 | [Declaration](../lib/declaration.rb)、[Budget](../lib/resources.rb) | [300行の Lean 4.37.1 直接比較](../tools/declaration_add_probe.rb)、[Ruby回帰](../test/declaration_add_placement_test.rb)、[説明](declaration_add_heartbeat.md) |
@@ -48,13 +51,13 @@
 | 予算付き・通常の式比較で加算する heartbeat | [ExprEqualityHeartbeat](../lib/expr_equality_heartbeat.rb)、[BudgetedExprEquality](../lib/budgeted_expr_equality.rb)、[Budget](../lib/resources.rb) | [native C++ との比較用スクリプト](../tools/heartbeat_accounting_probe.rb)、[ビルド](../tools/build_heartbeat_accounting_native.ps1)、[Ruby 回帰](../test/heartbeat_accounting_test.rb)、[計数図](heartbeat_accounting.md) |
 | Nat 算術・ビット演算・比較、文字列リテラル | [Primitives](../lib/primitives.rb) | [組み込み名の宣言検査](primitive_validation.md)、[数値境界と Unicode](../test/boundary_test.rb) |
 
-この対応表にはコミット `3bdc3c0` までに追加した説明と個別比較を反映しています。全テスト件数は下の履歴にある記録済みコミットの結果です。ここに挙げた個別比較の結果を、別のコミットの全テスト結果として数えません。コミット `277dd2a` では構成子による簡約や、射影を主引数にした通常例・停止例など、再帰子の弱頭正規形8件を Lean と比べました。
+この対応表にはコミット `2f078f2` までに公開した説明と個別比較を反映しています。全テスト件数は下の履歴にある記録済みコミットの結果です。個別比較の結果を別コミットの全テスト結果として数えません。コミット `277dd2a` では構成子による簡約や、射影を主引数にした通常例・停止例など、再帰子の弱頭正規形8件を Lean と比べました。
 
-コミット `3bdc3c0` では全テストを 602 runs・3,185 assertions で実行し、失敗・エラー・skip はありませんでした。これは同コミット時点の履歴です。
+コミット `2f078f2` では全テストを 623 runs・3,316 assertions で実行し、失敗・エラー・skip はありませんでした。以前の `92eb383` は614 runs・3,237 assertionsで失敗・エラー・skipなし、`3bdc3c0` は602 runs・3,185 assertionsで失敗・エラー・skipなしでした。コミット `80428d9` 時点の `ruby tools/upstream.rb` は終了コード 0 でした。いずれも記載したコミット時点の履歴です。
 
-## コミット `2860167` での Init 全体再検査
+## Init 全体再検査
 
-Ruby 版の[コミット `286016796ea63feeee5561b513896f68937e9d22`](https://github.com/stockedge/lean-kernel-ruby/commit/286016796ea63feeee5561b513896f68937e9d22) で Lean 4.37.1（公式ソースのコミット `6be762c`）を使い、`ruby tools/module_replay.rb Init --steps=2000000` を実行しました。`Init` 全体の処理が完了し、終了コード 0 でした。これはそのコミットでの過去の結果です。進行中の新しい実行や現在の作業ツリーの結果として扱いません。
+Ruby 版のコミット `efd1138` 時点で Lean 4.37.1（公式ソースのコミット `6be762c`）を使った `ruby tools/module_replay.rb Init --steps=2000000` が終了コード 0 でした。これは同コミット時点の履歴で、現在の作業ツリーの結果ではありません。
 
 | 検査結果 | 件数 |
 |---|---:|
@@ -63,9 +66,8 @@ Ruby 版の[コミット `286016796ea63feeee5561b513896f68937e9d22`](https://git
 | 前提として扱った宣言 | 12 |
 | 組み込み宣言 | 4 |
 | 合計宣言 | 69,422 |
-| モジュール | 586 |
-| 再帰子 / 計算規則 | 616 / 843 |
-| コード生成用の補助名 | 22,854 |
+
+この記録では 67,950件を検査、1,456件を生成済み、12件を前提、4件を組み込みとして扱いました。以前の Ruby 版コミット `2860167` の記録には、モジュール586、再帰子 / 計算規則616 / 843、コード生成用補助名22,854もありました。これらの追加内訳はその過去スナップショットに属します。
 
 この成功は当該 export に含まれる宣言の再検査が完了したことを記録します。全 Lean / Std 環境の再検査、あらゆる入力に対する完全な一致、現在のコミットでの同じ結果を意味しません。`ModuleReplay.checked_environment` は明示された対象と依存先から環境を作ります。`MiniLean::Prelude.new` は別の教材用環境です。
 

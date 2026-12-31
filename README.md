@@ -21,6 +21,8 @@ Ruby の配列とパターンマッチで、証明項を検査する仕組みを
 [組み込み宣言のメタデータ](docs/builtin_type_metadata.md) では依存先を含めて宣言を再検査し、[OLean 読み込み時の Options 往復検査](docs/persistent_extensions.md) では Lean の `DataValue` と Syntax を直接確認します。
 [式の公開操作](docs/expr_public.md) では atomic / have / arrow、loose bvar、型注釈の処理を確認します。[式の置換と走査](docs/expr_traversal.md) は binders 内の深さ、枝刈り、共有ノードの訪問順を Lean と照合します。
 [型検査の各入口](docs/checker_surface.md) では universe parameter 付き `check`、Prop 判定、Sort の WHNF を C++ と比べます。[ネストした上限](docs/nested_limits.md) は heartbeat の累積と再帰深度の復元を図で説明します。
+[カーネル内外のトレース登録一覧](docs/kernel_trace_inventory.md) は Lean 4.37.1 の登録箇所を分けて示し、[トレース設定と出力](docs/kernel_trace.md) は共通機構を C++ と比較します。[定数情報の追加](docs/environment_add.md) は宣言追加と信頼済み定数情報の再登録を説明し、射影・レコードη・添字付き再帰・Quot の計算を照合します。
+[再帰子の公開 helper](docs/recursor_helpers.md)、[局所文脈からの束縛構築](docs/local_ctx_binding.md)、[ConstantInfo の型別アクセサー](docs/constant_info_accessors.md) では、再帰子の計算境界、dead let を含む lambda / Pi 構築、C++ と Lean の値判定をそれぞれ追います。
 [Name と macro scope](docs/local_context_parity.md#name-の構造と-macro-scope) では表示名を文字列分割せず、Lean と同じ Name 木で照合します。
 
 | 図解 | 比較用スクリプト・検査 |
@@ -37,7 +39,11 @@ Ruby の配列とパターンマッチで、証明項を検査する仕組みを
 | [再帰子の計算境界](docs/recursor_helpers.md) | [Lean との8件比較](tools/inductive_whnf_parity_probe.rb)、[回帰テスト](test/inductive_whnf_parity_test.rb) |
 | [Name と macro scope](docs/local_context_parity.md#name-の構造と-macro-scope) | [local_context_slots_probe.rb](tools/local_context_slots_probe.rb)、[回帰テスト](test/local_context_parity_test.rb) |
 | [読み込み時 Options の往復](docs/persistent_extensions.md) | [round_trip_import_options](tools/olean.rb)、[Lean Options の回帰テスト](test/persistent_extension_test.rb#L260) |
-| [トレース設定と出力](docs/kernel_trace.md) | [Lean との19判定比較](tools/trace_parity_probe.rb)、[C++ と Ruby の出力比較](tools/trace_native_probe.rb)、[回帰テスト](test/trace_test.rb) |
+| [トレース登録一覧](docs/kernel_trace_inventory.md) / [設定と出力](docs/kernel_trace.md) | [Lean との19判定比較](tools/trace_parity_probe.rb)、[C++ と Ruby の出力比較](tools/trace_native_probe.rb)、[回帰テスト](test/trace_test.rb) |
+| [環境への定数情報追加と再登録](docs/environment_add.md) | [公式 Lean の追加 API 比較](tools/environment_add_probe.rb)、[再生後の計算比較](tools/trusted_reimport_probe.rb)、[回帰テスト](test/environment_add_test.rb)、[再生回帰](test/trusted_reimport_test.rb) |
+| [再帰子 helper](docs/recursor_helpers.md) | [K 判定比較](tools/def_eq_probe.rb)、[弱頭簡約比較](tools/inductive_whnf_parity_probe.rb)、[回帰テスト](test/inductive_whnf_parity_test.rb) |
+| [局所文脈の束縛構築](docs/local_ctx_binding.md) | [Lean 比較](tools/LocalContextBinding.lean)、[回帰テスト](test/local_context_binding_test.rb) |
+| [ConstantInfo アクセサー](docs/constant_info_accessors.md) | [Lean 比較](tools/info_probe.rb)、[回帰テスト](test/constant_info_accessors_test.rb) |
 
 教材用の `MiniLean::Prelude.new` は [Nat.rec で定義した加算](docs/advanced.md#187-加算の再帰を式として読む) を登録します。
 [公理だけの環境で証明の判定が変わる例](docs/advanced.md#186-加算の型だけでどこまで証明できるか) で違いを確認できます。
@@ -55,7 +61,7 @@ flowchart LR
   F --> H["不一致なら例外"]
 ```
 
-Ruby 版の[コミット `286016796ea63feeee5561b513896f68937e9d22`](https://github.com/stockedge/lean-kernel-ruby/commit/286016796ea63feeee5561b513896f68937e9d22) で Lean 4.37.1 を使い、`ruby tools/module_replay.rb Init --steps=2000000` を実行して終了コード 0 を確認しました。69,422宣言・586モジュールを処理し、67,950件を検査、1,456件を生成済み、12件を前提、4件を組み込みとして扱いました。再帰子616件・計算規則843件・コード生成用の補助名22,854件も記録されています。これは Lean 公式ソースのコミット `6be762c` を使った過去の実行です。現在の作業ツリーや進行中の新しい実行の結果ではなく、全Lean環境の完全な互換性も示しません。[監査範囲と限界](docs/coverage.md#コミット-2860167-での-init-全体再検査)
+Ruby 版のコミット `efd1138` 時点で Lean 4.37.1 の `ruby tools/module_replay.rb Init --steps=2000000` が終了コード 0 でした。67,950件を検査、1,456件を生成済み、12件を前提、4件を組み込みとして扱いました。これは同コミット時点の Init 再検査結果で、全 Lean 環境の完全な互換性を示しません。[履歴と範囲](docs/coverage.md#init-全体再検査)。
 
 `MiniLean::Prelude.new` は読みやすい教材用環境です。公式 export を検査して作る環境は `ModuleReplay.checked_environment` で別に構築します。両者は用途と登録宣言が異なるため、教材用の結果を公式宣言の再検査結果として扱いません。
 
@@ -71,7 +77,7 @@ ruby test/all.rb
 
 デモでは各項の構造、型、計算結果を順に表示します。最後の `type` は `["const", "Nat", []]`、`whnf` は `["nat", 7]` になります。
 
-全テストの履歴として、コミット `3bdc3c0` では 602 runs・3,185 assertions、失敗・エラー・skip なしを確認しました。これは同コミット時点の結果で、現在の作業ツリーの実行結果ではありません。
+全テストの履歴として、コミット `2f078f2` では 623 runs・3,316 assertions、失敗・エラー・skip なしを確認しました。`92eb383` では 614 runs・3,237 assertions で失敗・エラー・skip なし、`ruby tools/upstream.rb` はコミット `80428d9` 時点で終了コード 0 でした。各値は示したコミット時点の記録で、現在の作業ツリーの実行結果ではありません。
 
 | 読む順序 | ファイル | 着目点 |
 |---|---|---|
