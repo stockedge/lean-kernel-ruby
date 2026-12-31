@@ -82,6 +82,22 @@ module MiniLean
       end
     end
 
+    # 省略された既定値を、Lean Expr が持つ同じフィールド値へそろえる。
+    # 文字列の "_" は通常の名前なので anonymous と同一視しない。
+    def self.strict_parts(parts)
+      case parts
+      in ["lam" | "pi", _, _, name, info] if binder_name?(name) && BINDER_INFO.include?(info)
+        name == Names::StructuredName.anonymous && info == "default" ? parts.take(3) : parts
+      in ["let", type, value, body]
+        ["let", type, value, body, Names::StructuredName.anonymous, false]
+      in ["let", type, value, body, name] if binder_name?(name)
+        ["let", type, value, body, name, false]
+      in ["let", _, _, _, name, nondep] if binder_name?(name) && (nondep == true || nondep == false)
+        parts
+      else parts
+      end
+    end
+
     def lam(domain, body, name: nil, info: :default)
       binding_term("lam", domain, body, name, info)
     end

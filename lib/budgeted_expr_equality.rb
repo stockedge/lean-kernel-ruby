@@ -118,13 +118,17 @@ module MiniLean
         when :binder
           _, tag, left, right = frame
           next unless @compare_binder_info
-          same = (left[3] || "_") == (right[3] || "_")
-          same &&= (left[4] || "default") == (right[4] || "default")
+          left_parts = Terms.strict_parts(left)
+          right_parts = Terms.strict_parts(right)
+          same = left_parts[3] == right_parts[3]
+          same &&= left_parts[4] == right_parts[4]
           return false unless same
         when :let_binder
           _, left, right = frame
-          return false if !!left[5] != !!right[5]
-          return false if @compare_binder_info && (left[4] || "_") != (right[4] || "_")
+          left_parts = Terms.strict_parts(left)
+          right_parts = Terms.strict_parts(right)
+          return false if left_parts[5] != right_parts[5]
+          return false if @compare_binder_info && left_parts[4] != right_parts[4]
         when :metadata
           return false unless metadata_equal(frame[1], frame[2])
         when :proj

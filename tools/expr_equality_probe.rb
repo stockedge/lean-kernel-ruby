@@ -22,10 +22,13 @@ module ExprEqualityProbe
     structured_y = MiniLean::Names::StructuredName.str(
       MiniLean::Names::StructuredName.str(MiniLean::Names::StructuredName.anonymous, "a"), "y"
     )
+    anonymous = MiniLean::Names::StructuredName.anonymous
     md = ->(data, body = nat) { ["mdata", data, body] }
     projection = ->(type, index, subject) { ["proj", type, index, subject] }
     {
       "binder-name" => [lam.call("x", "default"), lam.call("y", "default")],
+      "binder-short-name" => [["lam", nat, ["var", 0]], lam.call("_", "default")],
+      "pi-short-name" => [["pi", nat, ["var", 0]], pi.call("_", "default")],
       "binder-structured-name" => [lam.call(structured_x, "default"), lam.call(structured_y, "default")],
       "pi-structured-name" => [pi.call(structured_x, "default"), pi.call(structured_y, "default")],
       "binder-info" => [lam.call("x", "default"), lam.call("x", "implicit")],
@@ -37,6 +40,11 @@ module ExprEqualityProbe
       "let-nondep" => [let.call("x"), let.call("x", true)],
       "let-body" => [let.call("x"), let.call("x", false, nat)],
       "let-short-name" => [["let", nat, ["nat", 1], ["var", 0]], let.call("_")],
+      "let-default-false" => [let.call("x"), let_explicit.call("x", false)],
+      "binder-anonymous-canonical" => [["lam", nat, ["var", 0]], lam.call(anonymous, "default")],
+      "pi-anonymous-canonical" => [["pi", nat, ["var", 0]], pi.call(anonymous, "default")],
+      "let-anonymous-canonical" => [["let", nat, ["nat", 1], ["var", 0]],
+                                    let_explicit.call(anonymous, false)],
       "mdata-same" => [md.call({ "k" => 1 }), md.call({ "k" => 1 })],
       "mdata-representation" => [md.call({ "k" => 1 }), md.call([["k", 1]])],
       "mdata-map-order" => [md.call({ "k" => 1, "b" => true }), md.call({ "b" => true, "k" => 1 })],

@@ -49,7 +49,7 @@ module MiniLean
         end
         next unless stack.last.equal?(current)
 
-        children = alpha_parts(children) if @ignore_binder_names
+        children = @ignore_binder_names ? alpha_parts(children) : Terms.strict_parts(children)
         key = shape_key(current.class, children)
         if !@packed_shape_keys && @by_shape.length >= PACKED_SHAPE_THRESHOLD
           compact_shape_keys!

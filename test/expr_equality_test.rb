@@ -9,10 +9,13 @@ class ExprEqualityTest < Minitest::Test
       "binder-name" => [true, false], "binder-info" => [true, false], "binder-body" => [false, false],
       "binder-structured-name" => [true, false],
       "pi-structured-name" => [true, false],
+      "binder-short-name" => [true, false], "pi-short-name" => [true, false],
       "let-name" => [true, false], "let-nondep" => [false, false], "let-body" => [false, false],
       "let-name-six-false" => [true, false], "let-name-six-true" => [true, false],
       "let-structured-name-false" => [true, false],
-      "let-short-name" => [true, false], "mdata-same" => [true, true],
+      "let-short-name" => [true, false], "let-default-false" => [true, true],
+      "binder-anonymous-canonical" => [true, true], "pi-anonymous-canonical" => [true, true],
+      "let-anonymous-canonical" => [true, true], "mdata-same" => [true, true],
       "mdata-representation" => [true, true], "mdata-map-order" => [false, false],
       "mdata-value" => [false, false], "mdata-body" => [false, false],
       "projection-sname" => [false, false], "projection-index" => [false, false],
@@ -23,6 +26,50 @@ class ExprEqualityTest < Minitest::Test
       [MiniLean::Terms.expr_eqv?(left, right), MiniLean::Terms.expr_equal?(left, right)]
     end
     assert_equal expected, actual
+  end
+
+  def test_strict_and_budgeted_equality_agree_on_canonical_binder_fields
+    sort = ["sort", 0]
+    value = ["nat", 1]
+    body = ["var", 0]
+    anonymous = MiniLean::Names::StructuredName.anonymous
+    pairs = {
+      let_false_omitted: [["let", sort, value, body, "x"], ["let", sort, value, body, "x", false]],
+      let_anonymous: [["let", sort, value, body], ["let", sort, value, body, anonymous, false]],
+      lam_anonymous: [["lam", sort, body], ["lam", sort, body, anonymous, "default"]],
+      pi_anonymous: [["pi", sort, body], ["pi", sort, body, anonymous, "default"]]
+    }
+    pairs.each_value do |left, right|
+      assert MiniLean::Terms.expr_equal?(left, right)
+      assert_equal :true, MiniLean::Terms.expr_equal_budgeted(left, right, 100)
+    end
+
+    [
+      [["let", sort, value, body], ["let", sort, value, body, "_", false]],
+      [["lam", sort, body], ["lam", sort, body, "_", "default"]],
+      [["pi", sort, body], ["pi", sort, body, "_", "default"]]
+    ].each do |left, right|
+      refute MiniLean::Terms.expr_equal?(left, right)
+      assert_equal :false, MiniLean::Terms.expr_equal_budgeted(left, right, 100)
+      assert MiniLean::Terms.expr_eqv?(left, right)
+      assert_equal :true, MiniLean::Terms.expr_eqv_budgeted(left, right, 100)
+    end
+
+    nested_pairs = [
+      [["app", ["lam", sort, body], sort], ["app", ["lam", sort, body, "_", "default"], sort]],
+      [["app", ["let", sort, value, body], sort], ["app", ["let", sort, value, body, "_", false], sort]]
+    ]
+    nested_pairs.each do |left, right|
+      refute MiniLean::Terms.expr_equal?(left, right)
+      assert_equal :false, MiniLean::Terms.expr_equal_budgeted(left, right, 100)
+      assert_equal 2, MiniLean::ExprEqualityHeartbeat.count(left, right, compare_binder_info: true)
+    end
+
+    strict_left = ["let", sort, value, body, "x"]
+    strict_right = [*strict_left, false]
+    assert_equal MiniLean::ExprHash.compute(strict_left), MiniLean::ExprHash.compute(strict_right)
+    assert_equal MiniLean::ExprEqualityHeartbeat.count(strict_left, strict_right, compare_binder_info: true),
+      MiniLean::ExprEqualityHeartbeat.count(strict_right, strict_left, compare_binder_info: true)
   end
 
   def test_alpha_let_keys_normalize_only_valid_names_and_nondep_defaults
