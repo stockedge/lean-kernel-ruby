@@ -81,4 +81,33 @@ ruby examples/ruby_tactics.rb
 ruby test/tactics_test.rb
 ```
 
-example は Ruby で作った同じ恒等関数項を限定的な Lean 表記へ変換し、一時 `.lean` ファイルを `lean` で検査します。成功時は Lean が `rubyIdentity` の型を表示します。誤った tactic の項は先に Ruby checker が拒否します。この例の renderer は tactic DSL 全般の serializer ではなく、恒等関数に使う sort、Pi、lambda、変数、定数、適用だけを扱います。
+`Proof#verify` は省略可能です。`run` は常に Ruby checker で完成項を検査します。`verify` はその項と目標型をもう一度 Ruby checker に渡してから、既存の `OfficialLeanVerifier` に JSON として送ります。返る `Result#status` は `:accepted`、`:rejected`、`:unavailable` のどれかです。`unavailable` は Lean 4.37.1 が見つからない場合や bridge が構造化結果を返さない場合です。どの status でも Ruby 側の `run` を省略できません。
+
+```ruby
+proof = MiniLean::Tactics::Proof.new(checker, goal)
+term = proof.run do
+  intro("A")
+  intro("x")
+  user { |open_goal| open_goal.hypothesis("x") }
+end
+
+official_result = proof.verify
+puts official_result.status # :accepted, :rejected, or :unavailable
+```
+
+example は tactic が作った `proof.term` と元の `goal` をそのまま verifier に渡します。別に書いた Lean source や期待式を検査しているわけではありません。悪い tactic の候補は `run` 内の Ruby check で拒否され、`verify` には進みません。完成後に利用者が term を変更した場合も、`verify` は JSON bridge を呼ぶ前に Ruby checker で再確認します。
+
+## 練習
+
+恒等関数の proof を `proof` に保存した後、Lean が PATH にない環境を模して次を実行してください。返る status と、その意味を説明してください。
+
+```ruby
+result = proof.verify(
+  verifier: MiniLean::OfficialLeanVerifier.new(lean_command: "no-such-lean")
+)
+puts result.status
+```
+
+### 解答
+
+status は `:unavailable` です。proof は先に `run` で Ruby checker を通っていますが、公式 Lean による照合は行えませんでした。これは `:rejected` とは異なり、Lean が項を検査して不合格にした意味ではありません。Lean 4.37.1 が使える環境では同じ identity proof が `:accepted` になります。

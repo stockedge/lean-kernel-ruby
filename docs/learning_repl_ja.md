@@ -69,7 +69,11 @@ official Lean verification: accepted (...)
 
 Ruby API は `MiniLean::OfficialLeanVerifier.new.verify(term: term, type: type)` です。`Lean 4.37.1` が PATH にない、または別バージョンなら `:unavailable` を返して REPL を継続します。`lean_command:` で実行ファイル名を指定できます。
 
-Bridge が受け付けるのは `sort`, `const`, `nat`, `var`, `app`, `lam`, `pi` の JSON term だけです。他の tag、kernel が拒む項、Ruby 側で推論した型と公式 Lean の型が合わない場合は `:rejected` です。macro の検証はトップレベル展開済み AST を確かめるため、callback 実行そのものを Lean に委ねるわけではありません。Lean がない環境でも parser/elaborator の教材機能はそのまま使えます。
+Bridge はタグごとに配列の長さと値の型を厳密に調べます。`sort` / `nat` / `var` は2要素、`const` / `app` は3要素、`lam` / `pi` は3要素か binder name と info を加えた5要素です。末尾に無視される値を付けたり、自然数の場所へ文字列を渡したりした term は、Lean を起動する前に `:rejected` になります。Lean 側も同じ arity を再検証し、渡された型の推論結果が Sort であることを確認してから、項の inferred type と比較します。
+
+名前は表示文字列へ平坦化せず、`{"components": [["str", "Nat"], ["num", 2]]}` のようなタグ付き成分列で渡します。`StructuredName` はその成分列をそのまま保ちます。String 名は canonical wire 表記なら成分として読むため、`"a.b"` は2つの文字列成分、`"2"` は数値成分、`"«2»"` は数字文字列の成分になります。`"_"` は文字列の `_` 成分で、匿名名の空成分列とは別です。`"a..b"` のような非canonical表示は一つの文字列成分として保持します。リテラルの `[anonymous]` 成分には `StructuredName.str(StructuredName.anonymous, "[anonymous]")` を使います。
+
+`verify_many` は各入力位置を ID で関連付け、形式不正な行を個別に拒否した後も、ほかの有効な行を一度の Lean 起動で検査します。Lean 実行ファイルがない場合は、有効な各行に `:unavailable` を返します。macro の検証はトップレベル展開済み AST を確かめるため、callback 実行そのものを Lean に委ねるわけではありません。Lean がない環境でも parser/elaborator の教材機能はそのまま使えます。
 
 ## 制約付き macro 拡張
 

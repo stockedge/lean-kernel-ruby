@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "checker"
+require_relative "official_lean_verifier"
 
 module MiniLean
   module Tactics
@@ -70,6 +71,23 @@ module MiniLean
         @term = candidate
         @ran = true
         candidate
+      end
+
+      # Optional cross-check of the completed proof. The local checker is
+      # always run first, including again here in case the returned term was
+      # mutated after #run. The verifier result keeps its explicit status:
+      # :accepted, :rejected, or :unavailable.
+      def verify(verifier: OfficialLeanVerifier.new)
+        raise Error, "run the proof locally before official verification" unless @term
+        raise ArgumentError, "expected an official Lean verifier" unless verifier.respond_to?(:verify)
+
+        @checker.check(@term, @target)
+        result = verifier.verify(term: @term, type: @target)
+        statuses = %i[accepted rejected unavailable]
+        unless result.respond_to?(:status) && statuses.include?(result.status)
+          raise Error, "verifier returned an invalid status"
+        end
+        result
       end
 
       def intro(name = nil)
