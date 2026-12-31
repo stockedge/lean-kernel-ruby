@@ -139,6 +139,45 @@ class ModuleReplay
     deps
   end
 
+  # Shard results use the same status/detail tuples as #replay and
+  # #install_restricted. Validate the tuple for its declaration kind instead
+  # of accepting a globally valid status on every name.
+  def self.expected_shard_outcome(entry)
+    kind = entry.fetch("kind")
+    unsafe = entry["unsafe"]
+    partial = entry["partial"]
+    safety = unsafe ? "unsafe" : (partial ? "partial" : nil)
+
+    case kind
+    when "axiom"
+      raise "unsupported axiom safety: #{entry.fetch('name')}" if partial && !unsafe
+      unsafe ? ["assumed", "unsafe"] : ["assumed"]
+    when "definition"
+      safety ? ["checked", safety] : ["checked"]
+    when "opaque"
+      raise "unsupported opaque safety: #{entry.fetch('name')}" if partial && !unsafe
+      unsafe ? ["checked", "unsafe"] : ["checked"]
+    when "theorem"
+      raise "unsupported theorem safety: #{entry.fetch('name')}" if unsafe || partial
+      ["checked"]
+    when "inductive"
+      ["checked"]
+    when "constructor", "recursor"
+      ["generated"]
+    when "quotient"
+      ["primitive"]
+    else
+      raise "unsupported shard declaration kind for #{entry.fetch('name')}: #{kind.inspect}"
+    end
+  end
+
+  def self.validate_shard_outcome!(entry, result)
+    expected = expected_shard_outcome(entry)
+    return true if result == expected
+
+    raise "shard outcome mismatch for #{entry.fetch('name')}: expected #{expected.inspect}, got #{result.inspect}"
+  end
+
   # Strictly verify that coverage records are a complete, non-overlapping set
   # of root partitions for one export and one checker configuration.
   def self.audit_shard_records(paths, export_path:, target:)
@@ -173,13 +212,16 @@ class ModuleReplay
       raise "missing shard result: #{result_path}" unless File.file?(result_path) && !File.symlink?(result_path)
       raise "shard result digest mismatch: #{result_path}" unless Digest::SHA256.file(result_path).hexdigest == record["resultSha256"]
       results = JSON.parse(File.read(result_path, encoding: "UTF-8"))
-      accepted = %w[checked generated primitive assumed]
-      raise "invalid shard result: #{result_path}" unless results.is_a?(Hash) && results.values.all? { |value| value.is_a?(Array) && accepted.include?(value.first) }
+      raise "invalid shard result: #{result_path}" unless results.is_a?(Hash)
       expected_roots = root_shard(names, index, count)
       raise "shard root range mismatch: #{path}" unless coverage["shardRoots"] == expected_roots.size && coverage["checkedRoots"] == expected_roots
       raise "shard result omits a root: #{path}" unless expected_roots.all? { |name| results.key?(name) }
       expected_closure = replay_closure_names(entries, expected_roots)
       raise "shard dependency closure mismatch: #{path}" unless results.keys.sort == expected_closure
+      by_name = entries.to_h { |entry| [entry.fetch("name"), entry] }
+      results.each do |name, result|
+        validate_shard_outcome!(by_name.fetch(name), result)
+      end
       [record, results, expected_roots]
     end
 

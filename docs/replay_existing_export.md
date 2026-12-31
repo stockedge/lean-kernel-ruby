@@ -106,6 +106,8 @@ ruby tools/module_replay.rb `
 
 入力の確認範囲も区別します。`ModuleExport.read` は `modules.jsonl` の SHA-256 と `.header` に記録された `EXPORTED` 行数を照合します。ヘッダーを残したままファイルを改行位置で切り詰めても、digest または行数が合わず読み込みに失敗します。`--all` の結果名検査は、この読み込み済み artifact に載った宣言をすべて処理したことを確認します。artifact と `.header` の両方を別の短い内容に合わせて作り直した場合に、元の Lean module にあった宣言の欠落まで判定する独立の署名や既知の完全件数はありません。したがって「全体」は入力 artifact に記録された範囲を指し、元の module 全体との独立した完全性証明ではありません。
 
+shard の結果ファイルにも同じ境界があります。coverage record の `resultSha256` は結果ファイルとの食い違いを見つけますが、coverage record 自体に署名はありません。結果と record の両方を書き換えて digest を更新すれば、監査だけでは実際に replay を実行した記録か確かめられません。監査は宣言の種類ごとの status と detail も照合し、例えば inductive の `Nat` が `primitive` と報告されたケースを拒否します。この照合は誤ったラベルを検出しますが、記録の真正性を証明するものではありません。
+
 このモードでは module target、`--only` root、`--steps` を明示します。source export は読み取りだけです。replay の記録は現在の checkout 内 `tmp/replay-existing/Std/` に書き、source export がその出力先に置かれている場合は停止します。選択した root が export にない場合は、宣言を検査する前に報告します。
 
 `selected-progress.jsonl` は訪れた宣言ごとの進捗、`selected.json` は `checked` / `generated` / `primitive` / `assumed` / `failed` / `blocked` の結果を保持します。失敗時は端末にも `failed` と依存による `blocked` の理由を個別に表示します。

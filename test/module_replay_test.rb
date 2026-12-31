@@ -29,6 +29,25 @@ class ModuleReplayTest < Minitest::Test
     assert_equal %w[Tiny Tiny.mk], ModuleReplay.replay_closure_names([inductive, constructor], ["Tiny.mk"])
   end
 
+  def test_shard_outcome_validation_matches_kind_and_safety_details
+    assert ModuleReplay.validate_shard_outcome!({ "name" => "Nat", "kind" => "inductive" }, ["checked"])
+    error = assert_raises(RuntimeError) do
+      ModuleReplay.validate_shard_outcome!({ "name" => "Nat", "kind" => "inductive" }, ["primitive"])
+    end
+    assert_includes error.message, "Nat"
+    assert_includes error.message, "expected [\"checked\"]"
+
+    partial = { "name" => "partialDef", "kind" => "definition", "partial" => true }
+    unsafe = { "name" => "unsafeDef", "kind" => "definition", "unsafe" => true }
+    unsafe_axiom = { "name" => "unsafeAx", "kind" => "axiom", "unsafe" => true }
+    assert ModuleReplay.validate_shard_outcome!(partial, ["checked", "partial"])
+    assert ModuleReplay.validate_shard_outcome!(unsafe, ["checked", "unsafe"])
+    assert ModuleReplay.validate_shard_outcome!(unsafe_axiom, ["assumed", "unsafe"])
+    assert_raises(RuntimeError) { ModuleReplay.validate_shard_outcome!(partial, ["checked"]) }
+    assert_raises(RuntimeError) { ModuleReplay.validate_shard_outcome!(unsafe, ["checked", "unsafe", "extra"]) }
+    assert_raises(RuntimeError) { ModuleReplay.validate_shard_outcome!(unsafe_axiom, ["assumed", "unsafe", "extra"]) }
+  end
+
   def test_root_shard_checks_cross_partition_dependencies_and_never_claims_full_coverage
     target = "Init.ShardFixture#{Process.pid}#{object_id}"
     common = { "nodes" => [], "unsafe" => false, "partial" => false,
@@ -130,6 +149,21 @@ class ModuleReplayTest < Minitest::Test
       refute status.success?
       assert_includes stderr, "incomplete shard set"
 
+      coverage = JSON.parse(File.read(coverage_paths.first))
+      result_path = File.join(output_dir, coverage.fetch("resultFile"))
+      result = JSON.parse(File.read(result_path))
+      result.fetch("A")[0] = "checked"
+      File.write(result_path, JSON.pretty_generate(result))
+      coverage["resultSha256"] = Digest::SHA256.file(result_path).hexdigest
+      File.write(coverage_paths.first, JSON.pretty_generate(coverage))
+      stdout, stderr, status = Open3.capture3(*audit_args, chdir: project)
+      refute status.success?
+      assert_includes stderr, "shard outcome mismatch for A"
+
+      result.fetch("A")[0] = "assumed"
+      File.write(result_path, JSON.pretty_generate(result))
+      coverage["resultSha256"] = Digest::SHA256.file(result_path).hexdigest
+      File.write(coverage_paths.first, JSON.pretty_generate(coverage))
       coverage = JSON.parse(File.read(coverage_paths.last))
       result_path = File.join(output_dir, coverage.fetch("resultFile"))
       File.open(result_path, "a") { |file| file.write(" ") }
