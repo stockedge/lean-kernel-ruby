@@ -478,6 +478,7 @@ class ModuleReplay
 
   def run(roots: @entries.keys, compare_metadata: false)
     @files = {}
+    @reported_progress = {}
     roots.each { |name| @entries.fetch(name) }
     @progress = block_given? ? proc { |*args| yield(*args) } : nil
     roots.sort.each { |name| visit(name) }
@@ -504,15 +505,17 @@ class ModuleReplay
   # 部分検査では依存先を訪れて初めて対象が分かる。全宣言数を分母にしない。
   def run_logged(path, target, roots: nil)
     selection = roots ? { roots: roots } : {}
+    results = nil
     File.open(path, "w") do |log|
       log.sync = true
-      run(**selection, compare_metadata: true) do |done, total, name, result|
+      results = run(**selection, compare_metadata: true) do |done, total, name, result|
         log.puts JSON.generate([name, *result])
         count = roots ? "#{done} visited" : "#{done}/#{total}"
         warn "#{target} #{count}" if (done % 100).zero?
         warn "failed #{name} #{result.last[0, 80]}" if result.first == "failed"
       end
     end
+    results
   end
 
   private
@@ -539,7 +542,7 @@ class ModuleReplay
       @active.delete(name)
     end
     result = @results.fetch(name)
-    @progress&.call(@results.size, @entries.size, name, result)
+    report_progress(name, result)
     result.first
   end
 
@@ -583,7 +586,7 @@ class ModuleReplay
         [member.name, [member.type, member.proof, hint(row), row["group"]]]
       end
       @checker.mutual(definitions, levels: sig.params, safety: safety)
-      members.each { |row| @results[row["name"]] = ["checked", safety] }
+      members.each { |row| record_outcome(row["name"], ["checked", safety]) }
     else
       raise "unsupported safety" unless safety == :unsafe && %w[axiom opaque].include?(entry["kind"])
       raise "missing body" unless sig.proof || entry["kind"] == "axiom"
@@ -609,8 +612,20 @@ class ModuleReplay
     end
     @checker.inductive(group, parameters: entry["params"], levels: signature(entry).params,
                        unsafe: entry["unsafe"])
-    group.each_key { |name| @results[name] = ["checked"] }
+    group.each_key { |name| record_outcome(name, ["checked"]) }
     ["checked"]
+  end
+
+  def record_outcome(name, outcome)
+    @results[name] = outcome
+    report_progress(name, outcome)
+  end
+
+  def report_progress(name, outcome)
+    return if @reported_progress&.key?(name)
+
+    @reported_progress[name] = true if @reported_progress
+    @progress&.call(@results.size, @entries.size, name, outcome)
   end
 
   def install_value(entry)

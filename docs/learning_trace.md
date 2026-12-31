@@ -17,6 +17,14 @@ end
 
 記録器はブロックを抜けると必ず解除されます。例外はイベントに記録したあと、同じ例外をそのまま再送出します。ブロック内で得た `trace` は終了後も読み取れます。使用例は [`examples/learning_trace.rb`](../examples/learning_trace.rb) にあります。
 
+## 意味と予算の確認
+
+trace は checker の計算結果を差し替えません。依存 identity の型検査と、identity / `Nat.add` の弱頭簡約を trace の有無で比較し、結果を `true`, `Nat`, `3`, `Nat`, `5` と照合します。同じ closed term / inferred type の組を official Lean verifier に渡し、依存 identity、beta reduction、加算は受理され、依存 domain を壊した well-typed term は型の不一致として拒まれることを確認します。
+
+入れ子の `with_learning_trace` は内側の recorder を使い、ブロックを抜けると外側へ戻ります。失敗または `DepthExceeded` も `:error` event に記録して再送出し、budget と recorder のスコープを戻します。後から入力配列を書き換えても既存 event は変わりません。event は式オブジェクトを保持せず `inspect` 文字列を保存します。
+
+回帰テストは `ruby -Itest test/learning_trace_parity_test.rb` です。公式 Lean 4.37.1 がない場合、公式照合テストだけが skip し、Ruby checker の parity・入れ子 scope・budget のテストは実行できます。
+
 ## REPL で試す
 
 ```text

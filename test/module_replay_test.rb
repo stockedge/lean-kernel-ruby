@@ -792,6 +792,29 @@ class ModuleReplayTest < Minitest::Test
     end
   end
 
+  def test_logged_progress_includes_results_populated_as_install_side_effects
+    entries = [row("root", "theorem", sort(1)), row("root._unsafe_rec", "theorem", sort(1))]
+    replay_class = Class.new(ModuleReplay) do
+      def replay(_entry)
+        record_outcome("root._unsafe_rec", ["checked"])
+        ["checked"]
+      end
+
+      def verify_metadata(_entry)
+        true
+      end
+    end
+
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "progress.jsonl")
+      results = replay_class.new(entries).run_logged(path, "Sample")
+      rows = File.readlines(path).map { |line| JSON.parse(line) }
+      assert_instance_of Hash, results
+      assert_equal ["checked"], results.fetch("root._unsafe_rec")
+      assert_equal [["root._unsafe_rec", "checked"], ["root", "checked"]], rows
+    end
+  end
+
   def test_dependency_order_and_invalid_body
     base = row("Z", "axiom", sort(1))
     good = row("A", "definition", sort(1), const("Z"), ["Z"])
