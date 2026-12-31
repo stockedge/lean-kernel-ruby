@@ -158,7 +158,13 @@ class ExprEqualityTest < Minitest::Test
       metadata.call(atom.call(synthetic, +"é")), 16)
 
     missing = { "ofSyntax" => { "v" => "missing" } }
-    assert_equal :true, MiniLean::Terms.expr_equal_budgeted(metadata.call(missing), metadata.call(missing.dup), 2)
+    assert_equal :exhausted, MiniLean::Terms.expr_equal_budgeted(metadata.call(missing), metadata.call(missing.dup), 3)
+    assert_equal :true, MiniLean::Terms.expr_equal_budgeted(metadata.call(missing), metadata.call(missing.dup), 4)
+
+    # Shared expression identity bypasses the traversal and consumes no budget.
+    shared_term = metadata.call(missing)
+    assert_equal :true, MiniLean::Terms.expr_equal_budgeted(shared_term, shared_term, 0)
+
   end
 
   def test_exact_term_index_equality_uses_syntax_struct_eq_for_metadata

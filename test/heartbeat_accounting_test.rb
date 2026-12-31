@@ -43,7 +43,7 @@ class HeartbeatAccountingTest < Minitest::Test
     assert_equal 7, exhausted_counter.total
   end
 
-  def test_native_missing_syntax_metadata_budget_matches_ruby
+  def test_native_syntax_metadata_budget_matches_ruby
     skip "set MINILEAN_NATIVE_PROBES=1 to run the native probe" unless ENV["MINILEAN_NATIVE_PROBES"] == "1"
 
     assert_equal HeartbeatMetadataProbe.ruby_rows, HeartbeatMetadataProbe.native_rows

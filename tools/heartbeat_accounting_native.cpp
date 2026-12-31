@@ -10,6 +10,16 @@
 extern "C" uint8_t lean_expr_equal(lean::b_obj_arg lhs, lean::b_obj_arg rhs);
 extern "C" uint8_t lean_expr_equal_budgeted(lean::b_obj_arg lhs, lean::b_obj_arg rhs, size_t budget);
 
+extern "C" uint8_t lean_ruby_data_value_same(b_lean_obj_arg lhs, b_lean_obj_arg rhs) {
+    return lhs == rhs ? 1 : 0;
+}
+
+extern "C" lean_obj_res lean_ruby_fresh_missing_data(size_t) {
+    lean_object * result = lean_alloc_ctor(5, 1, 0);
+    lean_ctor_set(result, 0, lean_box(0));
+    return result;
+}
+
 extern "C" uint8_t lean_ruby_defeq_with_limits(
     b_lean_obj_arg env_obj, b_lean_obj_arg lhs_obj, b_lean_obj_arg rhs_obj, size_t max_heartbeats) {
     lean::environment env(env_obj, true);

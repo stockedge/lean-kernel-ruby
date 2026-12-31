@@ -4,6 +4,12 @@ open Lean
 @[extern "lean_ruby_measure_expr_equal_budgeted"]
 opaque measureBudgeted (left right : @& Expr) (budget : USize) : UInt64
 
+@[extern "lean_ruby_data_value_same"]
+opaque dataValueSame (left right : @& DataValue) : Bool
+
+@[extern "lean_ruby_fresh_missing_data"]
+opaque freshMissingData (seed : USize) : DataValue
+
 @[extern "lean_ruby_measure_expr_equal"]
 opaque measureOrdinary (left right : @& Expr) : UInt64
 
@@ -59,6 +65,56 @@ unsafe def main : IO Unit := do
     let right := Expr.lam `y (Expr.sort Level.zero) rightBody BinderInfo.default
     emit "metadata-missing-syntax-budget-10" (measureBudgeted left right 10)
     emit "metadata-missing-syntax-budget-8" (measureBudgeted left right 8)
+    let namedLeft := Expr.lam `x (Expr.sort Level.zero)
+      (Expr.mdata (KVMap.empty.insert `probe (DataValue.ofSyntax
+        (Syntax.node SourceInfo.none (Name.str .anonymous "x") #[]))) (Expr.sort Level.zero)) BinderInfo.default
+    let namedRight := Expr.lam `y (Expr.sort Level.zero)
+      (Expr.mdata (KVMap.empty.insert `probe (DataValue.ofSyntax
+        (Syntax.node SourceInfo.none (Name.str .anonymous "y") #[]))) (Expr.sort Level.zero)) BinderInfo.default
+    emit "metadata-name-str" (measureBudgeted namedLeft namedRight 500)
+    let sourceLeft := Expr.lam `x (Expr.sort Level.zero)
+      (Expr.mdata (KVMap.empty.insert `probe (DataValue.ofSyntax
+        (Syntax.atom (SourceInfo.synthetic ⟨1⟩ ⟨4⟩ true) "x"))) (Expr.sort Level.zero)) BinderInfo.default
+    let sourceRight := Expr.lam `y (Expr.sort Level.zero)
+      (Expr.mdata (KVMap.empty.insert `probe (DataValue.ofSyntax
+        (Syntax.atom (SourceInfo.synthetic ⟨2⟩ ⟨5⟩ true) "x"))) (Expr.sort Level.zero)) BinderInfo.default
+    emit "metadata-source-info" (measureBudgeted sourceLeft sourceRight 500)
+    let numericLeft := Expr.lam `x (Expr.sort Level.zero)
+      (Expr.mdata (KVMap.empty.insert `probe (DataValue.ofSyntax
+        (Syntax.node SourceInfo.none (Name.num .anonymous 18446744073709551616) #[]))) (Expr.sort Level.zero)) BinderInfo.default
+    let numericRight := Expr.lam `y (Expr.sort Level.zero)
+      (Expr.mdata (KVMap.empty.insert `probe (DataValue.ofSyntax
+        (Syntax.node SourceInfo.none (Name.num .anonymous 18446744073709551617) #[]))) (Expr.sort Level.zero)) BinderInfo.default
+    emit "metadata-name-num" (measureBudgeted numericLeft numericRight 500)
+    let nestedSyntaxLeft := Syntax.node SourceInfo.none (Name.str .anonymous "outer") #[
+      Syntax.node SourceInfo.none (Name.str .anonymous "inner") #[Syntax.atom SourceInfo.none "a"],
+      Syntax.atom SourceInfo.none "b"]
+    let nestedSyntaxRight := Syntax.node SourceInfo.none (Name.str .anonymous "outer") #[
+      Syntax.node SourceInfo.none (Name.str .anonymous "inner") #[Syntax.atom SourceInfo.none "a"],
+      Syntax.atom SourceInfo.none "c"]
+    let nestedSyntaxExprLeft := Expr.lam `x (Expr.sort Level.zero)
+      (Expr.mdata (KVMap.empty.insert `probe (DataValue.ofSyntax nestedSyntaxLeft)) (Expr.sort Level.zero)) BinderInfo.default
+    let nestedSyntaxExprRight := Expr.lam `y (Expr.sort Level.zero)
+      (Expr.mdata (KVMap.empty.insert `probe (DataValue.ofSyntax nestedSyntaxRight)) (Expr.sort Level.zero)) BinderInfo.default
+    emit "metadata-nested-array" (measureBudgeted nestedSyntaxExprLeft nestedSyntaxExprRight 500)
+    let sourceRootLeft := Expr.mdata (KVMap.empty.insert `key (DataValue.ofSyntax
+      (Syntax.atom SourceInfo.none "é"))) (Expr.sort Level.zero)
+    let sourceRootRight := Expr.mdata (KVMap.empty.insert `key (DataValue.ofSyntax
+      (Syntax.atom (SourceInfo.synthetic ⟨1⟩ ⟨4⟩ true) "é"))) (Expr.sort Level.zero)
+    emit "metadata-source-root-budget-16" (measureBudgeted sourceRootLeft sourceRootRight 16)
+    emit "metadata-source-root-budget-17" (measureBudgeted sourceRootLeft sourceRootRight 17)
+    let distinctMissingLeft := freshMissingData 0
+    let distinctMissingRight := freshMissingData 1
+    IO.println s!"HB_META distinct-missing-pointer {!(dataValueSame distinctMissingLeft distinctMissingRight)}"
+    let distinctMissingExprLeft := Expr.mdata (KVMap.empty.insert `probe distinctMissingLeft) (Expr.sort Level.zero)
+    let distinctMissingExprRight := Expr.mdata (KVMap.empty.insert `probe distinctMissingRight) (Expr.sort Level.zero)
+    emit "metadata-distinct-missing-budget-2" (measureBudgeted distinctMissingExprLeft distinctMissingExprRight 2)
+    emit "metadata-distinct-missing-budget-3" (measureBudgeted distinctMissingExprLeft distinctMissingExprRight 3)
+    emit "metadata-distinct-missing-budget-4" (measureBudgeted distinctMissingExprLeft distinctMissingExprRight 4)
+    emit "metadata-distinct-missing-budget-5" (measureBudgeted distinctMissingExprLeft distinctMissingExprRight 5)
+    let sharedMissing := freshMissingData 2
+    let sharedMissingExpr := Expr.mdata (KVMap.empty.insert `probe sharedMissing) (Expr.sort Level.zero)
+    emit "metadata-shared-expression-budget-0" (measureBudgeted sharedMissingExpr sharedMissingExpr 0)
     return
   let env ← importModules #[{ module := `Lean }] {}
   let kenv := env.toKernelEnv

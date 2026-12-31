@@ -269,6 +269,7 @@ module MiniLean
       case tag
       when "synthetic"
         positions = [fields.fetch("pos"), fields.fetch("endPos")]
+        # canonical は scalar Bool で、pointer field の走査対象外。
         consume(2) && positions.all? { |pos| charge_position(pos) }
       when "original"
         leading = fields.fetch("leading")
@@ -333,13 +334,12 @@ module MiniLean
           parent_object = name_object?(parent)
           if tag == "str"
             text = fields["str"]
-            return false unless text.is_a?(String) && consume(1 + (parent_object ? 1 : 0))
+            return false unless text.is_a?(String) && consume(2)
             stack << [:string, text]
           else
             number = fields["i"]
             return false unless number.is_a?(Integer) && number >= 0
-            big_number = large_nat?(number)
-            return false unless consume((parent_object ? 1 : 0) + (big_number ? 1 : 0))
+            return false unless consume(2)
             stack << [:nat, number]
           end
           stack << [:name, parent] if parent_object
