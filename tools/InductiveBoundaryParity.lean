@@ -56,6 +56,24 @@ private def verdict (base : Environment) (decl : Declaration) : Bool :=
   let nestedNegative := mkFamily `IBoundNestedNegative s1
     [{ name := `IBoundNestedNegative.mk,
        type := mkForall `f .default (mkForall `x .default (mkConst `IBoundNestedNegative) nat) (mkConst `IBoundNestedNegative) }]
+  let recursiveIndex := mkFamily `IBoundRecursiveIndex (mkForall `α .default s1 s1)
+    [{ name := `IBoundRecursiveIndex.mk,
+       type := mkForall `α .default s1
+         (mkForall `x .default (mkApp (mkConst `IBoundRecursiveIndex) (mkBVar 0))
+           (mkApp (mkConst `IBoundRecursiveIndex)
+             (mkApp (mkConst `IBoundRecursiveIndex) (mkBVar 1)))) }]
+  let fieldUniverseTooLarge := mkFamily `IBoundFieldUniverse s1
+    [{ name := `IBoundFieldUniverse.mk, type := mkForall `x .default (mkSort 2) (mkConst `IBoundFieldUniverse) }]
+  let propFieldUniverse := mkFamily `IBoundPropFieldUniverse s0
+    [{ name := `IBoundPropFieldUniverse.mk, type := mkForall `x .default (mkSort 2) (mkConst `IBoundPropFieldUniverse) }]
+  let imaxZeroFieldUniverse := mkFamily `IBoundIMaxZeroField (mkSort (.imax (.param `u) .zero))
+    [{ name := `IBoundIMaxZeroField.mk, type := mkForall `x .default (mkSort 2)
+         (mkConst `IBoundIMaxZeroField [.param `u]) }]
+  let recursiveUniverseMismatch := mkFamily `IBoundRecursiveUniverse
+    (mkForall `α .default (mkSort (.param `u)) (mkSort (.param `u)))
+    [{ name := `IBoundRecursiveUniverse.mk,
+       type := mkForall `α .default (mkSort (.param `u))
+         (mkApp (mkConst `IBoundRecursiveUniverse [Level.succ (.param `u)]) (mkBVar 0)) }]
   let crossACtor := mkForall `b .default (mkConst `IBoundCrossB) (mkConst `IBoundCrossA)
   let crossBCtor := mkForall `a .default (mkConst `IBoundCrossA) (mkConst `IBoundCrossB)
   let crossMutual := [
@@ -91,6 +109,11 @@ private def verdict (base : Environment) (decl : Declaration) : Bool :=
     ("nestedNegative", .inductDecl [] 0 [nestedNegative] false),
     ("crossMutual", .inductDecl [] 0 crossMutual false),
     ("negativeOccurrence", .inductDecl [] 0 [negFamily] false),
+    ("recursiveOccurrenceInResultIndex", .inductDecl [] 0 [recursiveIndex] false),
+    ("fieldUniverseTooLarge", .inductDecl [] 0 [fieldUniverseTooLarge] false),
+    ("propAllowsLargeFieldUniverse", .inductDecl [] 0 [propFieldUniverse] false),
+    ("imaxZeroAllowsLargeFieldUniverse", .inductDecl [`u] 0 [imaxZeroFieldUniverse] false),
+    ("recursiveUniverseMismatch", .inductDecl [`u] 1 [recursiveUniverseMismatch] false),
     ("mutualSameParameters", .inductDecl [] 1 [mutualA, mutualB] false),
     ("mutualParameterMismatch", .inductDecl [] 1 mutualMismatch false),
     ("mutualDifferentIndexCounts", .inductDecl [] 1 mutualIndexCounts false),

@@ -41,6 +41,22 @@ module InductiveBoundaryParityProbe
     nested_negative = family("IBoundNestedNegative", s1, {
       "IBoundNestedNegative.mk" => pi(pi(const("IBoundNestedNegative"), n), const("IBoundNestedNegative"))
     })
+    recursive_index = family("IBoundRecursiveIndex", pi(s1, s1), {
+      "IBoundRecursiveIndex.mk" => pi(s1, pi(app(const("IBoundRecursiveIndex"), var(0)),
+        app(const("IBoundRecursiveIndex"), app(const("IBoundRecursiveIndex"), var(0)))))
+    })
+    field_universe_too_large = family("IBoundFieldUniverse", s1, {
+      "IBoundFieldUniverse.mk" => pi(sort(2), const("IBoundFieldUniverse"))
+    })
+    prop_field_universe = family("IBoundPropFieldUniverse", sort(0), {
+      "IBoundPropFieldUniverse.mk" => pi(sort(2), const("IBoundPropFieldUniverse"))
+    })
+    imax_zero_field_universe = family("IBoundIMaxZeroField", sort([:imax, :u, 0]), {
+      "IBoundIMaxZeroField.mk" => pi(sort(2), const("IBoundIMaxZeroField", :u))
+    })
+    recursive_universe_mismatch = family("IBoundRecursiveUniverse", pi(sort(:u), sort(:u)), {
+      "IBoundRecursiveUniverse.mk" => pi(sort(:u), app(const("IBoundRecursiveUniverse", [:succ, :u]), var(0)))
+    })
     cross_mutual = [
       family("IBoundCrossA", s1, { "IBoundCrossA.mk" => pi(const("IBoundCrossB"), const("IBoundCrossA")) }),
       family("IBoundCrossB", s1, { "IBoundCrossB.mk" => pi(const("IBoundCrossA"), const("IBoundCrossB")) })
@@ -65,6 +81,11 @@ module InductiveBoundaryParityProbe
       ["nestedNegative", [nested_negative], {}],
       ["crossMutual", cross_mutual, {}],
       ["negativeOccurrence", [negative], {}],
+      ["recursiveOccurrenceInResultIndex", [recursive_index], {}],
+      ["fieldUniverseTooLarge", [field_universe_too_large], {}],
+      ["propAllowsLargeFieldUniverse", [prop_field_universe], {}],
+      ["imaxZeroAllowsLargeFieldUniverse", [imax_zero_field_universe], { levels: [:u] }],
+      ["recursiveUniverseMismatch", [recursive_universe_mismatch], { parameters: 1, levels: [:u] }],
       ["mutualSameParameters", [mutual_a, mutual_b], { parameters: 1 }],
       ["mutualParameterMismatch", [mismatch_a, mismatch_b], { parameters: 1 }],
       ["mutualDifferentIndexCounts", [index_count_a, index_count_b], { parameters: 1 }],
@@ -98,7 +119,7 @@ module InductiveBoundaryParityProbe
       match = line.match(/^IBOUND (\S+) (true|false)$/)
       [match[1], match[2] == "true"] if match
     end
-    raise "expected 21 native boundary rows, got #{parsed.size}" unless parsed.size == 21
+    raise "expected 26 native boundary rows, got #{parsed.size}" unless parsed.size == 26
     parsed.to_h
   end
 
