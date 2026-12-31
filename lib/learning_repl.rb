@@ -4,21 +4,26 @@ require_relative "lean_syntax_parser"
 require_relative "elaboration"
 require_relative "prelude"
 require_relative "official_lean_verifier"
+require_relative "tactics"
+require_relative "tactic_script"
 
 module MiniLean
   class LearningRepl
-    def initialize(checker: Prelude.new, output: $stdout, verifier: OfficialLeanVerifier.new)
+    def initialize(checker: Prelude.new, output: $stdout, verifier: OfficialLeanVerifier.new,
+                   tactics: Tactics::Registry.default)
       @checker = checker
       @elaborator = Elaborator.new(checker)
       @parser = LeanSyntaxParser.new
       @macros = SurfaceMacros.new
       @verifier = verifier
+      @tactics = tactics
       @output = output
     end
 
     attr_reader :checker, :macros
 
     def register_macro(name, arity:, &block) = macros.register(name, arity: arity, &block)
+    def register_tactic(name, &implementation) = @tactics.register(name, &implementation)
 
     # Returns the line result for embedding; errors are rendered and the session continues.
     def process_line(line)
@@ -56,6 +61,17 @@ module MiniLean
           emit(trace.render_japanese)
         end
         [:trace, result]
+      when /\A#prove\s+(.+)\s+:=\s+by\s+(.+)\z/m
+        surface = macros.expand(@parser.parse(Regexp.last_match(1)))
+        goal, = @elaborator.elaborate(surface)
+        checker.universe(goal)
+        proof = Tactics::Proof.new(checker, goal, tactics: @tactics)
+        term = Tactics::Script.new(@tactics).run(proof, Regexp.last_match(2))
+        verification = proof.verify(verifier: @verifier)
+        emit("証明項: #{term.inspect}")
+        emit_verification(verification)
+        [:prove, { goal: goal, term: term, verification_status: verification.status,
+                   verification_message: verification.message }.freeze]
       when /\A#verify\s+(.+)\z/m
         surface = macros.expand(@parser.parse(Regexp.last_match(1)))
         term, type = @elaborator.elaborate(surface)
@@ -63,9 +79,9 @@ module MiniLean
         emit("official Lean verification: #{result.status} (#{result.message})")
         [:verify, result.status, result.message]
       else
-        raise LeanSyntaxParser::ParseError, "expected #check, #reduce, #whnf, #trace, or #verify command"
+        raise LeanSyntaxParser::ParseError, "expected #check, #reduce, #whnf, #trace, #prove, or #verify command"
       end
-    rescue Error, LeanSyntaxParser::ParseError, ArgumentError => error
+    rescue Error, Tactics::Error, LeanSyntaxParser::ParseError, ArgumentError => error
       emit("error: #{error.message}")
       [:error, error.message]
     end
@@ -83,6 +99,11 @@ module MiniLean
     end
 
     private
+
+    def emit_verification(result)
+      label = { accepted: "受理", rejected: "拒否", unavailable: "利用不可" }.fetch(result.status)
+      emit("公式 Lean 検証: #{label} (#{result.message})")
+    end
 
     def normalize(term, context = [])
       loop do

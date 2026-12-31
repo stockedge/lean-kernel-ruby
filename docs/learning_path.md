@@ -56,6 +56,14 @@ ruby test/learning_repl_test.rb
 
 REPL 起動後に `#check fun (x : Nat) => x` や `#reduce 12` を入力します。[parser と REPL の使い方](learning_parser_repl.md) に受け付ける構文と範囲を記載しています。
 
+証明 script も REPL で試せます。
+
+```text
+#prove forall (A : Type) (x : A), A := by intro A; intro x; assumption
+```
+
+[`repl_proof.md`](repl_proof.md) で `intro`、`assumption x`、登録済み tactic と公式 Lean の検証状態を確認できます。
+
 [`learning_repl_ja.md`](learning_repl_ja.md) では `#reduce` の再帰的な範囲と `#whnf` の頭部簡約を比べられます。標準入力 transcript は `examples/elaboration_transcript.in` にあります。
 
 ## 実験と信頼境界

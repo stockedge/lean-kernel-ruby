@@ -74,11 +74,55 @@ end
 
 `Goal#hypothesis(name)` は導入済みの仮定を名前で検索します。`Proof#solve!(term)` は tactic 拡張が候補を設定する入口です。tactic が式でない値を返した場合、goal を解かずに script が終わった場合、または同じ tactic 名を登録した場合は DSL の `MiniLean::Tactics::Error` になります。
 
+## テキストの tactic script
+
+ブロックの代わりに、許可したコマンドだけを書く文字列も使えます。`Script` は入力をセミコロンで分け、コマンド名と引数を registry で検索します。文字列を Ruby として評価したり、入力された名前を Ruby の method として呼び出したりしません。
+
+```ruby
+require_relative "../lib/tactic_script"
+
+registry = MiniLean::Tactics::Registry.default
+proof = MiniLean::Tactics::Proof.new(checker, goal, tactics: registry)
+term = MiniLean::Tactics::Script.new(registry).run(
+  proof,
+  "intro A x; exact x"
+)
+```
+
+`intro A x` は `intro A`、続いて `intro x` を行います。`exact x` は Lean 風の tactic として、名前 `x` の開いた仮定を候補にします。`assumption` は目標型に一致する仮定を自動選択します。`assumption x` はこの Ruby 教材の拡張で、指定名を選びます。名前が存在しない場合や、その仮定の型が目標と合わない場合はエラーです。コマンドは `;` で区切り、引数は空白で分けます。
+
+```mermaid
+flowchart LR
+  A["intro A x"] --> B["registry の intro を順に実行"]
+  B --> C["exact x"]
+  C --> D["仮定 x を候補にする"]
+  D --> E["Proof#run が λ で閉じる"]
+  E --> F{"Checker#check"}
+  F -->|受理| G[検査済み term]
+  F -->|拒否| H[エラー]
+```
+
+追加 tactic は Ruby 側で明示的に登録します。script の引数は文字列として callback に渡ります。
+
+```ruby
+registry.register(:use_hypothesis) do |proof_state, name|
+  proof_state.solve!(proof_state.goal.hypothesis(name))
+end
+
+term = MiniLean::Tactics::Script.new(registry).run(
+  MiniLean::Tactics::Proof.new(checker, goal, tactics: registry),
+  "intro A x; use_hypothesis x"
+)
+```
+
+未登録コマンド、空のコマンド、引数の数が違う `exact` や `assumption`、不正な token は拒否します。`user` は Ruby callable が必要なので text script からは呼び出せません。登録 tactic の引数個数エラーも `Tactics::Error` になり、REPL は次の行を処理できます。登録 tactic が誤った項を返しても、最終的な checker 検査を通らない限り term は返りません。
+
 ## Ruby と公式 Lean の両方で確認する
 
 ```powershell
 ruby examples/ruby_tactics.rb
 ruby test/tactics_test.rb
+ruby test/tactic_script_test.rb
 ```
 
 `Proof#verify` は省略可能です。`run` は常に Ruby checker で完成項を検査します。`verify` はその項と目標型をもう一度 Ruby checker に渡してから、既存の `OfficialLeanVerifier` に JSON として送ります。返る `Result#status` は `:accepted`、`:rejected`、`:unavailable` のどれかです。`unavailable` は Lean 4.37.1 が見つからない場合や bridge が構造化結果を返さない場合です。どの status でも Ruby 側の `run` を省略できません。

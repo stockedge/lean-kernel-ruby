@@ -94,8 +94,12 @@ module MiniLean
         apply(:intro, name)
       end
 
-      def assumption
-        apply(:assumption)
+      def assumption(name = nil)
+        apply(:assumption, name)
+      end
+
+      def exact(name)
+        apply(:exact, name)
       end
 
       def user(tactic = nil, &block)
@@ -131,11 +135,33 @@ module MiniLean
         self
       end
 
-      def assume!
+      def assume!(name = nil)
         ensure_open!
-        goal_shape = Terms.structure(@goal_type)
-        hypothesis = @hypotheses.find { |candidate| Terms.structure(candidate.type) == goal_shape }
+        hypothesis = if name.nil?
+          goal_shape = Terms.structure(@goal_type)
+          @hypotheses.find { |candidate| Terms.structure(candidate.type) == goal_shape }
+        else
+          selected = @hypotheses.find { |candidate| candidate.name == name.to_s }
+          raise Error, "no hypothesis named #{name.to_s.inspect}" unless selected
+          unless Terms.structure(selected.type) == Terms.structure(@goal_type)
+            raise Error, "hypothesis #{name.to_s.inspect} does not have the goal type"
+          end
+          selected
+        end
         raise Error, "no hypothesis has the goal type" unless hypothesis
+
+        solve!(hypothesis.term)
+      end
+
+      def exact!(name)
+        ensure_open!
+        raise Error, "exact expects a hypothesis name" if name.nil?
+
+        hypothesis = @hypotheses.find { |candidate| candidate.name == name.to_s }
+        raise Error, "no hypothesis named #{name.to_s.inspect}" unless hypothesis
+        unless Terms.structure(hypothesis.type) == Terms.structure(@goal_type)
+          raise Error, "hypothesis #{name.to_s.inspect} does not have the goal type"
+        end
 
         solve!(hypothesis.term)
       end
@@ -175,12 +201,17 @@ module MiniLean
         raise Error, "unknown tactic: #{name}" unless implementation
 
         implementation.call(state, *arguments, &block)
+      rescue ArgumentError => error
+        raise Error, "tactic #{name} argument error: #{error.message}"
       end
+
+      def registered?(name) = @tactics.key?(name.to_sym)
 
       def self.default
         new
           .register(:intro) { |state, name = nil| state.introduce!(name) }
-          .register(:assumption) { |state| state.assume! }
+          .register(:assumption) { |state, name = nil| state.assume!(name) }
+          .register(:exact) { |state, name| state.exact!(name) }
           .register(:user) do |state, tactic|
             raise Error, "user tactic needs a callable" unless tactic.respond_to?(:call)
 
