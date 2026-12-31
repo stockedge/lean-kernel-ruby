@@ -17,6 +17,7 @@ module MiniLean
       @checker = checker
       @next_meta = 0
       @assignments = {}
+      @meta_scopes = {}
     end
 
     # expected can be supplied to guide inference. The result is always checked
@@ -24,6 +25,7 @@ module MiniLean
     def elaborate(surface, expected: nil)
       @next_meta = 0
       @assignments = {}
+      @meta_scopes = {}
       term, type = elaborate_node(surface, [], [])
       unify(type, expected, [], []) if expected
       term = instantiate(term)
@@ -38,9 +40,10 @@ module MiniLean
 
     private
 
-    def fresh
+    def fresh(context_size: 0)
       id = @next_meta
       @next_meta += 1
+      @meta_scopes[id] = context_size
       ["mvar", id]
     end
 
@@ -65,15 +68,15 @@ module MiniLean
         term, type = elaborate_node(fn, names, types)
         args.each do |arg|
           context = types.reverse
-          type = checker.whnf(instantiate(type), context)
+          type = checker.whnf(instantiate(type, context_size: types.length), context)
           unless type.first == "pi"
             raise ElaborationError, "cannot apply a term whose type is not a function"
           end
           while binder_info(type) != "default"
-            implicit = fresh
+            implicit = fresh(context_size: types.length)
             term = app(term, implicit)
             type = substitute(type[2], implicit)
-            type = checker.whnf(instantiate(type), context)
+            type = checker.whnf(instantiate(type, context_size: types.length), context)
             raise ElaborationError, "implicit arguments did not expose an explicit parameter" unless type.first == "pi"
           end
           argument, argument_type = elaborate_node(arg, names, types)
@@ -81,7 +84,7 @@ module MiniLean
           term = app(term, argument)
           type = substitute(type[2], argument)
         end
-        [term, instantiate(type)]
+        [term, instantiate(type, context_size: types.length)]
       in [:lam, String => name, domain_surface, body_surface]
         domain, domain_type = elaborate_node(domain_surface, names, types)
         checker.universe(domain, types.reverse)
@@ -104,33 +107,99 @@ module MiniLean
     end
 
     def unify(left, right, names, types)
-      left = instantiate(left)
-      right = instantiate(right)
-      return if left.equal?(right) || Terms.expr_eqv?(left, right)
+      left = instantiate(left, context_size: types.length)
+      right = instantiate(right, context_size: types.length)
+      return if left.equal?(right) || left == right
+      return if expression_node?(left) && expression_node?(right) && Terms.expr_eqv?(left, right)
       if left.is_a?(Array) && left.first == "mvar"
         assign(left[1], right, names, types)
       elsif right.is_a?(Array) && right.first == "mvar"
         assign(right[1], left, names, types)
-      elsif left.is_a?(Array) && right.is_a?(Array) && left.first == right.first
+      elsif left.is_a?(Array) && right.is_a?(Array) && expression_tag?(left.first) && left.first == right.first
+        unify_expression(left, right, names, types)
+      elsif left.is_a?(Array) && right.is_a?(Array)
+        # Level argument lists and other data arrays have no expression tag:
+        # compare every element instead of treating element zero as a tag.
         raise ElaborationError, "cannot unify expressions" unless left.length == right.length
-        left.each_index.drop(1).each { |i| unify(left[i], right[i], names, types) }
+        left.each_index { |i| unify(left[i], right[i], names, types) }
       else
         raise ElaborationError, "type mismatch during elaboration"
       end
     end
 
+    def expression_tag?(tag)
+      %w[sort var const nat str fvar local mdata proj app lam pi let mvar].include?(tag)
+    end
+
+    def expression_node?(term)
+      term.is_a?(Array) && expression_tag?(term.first)
+    end
+
+    def unify_expression(left, right, names, types)
+      case left.first
+      when "lam", "pi"
+        unify(left[1], right[1], names, types)
+        unify(left[2], right[2], [*names, "_"], [*types, left[1]])
+      when "let"
+        unify(left[1], right[1], names, types)
+        unify(left[2], right[2], names, types)
+        unify(left[3], right[3], [*names, "_"], [*types, left[1]])
+      when "mdata"
+        raise ElaborationError, "cannot unify expressions" unless left.length == 3 && right.length == 3 && left[1] == right[1]
+        unify(left[2], right[2], names, types)
+      when "proj"
+        raise ElaborationError, "cannot unify expressions" unless left.length == 4 && right.length == 4 && left[1, 2] == right[1, 2]
+        unify(left[3], right[3], names, types)
+      else
+        raise ElaborationError, "cannot unify expressions" unless left.length == right.length
+        left.each_index.drop(1).each { |i| unify(left[i], right[i], names, types) }
+      end
+    end
+
     def assign(id, value, names, types)
-      value = instantiate(value)
+      value = instantiate(value, context_size: types.length)
       raise ElaborationError, "occurs check failed for ?m#{id}" if contains_meta?(value, id)
       # De Bruijn references must fit the local context at the point of assignment.
       check_scope!(value, 0, types.length)
-      @assignments[id] = value
+      meta_scope = @meta_scopes.fetch(id, 0)
+      extra_binders = types.length - meta_scope
+      raise ElaborationError, "metavariable assignment escapes its local context" if extra_binders.negative?
+      @assignments[id] = lower_context(value, extra_binders)
     end
 
-    def instantiate(term)
+    def instantiate(term, context_size: 0, depth: 0)
       return term unless term.is_a?(Array)
-      return instantiate(@assignments.fetch(term[1])) if term.first == "mvar" && @assignments.key?(term[1])
-      term.map { |child| instantiate(child) }
+      if term.first == "mvar" && @assignments.key?(term[1])
+        scope = @meta_scopes.fetch(term[1], 0)
+        current_scope = context_size + depth
+        raise ElaborationError, "metavariable escaped its local context" if current_scope < scope
+        assigned = instantiate(@assignments.fetch(term[1]), context_size: scope)
+        return shift(assigned, current_scope - scope)
+      end
+
+      children = Terms::VARIABLE_CHILDREN[term.first]
+      if children
+        result = term.dup
+        children.each do |index, added_depth|
+          result[index] = instantiate(term[index], context_size: context_size, depth: depth + added_depth)
+        end
+        result
+      else
+        term.map { |child| instantiate(child, context_size: context_size, depth: depth) }
+      end
+    end
+
+    def lower_context(term, count)
+      return term if count.zero?
+      map_vars(term) do |index, depth|
+        if index < depth
+          var(index)
+        elsif index < depth + count
+          raise ElaborationError, "metavariable assignment escapes its local context"
+        else
+          var(index - count)
+        end
+      end
     end
 
     def contains_meta?(term, id = nil)

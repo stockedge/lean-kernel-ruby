@@ -22,6 +22,46 @@ class ElaborationTest < Minitest::Test
     assert_equal const("A"), type
   end
 
+  def test_infers_implicit_argument_from_a_binder_argument
+    term, type = @elaborator.elaborate(
+      [:lam, "x", [:name, "A"], [:app, [:name, "identity"], [:name, "x"]]]
+    )
+
+    assert_equal lam(const("A"), app(app(const("identity"), const("A")), var(0)), name: "x"), term
+    assert_equal pi(const("A"), const("A"), name: "x"), type
+  end
+
+  def test_unifies_alpha_renamed_dependent_binders_and_rebases_meta_scope
+    meta = @elaborator.send(:fresh, context_size: 1)
+    left = pi(sort(0), pi(var(0), meta, name: "inner"), name: "outer")
+    right = pi(sort(0), pi(var(0), var(1), name: "x"), name: "A")
+
+    @elaborator.send(:unify, left, right, [], [])
+    instantiated = @elaborator.send(:instantiate, left)
+    assert MiniLean::Terms.expr_eqv?(instantiated, right)
+    assert_equal var(0), @elaborator.instance_variable_get(:@assignments).fetch(meta[1])
+  end
+
+  def test_meta_created_outside_a_binder_cannot_capture_its_variable
+    meta = @elaborator.send(:fresh)
+    left = pi(sort(0), meta, name: "x")
+    right = pi(sort(0), var(0), name: "y")
+
+    error = assert_raises(MiniLean::Elaborator::ElaborationError) do
+      @elaborator.send(:unify, left, right, [], [])
+    end
+    assert_match(/local context/, error.message)
+  end
+
+  def test_unifier_compares_every_entry_in_a_universe_argument_list
+    left = const("C", [:succ, :u], [:succ, :v])
+    right = const("C", [:succ, :w], [:succ, :v])
+
+    assert_raises(MiniLean::Elaborator::ElaborationError) do
+      @elaborator.send(:unify, left, right, [], [])
+    end
+  end
+
   def test_named_lambda_uses_de_bruijn_variables_and_checks_in_kernel
     term, type = @elaborator.elaborate([:lam, "x", [:name, "A"], [:name, "x"]])
     assert_equal lam(const("A"), var(0), name: "x"), term
