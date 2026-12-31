@@ -16,6 +16,9 @@ flowchart LR
   I -->|#check| J[項と型を表示]
   I -->|#reduce| K[サポート項を再帰的に正規化]
   I -->|#whnf| L[弱頭正規形を表示]
+  I -->|#verify| M[term と type を JSON 化]
+  M --> N[公式 Lean 4.37.1 が kernel check]
+  N --> O[受理 / 拒否 / Lean 不在]
 ```
 
 ## 動かす
@@ -42,7 +45,7 @@ Get-Content examples/elaboration_transcript.in -Raw | ruby examples/learning_rep
 - 関数適用 `f x y` と括弧 `(f x)`
 - 非負の自然数リテラル `0`, `42`
 - `Type` は `Sort 1`、`Prop` は `Sort 0`
-- コマンド `#check expression`, `#reduce expression`, `#whnf expression`
+- コマンド `#check expression`, `#reduce expression`, `#whnf expression`, `#verify expression`
 
 識別子は ASCII の英字または `_` で始まり、その後に英数字、`_`、`'`、`.` を続けられます。段落をまたぐ binder、Unicode 識別子、let、match、notation はありません。`#reduce` はこの教材が扱う項の範囲で、関数適用と binder の中も再帰して正規化します。`#whnf` は checker の weak-head normal form を表示し、ラムダ本体や未適用引数の中には入りません。どちらも kernel checker の還元規則を利用します。
 
@@ -52,6 +55,21 @@ Parser API:
 surface = MiniLean::LeanSyntaxParser.new.parse("fun (x : Nat) => x")
 term, type = MiniLean::Elaborator.new(checker).elaborate(surface)
 ```
+
+## 公式 Lean による任意検証
+
+`#verify` は明示的に入力した行だけを外部 Lean で確かめます。通常の `#check` / `#reduce` は Ruby カーネル内で完結します。`#verify` は elaborator の返した term と inferred type を Ruby の JSON serializer で一時ファイルへ保存し、固定の `tools/verify_elaboration.lean` にファイル名を argv で渡します。ユーザーの入力を Lean ソースへ埋め込まず、shell command 文字列も組み立てません。Lean 側は JSON の許可済みタグを `Expr` に復元し、公式 `Kernel.check` と型の definitional equality を呼びます。Ruby 側の判定を信頼せず、公式 kernel の結果を別に表示します。
+
+```text
+#verify fun (A : Type) => fun (x : A) => x
+official Lean verification: accepted (...)
+#verify 5
+official Lean verification: accepted (...)
+```
+
+Ruby API は `MiniLean::OfficialLeanVerifier.new.verify(term: term, type: type)` です。`Lean 4.37.1` が PATH にない、または別バージョンなら `:unavailable` を返して REPL を継続します。`lean_command:` で実行ファイル名を指定できます。
+
+Bridge が受け付けるのは `sort`, `const`, `nat`, `var`, `app`, `lam`, `pi` の JSON term だけです。他の tag、kernel が拒む項、Ruby 側で推論した型と公式 Lean の型が合わない場合は `:rejected` です。macro の検証はトップレベル展開済み AST を確かめるため、callback 実行そのものを Lean に委ねるわけではありません。Lean がない環境でも parser/elaborator の教材機能はそのまま使えます。
 
 ## 制約付き macro 拡張
 
@@ -74,4 +92,4 @@ Callback は surface AST を返します。`[:name, "x"]`, `[:nat, n]`, `[:sort,
 4. `identity` macro をもう一つの型引数で呼び、`#check @identity(Type)` が通るか観察してください。
 5. `#reduce (fun (x : Nat) => x) 9` と `#whnf (fun (x : Nat) => x) 9` を比べてください。両方ともこの例では `9` ですが、未適用ラムダの本体にある式を変えると正規化範囲の違いが見えます。
 
-補足: macro の展開は hygienic macro system ではありません。トップレベル限定という制約で binder capture の経路を閉じています。unification、型クラス探索、implicit 推論の適用順は教材用の簡略版で、Lean の elaborator 互換を目指していません。
+補足: macro の展開は hygienic macro system ではありません。トップレベル限定という制約で binder capture の経路を閉じています。unification、型クラス探索、implicit 推論の適用順は教材用の簡略版で、Lean の elaborator 互換を目指していません。`#verify` が公式カーネルに通っても、Ruby の elaboration が Lean の elaborator と同等という意味にはなりません。

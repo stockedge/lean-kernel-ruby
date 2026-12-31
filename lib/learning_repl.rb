@@ -3,14 +3,16 @@
 require_relative "lean_syntax_parser"
 require_relative "elaboration"
 require_relative "prelude"
+require_relative "official_lean_verifier"
 
 module MiniLean
   class LearningRepl
-    def initialize(checker: Prelude.new, output: $stdout)
+    def initialize(checker: Prelude.new, output: $stdout, verifier: OfficialLeanVerifier.new)
       @checker = checker
       @elaborator = Elaborator.new(checker)
       @parser = LeanSyntaxParser.new
       @macros = SurfaceMacros.new
+      @verifier = verifier
       @output = output
     end
 
@@ -41,8 +43,14 @@ module MiniLean
         reduced = checker.whnf(term)
         emit("whnf: #{reduced.inspect}")
         [:whnf, reduced]
+      when /\A#verify\s+(.+)\z/m
+        surface = macros.expand(@parser.parse(Regexp.last_match(1)))
+        term, type = @elaborator.elaborate(surface)
+        result = @verifier.verify(term: term, type: type)
+        emit("official Lean verification: #{result.status} (#{result.message})")
+        [:verify, result.status, result.message]
       else
-        raise LeanSyntaxParser::ParseError, "expected #check, #reduce, or #whnf command"
+        raise LeanSyntaxParser::ParseError, "expected #check, #reduce, #whnf, or #verify command"
       end
     rescue Error, LeanSyntaxParser::ParseError, ArgumentError => error
       emit("error: #{error.message}")
