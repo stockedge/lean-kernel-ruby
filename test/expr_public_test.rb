@@ -49,4 +49,45 @@ class ExprPublicTest < Minitest::Test
     assert MiniLean::ExprPublic.is_binding?(cases.fetch(:pi))
     refute MiniLean::ExprPublic.is_binding?(cases.fetch(:let))
   end
+
+  def test_cached_occurrence_predicates_separate_expression_and_universe_variables
+    api = MiniLean::ExprPublic
+    fvar = ["fvar", "x"]
+    emvar = ["mvar", "?e"]
+    umvar = ["sort", [:imax, [:mvar, "?u"], [:succ, :v]]]
+    uparam = ["const", "Poly", [[:max, :u, [:succ, :v]]]]
+
+    assert api.has_fvar?(fvar)
+    refute api.has_expr_mvar?(fvar)
+    refute api.has_univ_mvar?(fvar)
+    refute api.has_univ_param?(fvar)
+    assert api.has_expr_mvar?(emvar)
+    assert api.has_mvar?(emvar)
+    refute api.has_univ_mvar?(emvar)
+    assert api.has_univ_mvar?(umvar)
+    assert api.has_mvar?(umvar)
+    refute api.has_expr_mvar?(umvar)
+    assert api.has_univ_param?(umvar)
+    assert api.has_univ_param?(uparam)
+    refute api.has_univ_mvar?(uparam)
+  end
+
+  def test_cache_flags_reach_binders_metadata_and_projection_children
+    api = MiniLean::ExprPublic
+    fvar = ["fvar", "x"]
+    emvar = ["mvar", "?e"]
+    level_sort = ["sort", [:mvar, "?u"]]
+    binder = ["pi", level_sort, ["app", ["var", 1], fvar]]
+    let = ["let", level_sort, fvar, ["app", emvar, ["var", 3]], "x", false]
+    metadata = ["mdata", { "tag" => true }, ["proj", "Pair", 0, binder]]
+
+    [binder, let, metadata].each do |term|
+      assert api.has_fvar?(term)
+      assert api.has_univ_mvar?(term)
+    end
+    assert api.has_expr_mvar?(let)
+    assert_equal 3, api.loose_bvar_range(let)
+    assert api.has_loose_bvar?(metadata, 0)
+    refute api.has_loose_bvar?(metadata, 1)
+  end
 end

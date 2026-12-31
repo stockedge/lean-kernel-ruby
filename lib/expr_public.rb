@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "levels"
+
 module MiniLean
   # expr.cpp で公開されている、式を変えずに調べる操作。
   module ExprPublic
@@ -32,6 +34,11 @@ module MiniLean
     alias is_arrow arrow?
     def loose_bvar_range(term, depth = 0) = ExprPublic.loose_bvar_range(term, depth)
     def has_loose_bvar?(term, index) = ExprPublic.has_loose_bvar?(term, index)
+    def has_fvar?(term) = ExprPublic.has_fvar?(term)
+    def has_expr_mvar?(term) = ExprPublic.has_expr_mvar?(term)
+    def has_univ_mvar?(term) = ExprPublic.has_univ_mvar?(term)
+    def has_mvar?(term) = ExprPublic.has_mvar?(term)
+    def has_univ_param?(term) = ExprPublic.has_univ_param?(term)
     def consume_type_annotations(term) = ExprPublic.consume_type_annotations(term)
 
     def self.atomic?(term)
@@ -77,6 +84,75 @@ module MiniLean
       end
       range
     end
+
+    def self.has_fvar?(term) = any_expr?(term) { |node| node.first == "fvar" }
+    def self.has_expr_mvar?(term) = any_expr?(term) { |node| node.first == "mvar" }
+    def self.has_univ_mvar?(term) = any_expr_level?(term) { |level| level.is_a?(Array) && level.first == :mvar }
+    def self.has_mvar?(term) = has_expr_mvar?(term) || has_univ_mvar?(term)
+    def self.has_univ_param?(term)
+      any_expr_level?(term) { |level| level.is_a?(Symbol) || level.is_a?(Levels::Parameter) }
+    end
+
+    def self.cache_signature(term)
+      flags = (has_expr_mvar?(term) ? 1 : 0) | (has_univ_mvar?(term) ? 2 : 0) |
+              (has_fvar?(term) ? 4 : 0) | (has_univ_param?(term) ? 8 : 0)
+      flags | (loose_bvar_range(term) << 8)
+    end
+
+    def self.any_expr?(root)
+      stack = [root]
+      seen = {}.compare_by_identity
+      until stack.empty?
+        node = stack.pop
+        next unless node.is_a?(Array) && !seen.key?(node)
+        seen[node] = true
+        return true if yield(node)
+
+        expr_children(node).reverse_each { |child| stack << child }
+      end
+      false
+    end
+    private_class_method :any_expr?
+
+    def self.any_expr_level?(root)
+      stack = [root]
+      seen = {}.compare_by_identity
+      until stack.empty?
+        node = stack.pop
+        next unless node.is_a?(Array) && !seen.key?(node)
+        seen[node] = true
+        levels = case node.first
+                 when "sort" then [node[1]]
+                 when "const" then node[2]
+                 else []
+                 end
+        levels.each do |level|
+          found = false
+          Levels.each_level(level) do |part|
+            if yield(part)
+              found = true
+              break
+            end
+          end
+          return true if found
+        end
+        expr_children(node).reverse_each { |child| stack << child }
+      end
+      false
+    end
+    private_class_method :any_expr_level?
+
+    def self.expr_children(node)
+      case node.first
+      when "app" then [node[1], node[2]]
+      when "lam", "pi" then [node[1], node[2]]
+      when "let" then [node[1], node[2], node[3]]
+      when "mdata" then [node[2]]
+      when "proj" then [node[3]]
+      else []
+      end
+    end
+    private_class_method :expr_children
 
     def self.has_loose_bvar?(term, index)
       has_loose_bvar_at?(term, index, 0)
