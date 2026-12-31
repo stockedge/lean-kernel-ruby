@@ -75,4 +75,9 @@ class OfficialLeanVerifierTest < Minitest::Test
       MiniLean::OfficialLeanVerifier::Result.new(status: :accepted, message: "confirmed")
     end
     output = StringIO.new
-    repl = MiniLean::Learni
+    repl = MiniLean::LearningRepl.new(output: output, verifier: fake)
+    assert_equal [:verify, :accepted, "confirmed"], repl.process_line("#verify 4")
+    assert_equal [:check, ["nat", 4], ["const", "Nat", []]], repl.process_line("#check 4")
+    assert_match(/official Lean verification: accepted/, output.string)
+  end
+end
