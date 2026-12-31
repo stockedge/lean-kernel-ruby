@@ -16,7 +16,7 @@ flowchart TD
 
 metadataの最上位KVMapはentry順が構文に含まれます。Rubyではordered pair配列とHash略記を受け付け、どちらもentry順を保って索引化します。entry値のJSON object内でのフィールド順は、通常のデータ値として比較します。
 
-束縛形の alpha key と adaptive packing が let の省略形をどう扱うかは、[let alpha key の解説](term_index_let_alpha.md)を参照してください。
+束縛形の alpha key と adaptive packing は[let alpha key の解説](term_index_let_alpha.md)、省略値を含む厳密比較・budgeted 比較の規則は[束縛名と既定値の解説](binder_equality_canonicalization.md)を参照してください。
 
 ```powershell
 ruby tools/expr_equality_probe.rb

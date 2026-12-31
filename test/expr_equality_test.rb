@@ -269,7 +269,10 @@ class ExprEqualityTest < Minitest::Test
   def test_budgeted_metadata_payload_and_default_let_name
     plain = ["let", ["sort", 0], ["nat", 1], ["var", 0]]
     named = ["let", ["sort", 0], ["nat", 1], ["var", 0], "_", false]
-    assert_equal :true, MiniLean::Terms.expr_equal_budgeted(plain, named, 3)
+    refute MiniLean::Terms.expr_equal?(plain, named)
+    assert_equal :false, MiniLean::Terms.expr_equal_budgeted(plain, named, 3)
+    assert MiniLean::Terms.expr_eqv?(plain, named)
+    assert_equal :true, MiniLean::Terms.expr_eqv_budgeted(plain, named, 3)
 
     left = ["mdata", { "key" => +"abc" }, ["sort", 0]]
     right = ["mdata", { "key" => +"abc" }, ["sort", 0]]

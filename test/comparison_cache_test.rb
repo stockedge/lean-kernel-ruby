@@ -219,10 +219,12 @@ class ComparisonCacheTest < Minitest::Test
     cache.inferred_type(ordinary, []) { n }
     assert_equal n, cache.cached_type(renamed, [])
     assert_equal n, cache.cached_type(bind(n, nat(1), var(0)), [])
+    assert_equal n, cache.cached_type([*ordinary, false], [])
     refute cache.same_syntax?(ordinary, renamed)
     assert_nil cache.cached_type(bind(n, nat(2), var(0)), [])
-    assert_nil cache.cached_type([*ordinary, false], [])
     assert_nil cache.cached_type([*ordinary.take(4), 42], [])
+    assert_nil cache.cached_type([*ordinary, "false"], [])
+    assert_nil cache.cached_type([*ordinary, false, :extra], [])
     assert_nil cache.cached_type([*ordinary, true], [])
     cache.inferred_type([*ordinary, true], []) { n }
     assert_equal n, cache.cached_type([*renamed, true], [])
