@@ -14,6 +14,7 @@ class VerifiedReplayTest < Minitest::Test
               lcUnreachable lcVoid sorryAx].freeze
 
   def setup
+    VerifiedReplay.ensure_safe_tmp_root!
     @base = File.join(VerifiedReplay::ROOT, "tmp", "verified-replay-test-#{Process.pid}-#{SecureRandom.hex(4)}")
     Dir.mkdir(@base)
     @export_path = File.join(@base, "modules.jsonl")
@@ -93,6 +94,32 @@ class VerifiedReplayTest < Minitest::Test
     end
   ensure
     FileUtils.remove_entry(outside) if outside && File.directory?(outside)
+  end
+
+  def test_bootstraps_tmp_in_a_clean_checkout_without_following_redirects
+    clean_root = File.join(@base, "clean-checkout")
+    Dir.mkdir(clean_root)
+    expected = File.join(clean_root, "tmp")
+    refute File.exist?(expected)
+    assert_equal expected, VerifiedReplay.ensure_safe_tmp_root!(root: clean_root)
+    assert File.directory?(expected)
+    assert_equal expected, VerifiedReplay.ensure_safe_tmp_root!(root: clean_root)
+
+    file_root = File.join(@base, "tmp-is-file")
+    Dir.mkdir(file_root)
+    File.write(File.join(file_root, "tmp"), "not a directory")
+    assert_raises(VerifiedReplay::Error) { VerifiedReplay.ensure_safe_tmp_root!(root: file_root) }
+  end
+
+  def test_rejects_tmp_symlink_when_platform_allows_creating_one
+    link_root = File.join(@base, "redirected-checkout")
+    Dir.mkdir(link_root)
+    redirect = File.join(@base, "redirect-target")
+    Dir.mkdir(redirect)
+    File.symlink(redirect, File.join(link_root, "tmp"))
+    assert_raises(VerifiedReplay::Error) { VerifiedReplay.ensure_safe_tmp_root!(root: link_root) }
+  rescue Errno::EACCES, Errno::EPERM, NotImplementedError
+    skip "symlink creation is unavailable on this Windows account"
   end
 
   def write_fixture_export(path, target, names)

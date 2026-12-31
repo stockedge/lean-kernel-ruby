@@ -16,6 +16,33 @@ module VerifiedReplay
   ROOT = File.realpath(File.expand_path("..", __dir__))
   MANIFEST_VERSION = 1
 
+  def self.ensure_safe_tmp_root!(root: ROOT)
+    root_path = File.realpath(File.expand_path(root))
+    expected = File.join(root_path, "tmp")
+    raise Error, "refusing symlink or redirected tmp root: #{expected}" if File.symlink?(expected)
+    unless File.exist?(expected)
+      begin
+        Dir.mkdir(expected)
+      rescue Errno::EEXIST
+        # Another caller may have created it; the checks below still decide
+        # whether the resulting path is a real, direct child directory.
+      end
+    end
+    raise Error, "tmp root is not a directory: #{expected}" unless File.directory?(expected)
+
+    actual = File.realpath(expected)
+    same = if File::ALT_SEPARATOR
+      actual.casecmp?(expected)
+    else
+      actual == expected
+    end
+    raise Error, "refusing redirected tmp root: #{expected} -> #{actual}" unless same
+
+    actual
+  rescue Errno::ENOENT, Errno::ENOTDIR => error
+    raise Error, "cannot safely initialize tmp root: #{error.message}"
+  end
+
   class Runner
     def initialize(export_path:, target:, steps:, evidence_root: File.join(ROOT, "tmp", "verified-replay"))
       raise ArgumentError, "expected one Init, Std or Lean target" unless target.is_a?(String) && ModuleReplay::TARGET.match?(target)
@@ -24,6 +51,7 @@ module VerifiedReplay
       @export_path = File.expand_path(export_path)
       @target = target
       @steps = steps
+      VerifiedReplay.ensure_safe_tmp_root!
       @evidence_root = File.expand_path(evidence_root)
       raise ArgumentError, "evidence root must be inside this checkout tmp" unless within_tmp?(@evidence_root)
     end
