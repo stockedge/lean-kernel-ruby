@@ -85,7 +85,7 @@ ruby tools/module_replay.rb `
   Std
 ```
 
-全体モードは `ModuleReplay.run` を export 内の全宣言から開始し、結果名が統合後の宣言名と一致すること、各結果が `checked` / `generated` / `primitive` / `assumed` のいずれかであることを確認します。同じ名前が複数モジュールから届く場合は通常の競合解決で一つの宣言にまとめるため、全体結果の件数は JSONL の物理行数でなく、統合後の異なる宣言名の数です。結果 JSON は宣言名をキーに、状態と付加情報を配列で保存します。その後、通常の全体再検査と同じ公理名、宣言の出所、補助名、公開 view、recursor 規則数を検証します。1件でも宣言名が欠けるか、`failed` / `blocked` / `missing` / `cycle` など許可外の結果になれば終了コードは成功になりません。全体結果は `replay.json`、進捗は `progress.jsonl` に保存します。大きな Std export での `--all` 実行はこの手順では起動していません。
+全体モードは `ModuleReplay.run` を export 内の全宣言から開始し、結果名が統合後の宣言名と一致することを確認します。全体、選択、shard の各経路は同じ kind 別の状態と detail を照合します。例えば inductive は `checked`、constructor / recursor は `generated`、quotient は `primitive`、axiom は `assumed` で、partial definition の `checked` には `partial`、unsafe definition の `checked` には `unsafe` が付きます。名前だけで許可状態の集合に入ることは成功扱いしません。選択再検査は `failed` と `blocked` を正確な detail 形式で保存して診断に使いますが、終了コードは失敗になります。全体モードは失敗結果が一つでもあれば終了コードは成功になりません。同じ名前が複数モジュールから届く場合は通常の競合解決で一つの宣言にまとめるため、全体結果の件数は JSONL の物理行数でなく、統合後の異なる宣言名の数です。結果 JSON は宣言名をキーに、状態と付加情報を配列で保存します。その後、通常の全体再検査と同じ公理名、宣言の出所、補助名、公開 view、recursor 規則数を検証します。全体結果は `replay.json`、進捗は `progress.jsonl` に保存します。大きな Std export での `--all` 実行はこの手順では起動していません。
 
 選ぶ宣言名を複数渡す場合は `--only-file=PATH` を使えます。UTF-8 のテキストで、1行に宣言名を一つだけ書きます。改行は LF / CRLF のどちらも使え、最後の改行は任意です。名前の文字列はそのまま扱うため、アポストロフィや日本語を含む名前もシェルの引数引用なしで渡せます。
 

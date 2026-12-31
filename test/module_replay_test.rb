@@ -46,6 +46,22 @@ class ModuleReplayTest < Minitest::Test
     assert_raises(RuntimeError) { ModuleReplay.validate_shard_outcome!(partial, ["checked"]) }
     assert_raises(RuntimeError) { ModuleReplay.validate_shard_outcome!(unsafe, ["checked", "unsafe", "extra"]) }
     assert_raises(RuntimeError) { ModuleReplay.validate_shard_outcome!(unsafe_axiom, ["assumed", "unsafe", "extra"]) }
+
+    assert ModuleReplay.validate_replay_outcome!(partial, ["checked", "partial"], allow_failures: true)
+    assert ModuleReplay.validate_replay_outcome!(partial, ["checked", :partial], allow_failures: true)
+    assert ModuleReplay.validate_replay_outcome!(unsafe_axiom, ["assumed", "unsafe"], allow_failures: true)
+    failure = { "name" => "bad", "kind" => "theorem" }
+    assert ModuleReplay.validate_replay_outcome!(failure, ["failed", "missing body"], allow_failures: true)
+    assert ModuleReplay.validate_replay_outcome!(failure, ["blocked", "bad", "failed"], allow_failures: true)
+    assert_raises(RuntimeError) do
+      ModuleReplay.validate_replay_outcome!(failure, ["failed", "missing body", "extra"], allow_failures: true)
+    end
+    assert_raises(RuntimeError) do
+      ModuleReplay.validate_replay_outcome!(failure, ["blocked", "bad", "failed", "extra"], allow_failures: true)
+    end
+    assert_raises(RuntimeError) do
+      ModuleReplay.validate_replay_outcome!(failure, ["blocked", "bad", "checked"], allow_failures: true)
+    end
   end
 
   def test_root_shard_checks_cross_partition_dependencies_and_never_claims_full_coverage
@@ -92,6 +108,18 @@ class ModuleReplayTest < Minitest::Test
         refute coverage.fetch("coverage").fetch("partitionComplete")
         refute coverage.fetch("coverage").fetch("complete")
         assert_equal %w[A B], coverage.fetch("coverage").fetch("invalidOutcomes").sort
+
+        stdout, stderr, status = Open3.capture3(
+          RbConfig.ruby, File.join(project, "tools", "module_replay.rb"),
+          "--from-export=#{path}", "--steps=2000000", "--only=B", target,
+          chdir: project
+        )
+        refute status.success?, "#{stdout}\n#{stderr}"
+        selected = JSON.parse(File.read(File.join(output_dir, "selected.json")))
+        expected_closure = ModuleReplay.replay_closure_names(ModuleReplay.merge_modules(entries), ["B"])
+        assert_equal expected_closure, selected.keys.sort
+        assert_equal ["failed", "expected proposition"], selected.fetch("A")
+        assert_equal ["blocked", "A", "failed"], selected.fetch("B")
       ensure
         FileUtils.remove_entry(output_dir) if Dir.exist?(output_dir)
       end

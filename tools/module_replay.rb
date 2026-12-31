@@ -174,8 +174,39 @@ class ModuleReplay
   def self.validate_shard_outcome!(entry, result)
     expected = expected_shard_outcome(entry)
     return true if result == expected
+    # Replay returns safety markers as Symbols; JSON files encode the same
+    # markers as Strings. Accept precisely those two representations.
+    safety_symbols = %w[unsafe partial]
+    return true if expected.length == 2 && safety_symbols.include?(expected[1]) &&
+                   result == [expected.first, expected.last.to_sym]
 
     raise "shard outcome mismatch for #{entry.fetch('name')}: expected #{expected.inspect}, got #{result.inspect}"
+  end
+
+  def self.validate_replay_outcome!(entry, result, allow_failures: false)
+    if allow_failures && result.is_a?(Array)
+      case result.first
+      when "failed"
+        return true if result.length == 2 && result[1].is_a?(String)
+      when "blocked"
+        dependency_statuses = %w[failed blocked cycle missing]
+        return true if result.length == 3 && result[1].is_a?(String) && !result[1].empty? &&
+                       dependency_statuses.include?(result[2])
+      end
+    end
+    validate_shard_outcome!(entry, result)
+  end
+
+  def self.validate_replay_results!(results, entries, allow_failures: false)
+    raise "replay results must be a hash" unless results.is_a?(Hash)
+
+    by_name = entries.to_h { |entry| [entry.fetch("name"), entry] }
+    results.each do |name, result|
+      entry = by_name[name]
+      raise "replay result contains unknown declaration: #{name}" unless entry
+      validate_replay_outcome!(entry, result, allow_failures: allow_failures)
+    end
+    true
   end
 
   # Strictly verify that coverage records are a complete, non-overlapping set
@@ -218,10 +249,7 @@ class ModuleReplay
       raise "shard result omits a root: #{path}" unless expected_roots.all? { |name| results.key?(name) }
       expected_closure = replay_closure_names(entries, expected_roots)
       raise "shard dependency closure mismatch: #{path}" unless results.keys.sort == expected_closure
-      by_name = entries.to_h { |entry| [entry.fetch("name"), entry] }
-      results.each do |name, result|
-        validate_shard_outcome!(by_name.fetch(name), result)
-      end
+      validate_replay_results!(results, entries)
       [record, results, expected_roots]
     end
 
@@ -723,6 +751,13 @@ if $PROGRAM_NAME == __FILE__
     end
     results = replay.run_logged("#{directory}/selected-progress.jsonl", target, roots: roots)
     File.write("#{directory}/selected.json", JSON.pretty_generate(results.sort.to_h))
+    missing_roots = roots - results.keys
+    abort "incomplete selected roots: #{missing_roots.join(', ')}" unless missing_roots.empty?
+    begin
+      ModuleReplay.validate_replay_results!(results, entries, allow_failures: true)
+    rescue RuntimeError => error
+      abort "invalid replay outcome: #{error.message}"
+    end
     puts "PARTIAL #{roots.size} selected declarations and dependencies"
     p results.values.map(&:first).tally
     results.each do |name, (status, *detail)|
@@ -744,6 +779,11 @@ if $PROGRAM_NAME == __FILE__
     [result_path, metadata_path, progress_path].each { |path| ModuleReplay.validate_replay_output_file(path) }
     results = ModuleReplay.new(entries, **options).run_logged(progress_path, target, roots: roots)
     File.write(result_path, JSON.pretty_generate(results.sort.to_h))
+    begin
+      ModuleReplay.validate_replay_results!(results, entries, allow_failures: true)
+    rescue RuntimeError => error
+      abort "invalid replay outcome: #{error.message}"
+    end
     accepted = %w[checked generated primitive assumed]
     root_results_ok = roots.all? { |name| results.key?(name) && accepted.include?(results.fetch(name).first) }
     closure_ok = results.values.all? { |result| accepted.include?(result.first) }
@@ -800,6 +840,11 @@ if $PROGRAM_NAME == __FILE__
     missing = expected_names - results.keys
     unexpected = results.keys - expected_names
     abort "incomplete replay names: missing #{missing.first(10).join(', ')}; unexpected #{unexpected.first(10).join(', ')}"
+  end
+  begin
+    ModuleReplay.validate_replay_results!(results, entries, allow_failures: true)
+  rescue RuntimeError => error
+    abort "invalid replay outcome: #{error.message}"
   end
   invalid = results.select { |_, (status, _)| !%w[checked assumed generated primitive].include?(status) }
   unless invalid.empty?
