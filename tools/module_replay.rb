@@ -57,7 +57,7 @@ class ModuleReplay
   end
 
   DEFAULT_STEPS = 150_000
-  REPLAY_RECORD_VERSION = 1
+  REPLAY_RECORD_VERSION = 2
 
   # Stable, 1-based root partitions. Dependencies are not partitioned: run(roots:)
   # follows and checks their complete transitive closure for every shard.
@@ -69,6 +69,157 @@ class ModuleReplay
     start = (ordered.size * (index - 1)) / count
     finish = (ordered.size * index) / count
     ordered[start...finish] || []
+  end
+
+  # Fingerprint the executable checker and replay/export path. A shard set is
+  # only comparable when every part was produced by the same checker sources.
+  def self.checker_fingerprint
+    root = File.expand_path("..", __dir__)
+    fixed = %w[tools/module_replay.rb tools/module_export.rb tools/module_nodes.rb
+               tools/signature.rb tools/import_conflicts.rb]
+    paths = (Dir.glob(File.join(root, "lib", "**", "*.rb")) + fixed.map { |path| File.join(root, path) }).uniq.sort
+    digest = Digest::SHA256.new
+    paths.each do |path|
+      relative = path.delete_prefix(root + File::SEPARATOR).tr("\\", "/")
+      digest.update(relative).update("\0").update(File.binread(path)).update("\0")
+    end
+    digest.hexdigest
+  end
+
+  def self.replay_closure_names(entries, roots)
+    by_name = entries.to_h { |entry| [entry.fetch("name"), entry] }
+    visited = {}
+    visit = lambda do |name|
+      return if visited[name]
+      entry = by_name[name]
+      raise "missing declaration in replay closure: #{name}" unless entry
+      visited[name] = true
+      kind = entry["kind"]
+      safety = entry["unsafe"] || entry["partial"]
+      members = replay_members(entry, by_name)
+      replay_result_names(entry, members).each { |result_name| visited[result_name] = true }
+      deps = replay_dependencies(entry, members)
+      deps.each { |dep| visit.call(dep) }
+    end
+    roots.each { |name| visit.call(name) }
+    visited.keys.sort
+  end
+
+  def self.replay_members(entry, by_name)
+    kind = entry["kind"]
+    safety = entry["unsafe"] || entry["partial"]
+    if kind == "inductive"
+      entry.fetch("group").flat_map do |family_name|
+        family = by_name.fetch(family_name)
+        [family, *family.fetch("ctors").map { |ctor| by_name.fetch(ctor) }]
+      end
+    elsif safety && kind == "definition"
+      entry.fetch("group").map { |member| by_name.fetch(member) }
+    else
+      [entry]
+    end
+  end
+
+  def self.replay_result_names(entry, members)
+    case entry["kind"]
+    when "inductive" then entry.fetch("group")
+    when "definition" then (entry["unsafe"] || entry["partial"]) ? members.map { |member| member.fetch("name") } : [entry.fetch("name")]
+    else [entry.fetch("name")]
+    end
+  end
+
+  def self.replay_dependencies(entry, members)
+    kind = entry["kind"]
+    safety = entry["unsafe"] || entry["partial"]
+    deps = members.flat_map { |member| member.fetch("deps") }.uniq
+    deps -= members.map { |member| member["name"] } if kind == "inductive" || (safety && kind == "definition")
+    deps |= entry.fetch("group") if %w[constructor recursor].include?(kind)
+    # Quot 自身の型には Eq が現れないが、四宣言の一括登録には必要。
+    deps |= ["Eq"] if kind == "quotient"
+    deps
+  end
+
+  # Strictly verify that coverage records are a complete, non-overlapping set
+  # of root partitions for one export and one checker configuration.
+  def self.audit_shard_records(paths, export_path:, target:)
+    raise ArgumentError, "provide coverage records" if paths.empty?
+    rows = read_existing_export(export_path, target: target)
+    entries = merge_modules(rows)
+    names = entries.map { |entry| entry.fetch("name") }.sort
+    export_digest = Digest::SHA256.file(export_path).hexdigest
+    checker = checker_fingerprint
+    toolchain = File.read("lean-toolchain", encoding: "UTF-8").strip
+    records = paths.map do |path|
+      record = JSON.parse(File.read(path, encoding: "UTF-8"))
+      raise "unsupported shard record version: #{path}" unless record["recordVersion"] == REPLAY_RECORD_VERSION
+      raise "shard target mismatch: #{path}" unless record["target"] == target
+      raise "shard export digest mismatch: #{path}" unless record["exportSha256"] == export_digest
+      raise "shard checker fingerprint mismatch: #{path}" unless record["checkerFingerprint"] == checker
+      raise "shard Lean toolchain mismatch: #{path}" unless record["leanToolchain"] == toolchain
+      raise "invalid shard step limit: #{path}" unless record["stepLimit"].is_a?(Integer) && record["stepLimit"].positive?
+      partition = record.fetch("partition")
+      raise "unsupported shard scheme: #{path}" unless partition["scheme"] == "sorted-name-balanced-v1"
+      coverage = record.fetch("coverage")
+      raise "shard root count mismatch: #{path}" unless coverage["totalRoots"] == names.size
+      raise "shard record claims full replay: #{path}" unless coverage["complete"] == false
+      raise "shard is not complete: #{path}" unless coverage["partitionComplete"] == true && coverage["dependencyClosureChecked"] == true
+      raise "shard has invalid outcomes: #{path}" unless coverage["invalidOutcomes"] == []
+      index = partition.fetch("index")
+      count = partition.fetch("count")
+      raise "invalid shard partition: #{path}" unless index.is_a?(Integer) && count.is_a?(Integer) && count.positive? && index.between?(1, count)
+      result_name = record.fetch("resultFile")
+      raise "invalid shard result path: #{path}" unless File.basename(result_name) == result_name
+      result_path = File.join(File.dirname(File.expand_path(path)), result_name)
+      raise "missing shard result: #{result_path}" unless File.file?(result_path) && !File.symlink?(result_path)
+      raise "shard result digest mismatch: #{result_path}" unless Digest::SHA256.file(result_path).hexdigest == record["resultSha256"]
+      results = JSON.parse(File.read(result_path, encoding: "UTF-8"))
+      accepted = %w[checked generated primitive assumed]
+      raise "invalid shard result: #{result_path}" unless results.is_a?(Hash) && results.values.all? { |value| value.is_a?(Array) && accepted.include?(value.first) }
+      expected_roots = root_shard(names, index, count)
+      raise "shard root range mismatch: #{path}" unless coverage["shardRoots"] == expected_roots.size && coverage["checkedRoots"] == expected_roots
+      raise "shard result omits a root: #{path}" unless expected_roots.all? { |name| results.key?(name) }
+      expected_closure = replay_closure_names(entries, expected_roots)
+      raise "shard dependency closure mismatch: #{path}" unless results.keys.sort == expected_closure
+      [record, results, expected_roots]
+    end
+
+    counts = records.map { |record, _, _| record.fetch("partition").fetch("count") }.uniq
+    steps = records.map { |record, _, _| record.fetch("stepLimit") }.uniq
+    raise "shard partition counts differ" unless counts.size == 1
+    raise "shard step limits differ" unless steps.size == 1
+    count = counts.first
+    indices = records.map { |record, _, _| record.fetch("partition").fetch("index") }
+    raise "duplicate shard partition" unless indices.uniq.size == indices.size
+    raise "incomplete shard set" unless indices.sort == (1..count).to_a && records.size == count
+
+    outcomes = {}
+    records.each do |_, results, _|
+      results.each do |name, result|
+        raise "result contains unknown declaration: #{name}" unless names.include?(name)
+        previous = outcomes[name]
+        raise "inconsistent overlapping outcome: #{name}" if previous && previous != result
+        outcomes[name] = result
+      end
+    end
+    roots = records.flat_map { |_, _, expected| expected }
+    raise "root coverage mismatch" unless roots.sort == names && roots.uniq.size == names.size
+    {
+      "recordVersion" => REPLAY_RECORD_VERSION,
+      "target" => target,
+      "exportSha256" => export_digest,
+      "checkerFingerprint" => checker,
+      "leanToolchain" => toolchain,
+      "stepLimit" => steps.first,
+      "partitionCount" => count,
+      "rootCoverageComplete" => true,
+      "rootCount" => names.size,
+      "fullMonolithicChecks" => {
+        "performed" => false,
+        "ruleAudit" => false,
+        "originAudit" => false,
+        "visibilityAudit" => false
+      }
+    }
   end
 
   attr_reader :checker
@@ -325,18 +476,8 @@ class ModuleReplay
   def replay(entry)
     kind = entry["kind"]
     safety = entry["unsafe"] ? :unsafe : (:partial if entry["partial"])
-    members = if kind == "inductive"
-                family_members(entry)
-              elsif safety && kind == "definition"
-                entry["group"].map { |name| @entries.fetch(name) }
-              else
-                [entry]
-              end
-    deps = members.flat_map { |m| m.fetch("deps") }.uniq
-    deps -= members.map { |m| m["name"] } if kind == "inductive" || (safety && kind == "definition")
-    deps |= entry["group"] if %w[constructor recursor].include?(kind)
-    # Quot 自身の型には Eq が現れないが、四宣言の一括登録には必要。
-    deps |= ["Eq"] if kind == "quotient"
+    members = ModuleReplay.replay_members(entry, @entries)
+    deps = ModuleReplay.replay_dependencies(entry, members)
     deps.each do |dep|
       status = visit(dep)
       return ["blocked", dep, status] unless %w[checked assumed generated primitive].include?(status)
@@ -388,13 +529,6 @@ class ModuleReplay
   def hint(entry)
     value = entry["hint"]
     value.is_a?(String) ? value.to_sym : value
-  end
-
-  def family_members(entry)
-    entry["group"].flat_map do |name|
-      type = @entries.fetch(name)
-      [type, *type["ctors"].map { |ctor| @entries.fetch(ctor) }]
-    end
   end
 
   def install_family(entry)
@@ -575,6 +709,9 @@ if $PROGRAM_NAME == __FILE__
       "recordVersion" => ModuleReplay::REPLAY_RECORD_VERSION,
       "target" => target,
       "exportSha256" => Digest::SHA256.file(source).hexdigest,
+      "resultFile" => File.basename(result_path),
+      "resultSha256" => Digest::SHA256.file(result_path).hexdigest,
+      "checkerFingerprint" => ModuleReplay.checker_fingerprint,
       "leanToolchain" => File.read("lean-toolchain", encoding: "UTF-8").strip,
       "stepLimit" => steps,
       "partition" => { "index" => shard_index, "count" => shard_count, "scheme" => "sorted-name-balanced-v1" },

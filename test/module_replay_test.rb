@@ -20,6 +20,15 @@ class ModuleReplayTest < Minitest::Test
     assert_raises(ArgumentError) { ModuleReplay.root_shard(names, 1, 0) }
   end
 
+  def test_audited_dependency_closure_models_inductive_generated_results
+    inductive = { "name" => "Tiny", "kind" => "inductive", "group" => ["Tiny"],
+                  "ctors" => ["Tiny.mk"], "deps" => [] }
+    constructor = { "name" => "Tiny.mk", "kind" => "constructor", "group" => ["Tiny"], "deps" => ["Tiny"] }
+
+    assert_equal ["Tiny"], ModuleReplay.replay_closure_names([inductive, constructor], ["Tiny"])
+    assert_equal %w[Tiny Tiny.mk], ModuleReplay.replay_closure_names([inductive, constructor], ["Tiny.mk"])
+  end
+
   def test_root_shard_checks_cross_partition_dependencies_and_never_claims_full_coverage
     target = "Init.ShardFixture#{Process.pid}#{object_id}"
     common = { "nodes" => [], "unsafe" => false, "partial" => false,
@@ -56,7 +65,7 @@ class ModuleReplayTest < Minitest::Test
         assert_equal "failed", result.fetch("A").first
         assert_equal "blocked", result.fetch("B").first
         coverage = JSON.parse(File.read(File.join(output_dir, "selected-shard-0002-of-0002.coverage.json")))
-        assert_equal 1, coverage.fetch("recordVersion")
+        assert_equal 2, coverage.fetch("recordVersion")
         assert_equal "leanprover/lean4:v4.37.1", coverage.fetch("leanToolchain")
         assert_equal 2_000_000, coverage.fetch("stepLimit")
         assert_equal [], coverage.fetch("coverage").fetch("checkedRoots")
@@ -67,6 +76,68 @@ class ModuleReplayTest < Minitest::Test
       ensure
         FileUtils.remove_entry(output_dir) if Dir.exist?(output_dir)
       end
+    end
+  end
+
+  def test_shard_audit_accepts_complete_set_and_rejects_missing_or_tampered_partition
+    target = "Init.AuditFixture#{Process.pid}#{object_id}"
+    names = %w[A B]
+    entries = names.map do |name|
+      [target, row(name, "axiom", sort(1)).merge(
+        "nodes" => [], "unsafe" => false, "partial" => false, "details" => {},
+        "visibility" => "axiom", "origin" => 0, "importedOrigin" => 0
+      )]
+    end
+    Dir.mktmpdir do |directory|
+      export = File.join(directory, "modules.jsonl")
+      header = <<~HEADER
+        MODULES #{JSON.generate([target])}
+        ROOTS #{JSON.generate([[target, [true, [false, false]]]])}
+        EFFECTIVE #{JSON.generate([[target, [true, false]]])}
+        IMODULES #{JSON.generate([target])}
+        EDGES #{JSON.generate([target, []])}
+        SURFACE #{JSON.generate([target, names.map { |name| [name, "axiom"] }])}
+        EXPORTED 2
+      HEADER
+      File.write(export, entries.map { |pair| JSON.generate(pair) }.join("\n") + "\n")
+      ModuleExport.save_header(export, header)
+
+      project = File.expand_path("..", __dir__)
+      output_dir = File.join(project, "tmp", "replay-existing", target)
+      coverage_paths = (1..2).map do |index|
+        stdout, stderr, status = Open3.capture3(
+          RbConfig.ruby, File.join(project, "tools", "module_replay.rb"),
+          "--from-export=#{export}", "--steps=2000000", "--root-shard=#{index}/2", target,
+          chdir: project
+        )
+        assert status.success?, "#{stdout}\n#{stderr}"
+        File.join(output_dir, format("selected-shard-%04d-of-0002.coverage.json", index))
+      end
+      audit_script = File.join(project, "tools", "audit_replay_shards.rb")
+      base_args = [RbConfig.ruby, audit_script, "--from-export=#{export}", "--target=#{target}"]
+      audit_args = [*base_args, *coverage_paths.map { |path| "--coverage=#{path}" }]
+      stdout, stderr, status = Open3.capture3(*audit_args, chdir: project)
+      assert status.success?, "#{stdout}\n#{stderr}"
+      audit = JSON.parse(stdout)
+      assert_equal true, audit.fetch("rootCoverageComplete")
+      assert_equal 2, audit.fetch("rootCount")
+      assert_equal false, audit.fetch("fullMonolithicChecks").fetch("performed")
+      assert_equal false, audit.fetch("fullMonolithicChecks").fetch("ruleAudit")
+      assert_equal false, audit.fetch("fullMonolithicChecks").fetch("originAudit")
+      assert_equal false, audit.fetch("fullMonolithicChecks").fetch("visibilityAudit")
+
+      stdout, stderr, status = Open3.capture3(*base_args, "--coverage=#{coverage_paths.first}", chdir: project)
+      refute status.success?
+      assert_includes stderr, "incomplete shard set"
+
+      coverage = JSON.parse(File.read(coverage_paths.last))
+      result_path = File.join(output_dir, coverage.fetch("resultFile"))
+      File.open(result_path, "a") { |file| file.write(" ") }
+      stdout, stderr, status = Open3.capture3(*audit_args, chdir: project)
+      refute status.success?
+      assert_includes stderr, "shard result digest mismatch"
+    ensure
+      FileUtils.remove_entry(output_dir) if Dir.exist?(output_dir)
     end
   end
 

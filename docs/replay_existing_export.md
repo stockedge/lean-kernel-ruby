@@ -23,6 +23,30 @@ flowchart TD
 
 出力は `tmp/replay-existing/Std/selected-shard-0001-of-0008.json`、同名の `.coverage.json`、progress JSONL です。coverage 記録には `recordVersion`、Lean toolchain、step limit、export の SHA-256、分割規則、root 件数を保存します。失敗や blocked が依存閉包に一つでもある場合、`dependencyClosureChecked` と `partitionComplete` は `false` になり、`checkedRoots` からも除かれます。各 shard の `coverage.complete` は常に `false` です。このリポジトリには shard 群の集約検証器がないため、個別 shard や複数の shard の成功だけで全体 replay 完了とは判断できません。全 root 範囲を実行したかは `partition.index/count` と `checkedRoots` を見て確認してください。同じ export を使っていない shard は `exportSha256` が異なります。
 
+## shard 群の厳密な集約監査
+
+`audit_replay_shards.rb` は shard を再実行せず、coverage と結果 JSON を読み取り専用で監査します。全 shard の coverage path を渡してください。
+
+```powershell
+$coverageArgs = 1..8 | ForEach-Object { "--coverage=tmp/replay-existing/Std/selected-shard-{0:D4}-of-0008.coverage.json" -f $_ }
+ruby tools/audit_replay_shards.rb --from-export=tmp/Std/modules.jsonl --target=Std @coverageArgs
+```
+
+成功するには、記録 version、対象、export digest、Lean toolchain、step limit、checker fingerprint が一致し、全 partition 番号が重複なく一度ずつ揃う必要があります。監査は export から名前順 root ranges を再計算し、各 range、結果ファイルの SHA-256、各 outcome、重複した依存先の outcome 一貫性を検査します。欠落 shard、古い checker、異なる step limit、書き換わった結果 JSON は拒否されます。
+
+```mermaid
+flowchart LR
+  A[coverage records] --> B[version / export / checker / toolchain / steps]
+  B --> C[partition IDs: exactly 1..N]
+  C --> D[export から root ranges を再計算]
+  D --> E[result digest と accepted outcomes]
+  E --> F[重複 dependency outcome の一貫性]
+  F --> G[rootCoverageComplete]
+  G --> H[monolithic rule / origin / visibility は未実施と明記]
+```
+
+監査結果の `rootCoverageComplete: true` は全 root range の結果が揃い、記録上の root と依存閉包の outcome が受理されたことを示します。全宣言を同じカーネル環境で一括検査した意味ではありません。`fullMonolithicChecks` の rule、origin、visibility は `false` のままで、全体 replay の証明として扱わないでください。
+
 `COUNT` は正の整数で、`INDEX` は 1 から `COUNT` までです。root 数より `COUNT` が大きい場合は空の shard が発生するため、その分割数は使わないでください。
 
 ```mermaid
