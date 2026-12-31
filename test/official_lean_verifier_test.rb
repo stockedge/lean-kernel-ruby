@@ -69,6 +69,26 @@ class OfficialLeanVerifierTest < Minitest::Test
     assert_equal({ "components" => [["str", "[anonymous]"]] }, verifier.send(:encode_name, literal_anon))
   end
 
+  def test_official_lean_checks_let_terms_and_binder_scope
+    verifier = MiniLean::OfficialLeanVerifier.new
+    nat_type = const("Nat")
+    let_identity = ["let", sort(1), nat_type, lam(var(0), var(0))]
+    nested_dependent = ["pi", sort(1), ["pi", var(0), var(1)]]
+    cases = [
+      { term: let_identity, type: ["pi", nat_type, nat_type] },
+      { term: ["let", sort(1), nat_type, ["lam", var(0), var(0)], "A", false],
+        type: ["pi", nat_type, nat_type] },
+      { term: nested_dependent, type: sort(2) },
+      { term: lam(nat_type, var(0)), type: nat_type },
+      { term: ["let", sort(1), nat_type, ["var", 1]], type: nat_type },
+      { term: ["let", sort(1), nat_type, var(0), "A", "false"], type: nat_type }
+    ]
+    results = verifier.verify_many(cases)
+    skip "Lean 4.37.1 is unavailable: #{results.first.message}" if results.first.status == :unavailable
+    assert_equal %i[accepted accepted accepted rejected rejected rejected], results.map(&:status)
+    assert_match(/loose variable/, results[4].message)
+  end
+
   def test_repl_verify_command_is_opt_in_and_uses_verifier_result
     fake = Object.new
     fake.define_singleton_method(:verify) do |term:, type:|

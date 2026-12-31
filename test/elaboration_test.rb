@@ -8,6 +8,7 @@ class ElaborationTest < Minitest::Test
 
   def setup
     @checker = MiniLean::Checker.new
+    @checker.declare("Nat", sort(1))
     @checker.declare("A", sort(0))
     @checker.declare("a", const("A"))
     identity_type = pi(sort(0), pi(var(0), var(1), name: "x"), name: "T", info: :implicit)
@@ -66,6 +67,95 @@ class ElaborationTest < Minitest::Test
     term, type = @elaborator.elaborate([:lam, "x", [:name, "A"], [:name, "x"]])
     assert_equal lam(const("A"), var(0), name: "x"), term
     assert_equal pi(const("A"), const("A"), name: "x"), type
+  end
+
+  def test_typed_and_inferred_let_expressions_check_in_kernel
+    typed = @elaborator.elaborate([:let, "x", [:name, "A"], [:name, "a"], [:name, "x"]])
+    inferred = @elaborator.elaborate([:let, "x", nil, [:name, "a"], [:name, "x"]])
+    expected_term = ["let", const("A"), const("a"), var(0), "x"]
+    assert_equal [expected_term, const("A")], typed
+    assert_equal [expected_term, const("A")], inferred
+    assert @checker.check(typed[0], typed[1])
+    assert @checker.check(inferred[0], inferred[1])
+  end
+
+  def test_let_value_is_substituted_into_a_dependent_body_type
+    term, type = @elaborator.elaborate(
+      [:let, "T", [:sort, 0], [:name, "A"],
+       [:lam, "x", [:name, "T"], [:name, "x"]]]
+    )
+    assert_equal ["let", sort(0), const("A"), lam(var(0), var(0), name: "x"), "T"], term
+    assert_equal pi(const("A"), const("A"), name: "x"), type
+    assert @checker.check(term, type)
+  end
+
+  def test_let_inside_lambda_keeps_outer_de_bruijn_scope
+    term, type = @elaborator.elaborate(
+      [:lam, "A", [:sort, 1],
+       [:let, "T", [:sort, 1], [:name, "A"],
+        [:lam, "x", [:name, "T"], [:name, "x"]]]]
+    )
+    assert_equal ["lam", sort(1),
+                  ["let", sort(1), var(0), lam(var(0), var(0), name: "x"), "T"], "A", "default"], term
+    assert_equal pi(sort(1), pi(var(0), var(1), name: "x"), name: "A"), type
+    assert @checker.check(term, type)
+  end
+
+  def test_nested_let_shadowing_resolves_the_nearest_name
+    @checker.declare("b", const("A"))
+    term, type = @elaborator.elaborate(
+      [:let, "x", [:name, "A"], [:name, "a"],
+       [:let, "x", nil, [:name, "b"], [:name, "x"]]]
+    )
+    assert_equal ["let", const("A"), const("a"),
+                  ["let", const("A"), const("b"), var(0), "x"], "x"], term
+    assert_equal const("A"), type
+    assert @checker.check(term, type)
+  end
+
+  def test_nested_let_uses_let_bound_type_when_checking_an_annotated_value
+    term, type = @elaborator.elaborate(
+      [:let, "A", nil, [:name, "Nat"],
+       [:let, "x", [:name, "A"], [:nat, 3], [:name, "x"]]]
+    )
+    assert_equal ["let", sort(1), const("Nat"),
+                  ["let", var(0), nat(3), var(0), "x"], "A"], term
+    assert_equal const("Nat"), type
+    assert @checker.check(term, type)
+  end
+
+  def test_let_bound_type_and_value_work_under_a_lambda
+    term, type = @elaborator.elaborate(
+      [:lam, "n", [:name, "Nat"],
+       [:let, "A", nil, [:name, "Nat"],
+        [:let, "x", [:name, "A"], [:name, "n"], [:name, "x"]]]]
+    )
+    assert_equal ["lam", const("Nat"),
+                  ["let", sort(1), const("Nat"),
+                   ["let", var(0), var(1), var(0), "x"], "A"], "n", "default"], term
+    assert_equal pi(const("Nat"), const("Nat"), name: "n"), type
+    assert @checker.check(term, type)
+  end
+
+  def test_let_rejects_a_value_that_does_not_match_its_annotation
+    error = assert_raises(MiniLean::Elaborator::ElaborationError) do
+      @elaborator.elaborate([:let, "x", [:name, "A"], [:sort, 0], [:name, "x"]])
+    end
+    assert_match(/type mismatch|expected|inferred/i, error.message)
+  end
+
+  def test_let_does_not_resolve_a_name_outside_its_body
+    error = assert_raises(MiniLean::Elaborator::ElaborationError) do
+      @elaborator.elaborate([:let, "x", nil, [:name, "a"], [:name, "missing"]])
+    end
+    assert_match(/unknown|not found/, error.message)
+  end
+
+  def test_let_value_cannot_reference_its_own_name
+    error = assert_raises(MiniLean::Elaborator::ElaborationError) do
+      @elaborator.elaborate([:let, "x", nil, [:name, "x"], [:name, "x"]])
+    end
+    assert_match(/unknown|not found/, error.message)
   end
 
   def test_out_of_scope_name_is_reported

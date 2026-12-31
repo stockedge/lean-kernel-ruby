@@ -4,8 +4,9 @@ require_relative "checker"
 
 module MiniLean
   # A deliberately small named-syntax elaborator. Surface expressions are arrays:
-  # [:name, "x"], [:app, fn, arg], [:lam, "x", domain, body], and
-  # [:pi, "x", domain, body]. Kernel terms remain the tagged arrays in Terms.
+  # [:name, "x"], [:app, fn, arg], [:lam, "x", domain, body],
+  # [:pi, "x", domain, body], and [:let, "x", type_or_nil, value, body].
+  # Kernel terms remain the tagged arrays in Terms.
   class Elaborator
     include Terms
 
@@ -26,7 +27,7 @@ module MiniLean
       @next_meta = 0
       @assignments = {}
       @meta_scopes = {}
-      term, type = elaborate_node(surface, [], [])
+      term, type = elaborate_node(surface, [], [], [])
       unify(type, expected, [], []) if expected
       term = instantiate(term)
       type = instantiate(type)
@@ -47,7 +48,7 @@ module MiniLean
       ["mvar", id]
     end
 
-    def elaborate_node(node, names, types)
+    def elaborate_node(node, names, types, entries)
       raise ElaborationError, "surface expression must be an array" unless node.is_a?(Array)
       case node
       in [:sort, Integer => level] if level >= 0
@@ -65,9 +66,9 @@ module MiniLean
         constant = checker.const(name)
         [constant, checker.infer(constant)]
       in [:app, fn, *args]
-        term, type = elaborate_node(fn, names, types)
+        term, type = elaborate_node(fn, names, types, entries)
         args.each do |arg|
-          context = types.reverse
+          context = entries.reverse
           type = checker.whnf(instantiate(type, context_size: types.length), context)
           unless type.first == "pi"
             raise ElaborationError, "cannot apply a term whose type is not a function"
@@ -79,24 +80,40 @@ module MiniLean
             type = checker.whnf(instantiate(type, context_size: types.length), context)
             raise ElaborationError, "implicit arguments did not expose an explicit parameter" unless type.first == "pi"
           end
-          argument, argument_type = elaborate_node(arg, names, types)
+          argument, argument_type = elaborate_node(arg, names, types, entries)
           unify(argument_type, type[1], names, types)
           term = app(term, argument)
           type = substitute(type[2], argument)
         end
         [term, instantiate(type, context_size: types.length)]
       in [:lam, String => name, domain_surface, body_surface]
-        domain, domain_type = elaborate_node(domain_surface, names, types)
-        checker.universe(domain, types.reverse)
-        body, body_type = elaborate_node(body_surface, [*names, name], [*types, domain])
+        domain, = elaborate_node(domain_surface, names, types, entries)
+        checker.universe(domain, entries.reverse)
+        entry = Context::LocalAssumption.new(domain, name, "default").freeze
+        body, body_type = elaborate_node(body_surface, [*names, name], [*types, domain], [*entries, entry])
         [lam(domain, body, name: name), pi(domain, body_type, name: name)]
       in [:pi, String => name, domain_surface, body_surface]
-        domain, = elaborate_node(domain_surface, names, types)
-        checker.universe(domain, types.reverse)
-        codomain, = elaborate_node(body_surface, [*names, name], [*types, domain])
-        checker.universe(codomain, [domain, *types.reverse])
+        domain, = elaborate_node(domain_surface, names, types, entries)
+        checker.universe(domain, entries.reverse)
+        entry = Context::LocalAssumption.new(domain, name, "default").freeze
+        codomain, = elaborate_node(body_surface, [*names, name], [*types, domain], [*entries, entry])
+        checker.universe(codomain, [entry, *entries.reverse])
         term = pi(domain, codomain, name: name)
-        [term, checker.infer(term, types.reverse)]
+        [term, checker.infer(term, entries.reverse)]
+      in [:let, String => name, type_surface, value_surface, body_surface]
+        value, value_type = elaborate_node(value_surface, names, types, entries)
+        let_type = if type_surface.nil?
+          value_type
+        else
+          declared_type, = elaborate_node(type_surface, names, types, entries)
+          checker.universe(declared_type, entries.reverse)
+          checker.check(value, declared_type, entries.reverse, mismatch_kind: :letTypeMismatch, let_name: name)
+          declared_type
+        end
+        definition = Context::LocalDefinition.new(let_type, value, name).freeze
+        body, body_type = elaborate_node(body_surface, [*names, name], [*types, let_type], [*entries, definition])
+        term = bind(let_type, value, body, name: name)
+        [term, substitute(body_type, value)]
       else
         raise ElaborationError, "unknown surface expression: #{node.first.inspect}"
       end

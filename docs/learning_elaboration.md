@@ -20,6 +20,40 @@ term, type = elaborator.elaborate([:name, "a"])
 
 返り値は `[kernel_term, inferred_type]` です。`expected:` を渡すと、その型に合うか unification で制約し、完了した項を checker に渡して最終確認します。
 
+## 型注釈つき let と型推論つき let
+
+表面 AST は `[:let, name, type_or_nil, value, body]` です。型注釈と値は let の外側の文脈で調べます。本文だけが `name` を見られ、同じ名前がすでにある場合は最も内側の束縛が選ばれます。
+
+```ruby
+surface = [:let, "T", [:sort, 0], [:name, "A"],
+           [:lam, "x", [:name, "T"], [:name, "x"]]]
+term, type = elaborator.elaborate(surface)
+```
+
+```mermaid
+flowchart LR
+  A[外側文脈で注釈と値を検査] --> B{型注釈あり?}
+  B -->|あり| C[値の型を注釈と照合]
+  B -->|nil| D[値から型を推論]
+  C --> E[本文に名前と型と値を追加]
+  D --> E
+  E --> F[本文を名前付きで elaboration]
+  F --> G[本文の型から値を代入]
+  G --> H[kernel let と完成した型]
+```
+
+上の例では本文の型が let 束縛 `T` を参照するため、`T := A` をその型へ代入します。結果の kernel term は `let T : Sort 0 := A; fun (x : T) => x`、返る型は `Π (x : A), A` です。型注釈のない `[:let, "x", nil, value, body]` は値の型を使います。`nil` は推論依頼で、未解決 metavariable を作る穴ではありません。未知名、型でない注釈、注釈と合わない値は拒否されます。
+
+シャドーイングも通常の束縛と同じです。本文の `[:name, "x"]` は最近追加された `x` を参照し、kernel 表現では `var(0)` になります。外側の `x` は `var(1)` です。let の値は新しい束縛の外で検査するので、値から同じ let の名前を参照することはできません。elaborator は本文を調べる間、型だけでなく let の値も局所文脈に保ちます。このため checker は局所名 `A` を定義値 `Nat` まで簡約できます。
+
+```ruby
+surface = [:let, "A", [:sort, 1], [:name, "Nat"],
+           [:let, "x", [:name, "A"], [:nat, 3], [:name, "x"]]]
+term, type = elaborator.elaborate(surface)
+```
+
+外側の let が作る文脈には `A : Sort 1 := Nat` が残ります。内側の注釈 `A` は局所変数 `var(0)` として表し、値 `3 : Nat` との照合時に checker がその定義値へ還元します。内側の `x` の型も let 値 `3` を代入して外側へ戻すため、完成した式の型は `Nat` です。この手順はラムダ binder の下でも同じです。
+
 ## 暗黙引数を推論する流れ
 
 次の `identity` は最初の引数を `:implicit` にしています。2 番目の引数 `x` の型から、最初の型引数 `A` を推論できます。

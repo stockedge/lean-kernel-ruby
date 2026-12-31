@@ -40,7 +40,7 @@ private def decodeName (json : Json) : Except String Name := do
     | "num" => return Name.num parent (← value.getNat?)
     | _ => throw s!"unsupported name component {kind}"
 
-private partial def decodeExpr (json : Json) : Except String Expr := do
+private partial def decodeExpr (json : Json) (boundDepth : Nat := 0) : Except String Expr := do
   let fields ← json.getArr?
   let tagJson ← fieldAt fields 0
   let tag ← tagJson.getStr?
@@ -64,12 +64,14 @@ private partial def decodeExpr (json : Json) : Except String Expr := do
   | "var" =>
       exactFields fields.size 2 tag
       let indexJson ← fieldAt fields 1
-      return mkBVar (← indexJson.getNat?)
+      let index ← indexJson.getNat?
+      if index >= boundDepth then throw s!"loose variable index {index} at binder depth {boundDepth}"
+      return mkBVar index
   | "app" =>
       exactFields fields.size 3 tag
       let functionJson ← fieldAt fields 1
       let argumentJson ← fieldAt fields 2
-      return mkApp (← decodeExpr functionJson) (← decodeExpr argumentJson)
+      return mkApp (← decodeExpr functionJson boundDepth) (← decodeExpr argumentJson boundDepth)
   | "lam" | "pi" =>
       if fields.size != 3 && fields.size != 5 then throw s!"{tag} expects exactly 3 or 5 fields"
       let domainJson ← fieldAt fields 1
@@ -80,10 +82,23 @@ private partial def decodeExpr (json : Json) : Except String Expr := do
       let info ← match fields[4]? with
         | some value => do binderInfoOf (← value.getStr?)
         | none => pure BinderInfo.default
-      let domain ← decodeExpr domainJson
-      let body ← decodeExpr bodyJson
+      let domain ← decodeExpr domainJson boundDepth
+      let body ← decodeExpr bodyJson (boundDepth + 1)
       if tag == "lam" then return mkLambda name info domain body
       else return mkForall name info domain body
+  | "let" =>
+      exactFields fields.size 6 tag
+      let typeJson ← fieldAt fields 1
+      let valueJson ← fieldAt fields 2
+      let bodyJson ← fieldAt fields 3
+      let nameJson ← fieldAt fields 4
+      let nondepJson ← fieldAt fields 5
+      let name ← decodeName nameJson
+      let nondep ← nondepJson.getBool?
+      let type ← decodeExpr typeJson boundDepth
+      let value ← decodeExpr valueJson boundDepth
+      let body ← decodeExpr bodyJson (boundDepth + 1)
+      return mkLet name type value body nondep
   | _ => .error s!"unsupported expression tag {tag}"
 
 private def response (id : Json) (ok : Bool) (message : String) : Json :=

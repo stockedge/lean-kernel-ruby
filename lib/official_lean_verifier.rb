@@ -96,7 +96,7 @@ module MiniLean
        entry.key?(:type) ? entry.fetch(:type) : entry.fetch("type")]
     end
 
-    def encode_term(term, depth = 0)
+    def encode_term(term, depth = 0, bound_depth = 0)
       raise ArgumentError, "term nesting exceeds 512" if depth > 512
       raise ArgumentError, "term must be an array" unless term.is_a?(Array)
       tag = term.first
@@ -104,6 +104,7 @@ module MiniLean
       when "sort", "nat", "var"
         exact_arity!(term, 2, tag)
         natural!(term[1], "#{tag} value")
+        raise ArgumentError, "loose variable index #{term[1]} at binder depth #{bound_depth}" if tag == "var" && term[1] >= bound_depth
         [tag, term[1]]
       when "const"
         exact_arity!(term, 3, tag)
@@ -113,12 +114,12 @@ module MiniLean
         [tag, encode_name(term[1]), levels]
       when "app"
         exact_arity!(term, 3, tag)
-        [tag, encode_term(term[1], depth + 1), encode_term(term[2], depth + 1)]
+        [tag, encode_term(term[1], depth + 1, bound_depth), encode_term(term[2], depth + 1, bound_depth)]
       when "lam", "pi"
         unless term.length == 3 || term.length == 5
           raise ArgumentError, "#{tag} expects 3 or 5 fields"
         end
-        base = [tag, encode_term(term[1], depth + 1), encode_term(term[2], depth + 1)]
+        base = [tag, encode_term(term[1], depth + 1, bound_depth), encode_term(term[2], depth + 1, bound_depth + 1)]
         if term.length == 3
           base
         else
@@ -126,6 +127,16 @@ module MiniLean
           raise ArgumentError, "invalid binder info" unless Terms::BINDER_INFO.include?(info)
           [*base, encode_name(term[3]), info]
         end
+      when "let"
+        unless (4..6).cover?(term.length)
+          raise ArgumentError, "let expects 4, 5, or 6 fields"
+        end
+        name = term.length >= 5 ? term[4] : Names::StructuredName.anonymous
+        nondep = term.length == 6 ? term[5] : false
+        raise ArgumentError, "let nondep flag must be Boolean" unless nondep == true || nondep == false
+        [tag, encode_term(term[1], depth + 1, bound_depth),
+         encode_term(term[2], depth + 1, bound_depth),
+         encode_term(term[3], depth + 1, bound_depth + 1), encode_name(name), nondep]
       else
         raise ArgumentError, "unsupported expression tag #{tag.inspect}"
       end

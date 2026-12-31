@@ -17,8 +17,9 @@ flowchart LR
   I -->|#reduce| K[サポート項を再帰的に正規化]
   I -->|#whnf| L[弱頭正規形を表示]
   I -->|#verify| M[term と type を JSON 化]
-  M --> N[公式 Lean 4.37.1 が kernel check]
-  N --> O[受理 / 拒否 / Lean 不在]
+  M --> N[タグを Expr に復元し scope を検査]
+  N --> O[公式 Lean 4.37.1 が kernel check]
+  O --> P[受理 / 拒否 / Lean 不在]
 ```
 
 ## 動かす
@@ -40,14 +41,17 @@ Get-Content examples/elaboration_transcript.in -Raw | ruby examples/learning_rep
 ## 受け付ける構文
 
 - `fun (x : A) => body`
+- `fun (x : A) (y : B) => body` (複数 binder; 後の domain から前の binder を参照できます)
 - `forall (x : A), B`
-- `A -> B` (右結合し、匿名 Π 型になる)
+- `A -> B`、`A → B` (右結合し、匿名 Π 型になる)
+- `let x : A := value; body` と型注釈を省いた `let x := value; body`
 - 関数適用 `f x y` と括弧 `(f x)`
 - 非負の自然数リテラル `0`, `42`
 - `Type` は `Sort 1`、`Prop` は `Sort 0`
+- `forall` / `∀`、`=>` / `⇒` / `↦` も対応する binder 記号として使えます
 - コマンド `#check expression`, `#reduce expression`, `#whnf expression`, `#verify expression`
 
-識別子は ASCII の英字または `_` で始まり、その後に英数字、`_`、`'`、`.` を続けられます。段落をまたぐ binder、Unicode 識別子、let、match、notation はありません。`#reduce` はこの教材が扱う項の範囲で、関数適用と binder の中も再帰して正規化します。`#whnf` は checker の weak-head normal form を表示し、ラムダ本体や未適用引数の中には入りません。どちらも kernel checker の還元規則を利用します。
+識別子は ASCII の英字または `_` で始まり、その後に英数字、`_`、`'`、`.` を続けられます。Unicode の論理記号は一部対応していますが、Unicode 識別子、`match`、一般の notation はありません。`#reduce` はこの教材が扱う項の範囲で、関数適用と binder の中も再帰して正規化します。`#whnf` は checker の weak-head normal form を表示し、ラムダ本体や未適用引数の中には入りません。どちらも kernel checker の還元規則を利用します。
 
 Parser API:
 
@@ -65,11 +69,26 @@ term, type = MiniLean::Elaborator.new(checker).elaborate(surface)
 official Lean verification: accepted (...)
 #verify 5
 official Lean verification: accepted (...)
+#verify let A := Nat; let x : A := 3; x
+official Lean verification: accepted (...)
 ```
 
 Ruby API は `MiniLean::OfficialLeanVerifier.new.verify(term: term, type: type)` です。`Lean 4.37.1` が PATH にない、または別バージョンなら `:unavailable` を返して REPL を継続します。`lean_command:` で実行ファイル名を指定できます。
 
-Bridge はタグごとに配列の長さと値の型を厳密に調べます。`sort` / `nat` / `var` は2要素、`const` / `app` は3要素、`lam` / `pi` は3要素か binder name と info を加えた5要素です。末尾に無視される値を付けたり、自然数の場所へ文字列を渡したりした term は、Lean を起動する前に `:rejected` になります。Lean 側も同じ arity を再検証し、渡された型の推論結果が Sort であることを確認してから、項の inferred type と比較します。
+Bridge はタグごとに配列の長さと値の型を厳密に調べます。`sort` / `nat` / `var` は2要素、`const` / `app` は3要素、`lam` / `pi` は3要素か binder name と info を加えた5要素、`let` は型・値・本体・名前・`nondep` の6要素です。短い Ruby let tuple は bridge が名前と `false` を補って正規形へ変換します。末尾に無視される値を付けたり、自然数の場所へ文字列を渡したりした term は、Lean を起動する前に `:rejected` になります。Lean 側も arity を再検証し、渡された型の推論結果が Sort であることを確認してから、項の inferred type と比較します。
+
+Binder scope は両側で検査します。`var(0)` は直近の binder、`var(1)` はその一つ外側を指します。Π / λ / let の本体に入るときだけ有効な深さが一つ増え、ドメイン・let の値は外側の深さのままです。範囲外の index は Lean へ送る前に拒否します。入れ子 let では、各値をその let より外側の scope で検査し、本体だけで新しい名前を有効にします。
+
+```text
+let A : Type := Nat;       -- A の値 Nat は外側の scope
+  let x : A := 3;          -- x の型 A は A の scope
+    x                      -- 本体では x が var(0)、A が var(1)
+
+Π / λ / let の binder
+├─ domain, let value : 現在の深さ
+└─ body               : 深さ + 1
+   └─ var(i) は i < 深さ のときだけ有効
+```
 
 名前は表示文字列へ平坦化せず、`{"components": [["str", "Nat"], ["num", 2]]}` のようなタグ付き成分列で渡します。`StructuredName` はその成分列をそのまま保ちます。String 名は canonical wire 表記なら成分として読むため、`"a.b"` は2つの文字列成分、`"2"` は数値成分、`"«2»"` は数字文字列の成分になります。`"_"` は文字列の `_` 成分で、匿名名の空成分列とは別です。`"a..b"` のような非canonical表示は一つの文字列成分として保持します。リテラルの `[anonymous]` 成分には `StructuredName.str(StructuredName.anonymous, "[anonymous]")` を使います。
 
@@ -86,7 +105,7 @@ end
 # 入力: #check @identity(Nat)
 ```
 
-Callback は surface AST を返します。`[:name, "x"]`, `[:nat, n]`, `[:sort, level]`, `[:app, ...]`, `[:lam, ...]`, `[:pi, ...]` のみが有効です。未知の macro、引数個数違い、不正 AST はエラーになります。一般の Ruby DSL や文字列評価はありません。
+Callback は surface AST を返します。`[:name, "x"]`, `[:nat, n]`, `[:sort, level]`, `[:app, ...]`, `[:lam, ...]`, `[:pi, ...]`, `[:let, name, type_or_nil, value, body]` が有効です。未知の macro、引数個数違い、不正 AST はエラーになります。一般の Ruby DSL や文字列評価はありません。
 
 ## 練習
 

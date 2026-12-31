@@ -8,6 +8,12 @@ module MiniLean
     Token = Struct.new(:kind, :text, :offset)
 
     def parse(source)
+      raise ParseError, "expected a String source" unless source.is_a?(String)
+      begin
+        source = source.encode(Encoding::UTF_8)
+      rescue EncodingError
+        raise ParseError, "source cannot be converted to UTF-8"
+      end
       @tokens = tokenize(source)
       @position = 0
       expression = if peek("@")
@@ -27,16 +33,19 @@ module MiniLean
       while offset < source.length
         if (match = /\A\s+/.match(source[offset..]))
           offset += match[0].length
-        elsif (match = /\A(?:->|=>)/.match(source[offset..]))
+        elsif (match = /\A(?::=|->|=>|→|⇒|↦)/.match(source[offset..]))
           tokens << Token.new(:symbol, match[0], offset)
           offset += match[0].length
+        elsif source[offset] == "∀"
+          tokens << Token.new(:symbol, "∀", offset)
+          offset += 1
         elsif (match = /\A[0-9]+/.match(source[offset..]))
           tokens << Token.new(:number, match[0], offset)
           offset += match[0].length
         elsif (match = /\A[A-Za-z_][A-Za-z0-9_'.]*/.match(source[offset..]))
           tokens << Token.new(:name, match[0], offset)
           offset += match[0].length
-        elsif "() :,.@".include?(source[offset])
+        elsif "() :,.@;".include?(source[offset])
           tokens << Token.new(:symbol, source[offset], offset)
           offset += 1
         else
@@ -48,11 +57,48 @@ module MiniLean
     end
 
     def parse_arrow
+      return parse_let if peek("let")
+      return parse_lambda if peek("fun")
+      return parse_forall if peek("forall") || peek("∀")
+
       left = parse_application
-      return left unless consume("->")
+      return left unless consume("->") || consume("→")
 
       right = parse_arrow
       [:pi, "_", left, right]
+    end
+
+    def parse_lambda
+      expect("fun")
+      binders = []
+      binders << parse_binder while peek("(")
+      fail_at("expected at least one binder") if binders.empty?
+      fail_at("expected => or ↦, found #{current.text.inspect}") unless consume("=>") || consume("⇒") || consume("↦")
+      body = parse_arrow
+      binders.reverse_each { |name, domain| body = [:lam, name, domain, body] }
+      body
+    end
+
+    def parse_forall
+      advance
+      binders = []
+      binders << parse_binder while peek("(")
+      fail_at("expected at least one binder") if binders.empty?
+      expect(",")
+      body = parse_arrow
+      binders.reverse_each { |name, domain| body = [:pi, name, domain, body] }
+      body
+    end
+
+    def parse_let
+      expect("let")
+      name = expect_kind(:name).text
+      type = consume(":") ? parse_arrow : nil
+      expect(":=")
+      value = parse_arrow
+      expect(";")
+      body = parse_arrow
+      [:let, name, type, value, body]
     end
 
     def parse_application
@@ -69,16 +115,6 @@ module MiniLean
         expression = parse_arrow
         expect(")")
         expression
-      elsif peek("fun")
-        advance
-        name, domain = parse_binder
-        expect("=>")
-        [:lam, name, domain, parse_arrow]
-      elsif peek("forall")
-        advance
-        name, domain = parse_binder
-        expect(",")
-        [:pi, name, domain, parse_arrow]
       elsif current.kind == :number
         [:nat, advance.text.to_i]
       elsif current.kind == :name
@@ -176,6 +212,9 @@ module MiniLean
       when :nat then node.length == 2 && node[1].is_a?(Integer) && node[1] >= 0
       when :app then node.length >= 3 && node.drop(1).all? { |child| valid_surface?(child) }
       when :lam, :pi then node.length == 4 && node[1].is_a?(String) && valid_surface?(node[2]) && valid_surface?(node[3])
+      when :let
+        node.length == 5 && node[1].is_a?(String) && (node[2].nil? || valid_surface?(node[2])) &&
+          valid_surface?(node[3]) && valid_surface?(node[4])
       else false
       end
     end
