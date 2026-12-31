@@ -139,15 +139,15 @@ class ModuleReplay
     within = ->(path) { path == root || path.start_with?(root + File::SEPARATOR) }
     raise "replay output escapes this checkout" unless within.call(output)
 
-    source_real = File.realpath(source)
-    if source_real == output || source_real.start_with?(output + File::SEPARATOR)
-      raise "replay output would contain the source export"
-    end
-
     ancestor = output
     ancestor = File.dirname(ancestor) until File.exist?(ancestor) || File.symlink?(ancestor)
     raise "replay output parent escapes this checkout" unless within.call(File.realpath(ancestor))
     raise "replay output directory escapes this checkout" if File.exist?(output) && !within.call(File.realpath(output))
+    output_real = File.exist?(output) ? File.realpath(output) : output
+    source_real = File.realpath(source)
+    if source_real == output_real || source_real.start_with?(output_real + File::SEPARATOR)
+      raise "replay output would contain the source export"
+    end
     output
   end
 
