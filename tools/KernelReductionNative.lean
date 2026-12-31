@@ -11,6 +11,9 @@ opaque nativeWhnfCore (env : @& Kernel.Environment) (term expected : @& Expr)
 opaque nativeUnfold (env : @& Kernel.Environment) (term expected : @& Expr)
     (expectedSome : UInt8) : UInt8
 
+@[extern "lean_ruby_defeq"]
+opaque nativeDefEq (env : @& Kernel.Environment) (left right : @& Expr) : UInt8
+
 private def coreRow (env : Kernel.Environment) (label : String) (term expected : Expr)
     (cheapRec cheapProj : Bool := false) : IO Unit :=
   IO.println s!"REDAPI core-{label} {nativeWhnfCore env term expected (if cheapRec then 1 else 0) (if cheapProj then 1 else 0)}"
@@ -18,6 +21,9 @@ private def coreRow (env : Kernel.Environment) (label : String) (term expected :
 private def unfoldRow (env : Kernel.Environment) (label : String) (term expected : Expr)
     (expectedSome : Bool) : IO Unit :=
   IO.println s!"REDAPI unfold-{label} {nativeUnfold env term expected (if expectedSome then 1 else 0)}"
+
+private def defeqRow (env : Kernel.Environment) (label : String) (left right : Expr) : IO Unit :=
+    IO.println s!"DEFEQAPI {label} {nativeDefEq env left right}"
 
 unsafe def main : IO Unit := do
   initSearchPath (← findSysroot)
@@ -50,6 +56,17 @@ unsafe def main : IO Unit := do
   coreRow kenv "proj-cheap-rec" projection five true false
   coreRow kenv "proj-cheap-proj" projection projection false true
   coreRow kenv "proj-both-cheap" projection projection true true
+
+  let projection2 := mkProj ``ApiBox 0 (mkConst ``apiBoxAlias2)
+  let pairProjection := mkProj ``ApiPair 0 (mkConst ``apiPairAlias)
+  let pairRightProjection := mkProj ``ApiPair 1 (mkConst ``apiPairAlias)
+  defeqRow kenv "projection-alias-field" projection five
+  defeqRow kenv "projection-alias-constructor" projection literalProjection
+  defeqRow kenv "projection-two-aliases" projection projection2
+  defeqRow kenv "projection-alias-wrong-field" projection (mkApp (mkConst ``Nat.succ) five)
+  defeqRow kenv "projection-pair-first" pairProjection zero
+  defeqRow kenv "projection-pair-second" pairRightProjection one
+  defeqRow kenv "projection-pair-distinct" pairProjection pairRightProjection
 
   unfoldRow kenv "definition" alias (mkConst ``Nat.zero) true
   unfoldRow kenv "application" idCall (mkApp idBody five) true

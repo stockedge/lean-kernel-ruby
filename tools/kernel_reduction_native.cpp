@@ -36,3 +36,16 @@ extern "C" uint8_t lean_ruby_reduction_unfold(
         return 253;
     }
 }
+
+extern "C" uint8_t lean_ruby_defeq(
+    b_lean_obj_arg env_obj, b_lean_obj_arg left_obj, b_lean_obj_arg right_obj) {
+    try {
+        lean::environment env(env_obj, true);
+        lean::type_checker checker(env);
+        return checker.is_def_eq(lean::expr(left_obj, true), lean::expr(right_obj, true)) ? 1 : 2;
+    } catch (lean::kernel_exception const &) {
+        return 0;
+    } catch (...) {
+        return 253;
+    }
+}

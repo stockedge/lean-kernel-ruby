@@ -170,6 +170,23 @@ class DeltaTest < Minitest::Test
     assert @k.equal_terms?(term, @call)
   end
 
+  def test_lazy_delta_compares_alias_and_constructor_projections_in_both_directions
+    box = const("LazyDeltaBox")
+    @k.inductive({ "LazyDeltaBox" => [sort(1), { "LazyDeltaBox.mk" => pi(@n, box) }] })
+    value = app(const("LazyDeltaBox.mk"), app(const("Nat.succ"), const("Nat.zero")))
+    @k.definition("lazyDeltaBoxA", box, value, hint: 1)
+    @k.definition("lazyDeltaBoxB", box, value, hint: 2)
+    from_a = proj("LazyDeltaBox", 0, const("lazyDeltaBoxA"))
+    from_b = proj("LazyDeltaBox", 0, const("lazyDeltaBoxB"))
+    direct = proj("LazyDeltaBox", 0, value)
+    field = app(const("Nat.succ"), const("Nat.zero"))
+
+    [[from_a, field], [field, from_a], [from_a, direct], [direct, from_b], [from_a, from_b]].each do |left, right|
+      assert @k.kernel_is_def_eq?(left, right), "alias/constructor projection comparison"
+    end
+    refute @k.kernel_is_def_eq?(from_a, const("Nat.zero"))
+  end
+
   def test_failed_argument_comparison_is_not_inequality
     ignore = @k.declare("ignore", @fn, lam(@n, nat(7)))
     assert @k.equal_terms?(app(ignore, nat(2)), app(ignore, nat(3)))

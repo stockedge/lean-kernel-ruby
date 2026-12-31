@@ -38,6 +38,13 @@ module KernelReductionApiProbe
     checker.definition("apiOnAlias", const("ApiBit"), const("ApiBit.on"))
     checker.inductive({ "ApiBox" => [sort(1), { "ApiBox.mk" => pi(nat_type, const("ApiBox")) }] })
     checker.definition("apiBoxAlias", const("ApiBox"), app(const("ApiBox.mk"), five))
+    checker.definition("apiBoxAlias2", const("ApiBox"), app(const("ApiBox.mk"), five))
+    checker.inductive({ "ApiPair" => [sort(1), {
+      "ApiPair.mk" => pi(nat_type, pi(nat_type, const("ApiPair")))
+    }] })
+    checker.definition("apiPairAlias", const("ApiPair"),
+                       app(const("ApiPair.mk"), const("Nat.zero"),
+                           app(const("Nat.succ"), const("Nat.zero"))))
     checker.definition("apiIdNat", pi(nat_type, nat_type), lam(nat_type, var(0)))
     checker.polymorphic("apiUniverseSort", [:u], sort([:succ, :u]), sort(:u))
 
@@ -64,6 +71,21 @@ module KernelReductionApiProbe
     rows << "REDAPI core-proj-cheap-proj #{result_code(checker.kernel_whnf_core(projection, cheap_proj: true), projection)}"
     rows << "REDAPI core-proj-both-cheap #{result_code(checker.kernel_whnf_core(projection, cheap_rec: true, cheap_proj: true), projection)}"
 
+    projection2 = proj("ApiBox", 0, const("apiBoxAlias2"))
+    pair_projection = proj("ApiPair", 0, const("apiPairAlias"))
+    pair_right_projection = proj("ApiPair", 1, const("apiPairAlias"))
+    defeq = lambda do |label, left, right|
+      rows << "DEFEQAPI #{label} #{checker.kernel_is_def_eq?(left, right) ? 1 : 2}"
+    end
+    defeq.call("projection-alias-field", projection, five)
+    defeq.call("projection-alias-constructor", projection,
+               proj("ApiBox", 0, app(const("ApiBox.mk"), five)))
+    defeq.call("projection-two-aliases", projection, projection2)
+    defeq.call("projection-alias-wrong-field", projection, app(const("Nat.succ"), five))
+    defeq.call("projection-pair-first", pair_projection, const("Nat.zero"))
+    defeq.call("projection-pair-second", pair_right_projection, app(const("Nat.succ"), const("Nat.zero")))
+    defeq.call("projection-pair-distinct", pair_projection, pair_right_projection)
+
     rows << "REDAPI unfold-definition #{unfold_code(checker, alias_const, const("Nat.zero"))}"
     rows << "REDAPI unfold-application #{unfold_code(checker, id_call, app(id_body, five))}"
     rows << "REDAPI unfold-no-value #{unfold_code(checker, const("Nat"), nil)}"
@@ -86,14 +108,35 @@ module KernelReductionApiProbe
     rows
   end
 
+  def native_defeq_rows(binary)
+    prefix = File.join(ENV.fetch("LEAN_PREFIX", ""), "lib", "lean")
+    if prefix == File.join("", "lib", "lean")
+      output, status = Open3.capture2("lean", "--print-prefix")
+      raise "cannot locate Lean toolchain" unless status.success?
+      prefix = File.join(output.strip, "lib", "lean")
+    end
+    search_path = [prefix, File.expand_path("../tmp", __dir__)].join(File::PATH_SEPARATOR)
+    output, status = Open3.capture2e({ "LEAN_PATH" => search_path }, binary)
+    raise "native kernel reduction probe failed: #{output}" unless status.success?
+    rows = output.lines.grep(/^DEFEQAPI /).map(&:strip)
+    raise "native defeq probe output is incomplete: #{output}" unless rows.size == 7
+    raise "native defeq probe had an exception: #{output}" unless rows.none? { |row| row.end_with?(" 0") }
+    rows
+  end
+
   def compare!(binary: ENV.fetch("LEAN_KERNEL_REDUCTION_NATIVE", File.expand_path("../tmp/kernel_reduction_native.exe", __dir__)))
     raise "build tools/build_kernel_reduction_native.ps1 first" unless File.file?(binary)
 
     official = native_rows(binary)
     ruby = ruby_rows
-    raise "Lean type_checker / Ruby reduction mismatch: native=#{official.inspect} Ruby=#{ruby.inspect}" unless official == ruby
+    ruby_reduction = ruby.grep(/^REDAPI /)
+    raise "Lean type_checker / Ruby reduction mismatch: native=#{official.inspect} Ruby=#{ruby_reduction.inspect}" unless official == ruby_reduction
 
-    puts "Lean 4.37.1 type_checker WHNF core / unfold matched Ruby in #{official.length} cases"
+    official_defeq = native_defeq_rows(binary)
+    ruby_defeq = ruby.grep(/^DEFEQAPI /)
+    raise "Lean type_checker / Ruby defeq mismatch: native=#{official_defeq.inspect} Ruby=#{ruby_defeq.inspect}" unless official_defeq == ruby_defeq
+
+    puts "Lean 4.37.1 type_checker WHNF core / unfold matched Ruby in #{official.length} cases; lazy-delta projection defeq matched in #{official_defeq.length} cases"
     true
   end
 end
