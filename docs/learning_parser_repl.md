@@ -13,11 +13,14 @@ ruby test/learning_repl_test.rb
 #check fun (x : Nat) => x
 #reduce 12
 #whnf (fun (x : Nat) => x) 9
+#trace (fun (x : Nat) => x) 9
 ```
 
 parser は `fun (x : A) => body`、`forall (x : A), body`、`A -> B`、関数適用、名前、自然数、`Type` / `Prop` を扱います。`#check` は parse → macro 展開 → elaboration → checker の順に処理します。
 
 `#whnf` は checker の弱頭正規形 (`whnf`) を表示します。関数の頭部を簡約し、ラムダ本体や簡約に不要な引数の中までは進みません。`#reduce` は同じ checker の WHNF を使いながら、教材で扱う項の範囲で関数適用の関数・引数と Pi / lambda の domain・body にも再帰して正規化します。たとえば `#whnf (fun (x : Nat) => x) 9` は `9` になりますが、未適用ラムダの中に簡約可能な項を置くと `#reduce` はその本体まで処理し、`#whnf` はその位置に止まります。`#reduce` は Lean 全体の normalizer を実装したものではありません。
+
+`#trace expression` は `#check` と同じ surface syntax と macro 展開、elaboration を通し、その項の型推論と `whnf` の実行を記録します。項・型・簡約結果・日本語の実行木を表示し、戻り値には再利用できる `{ term:, type:, whnf:, events: }` Hash も含めます。通常のコマンドは trace を有効にしません。
 
 入力エラーは表示され、次の行へ進みます。構文とコマンドの詳しい範囲、macro の制限、練習問題は[日本語 REPL ガイド](learning_repl_ja.md)を参照してください。
 

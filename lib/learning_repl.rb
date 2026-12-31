@@ -43,6 +43,19 @@ module MiniLean
         reduced = checker.whnf(term)
         emit("whnf: #{reduced.inspect}")
         [:whnf, reduced]
+      when /\A#trace\s+(.+)\z/m
+        surface = macros.expand(@parser.parse(Regexp.last_match(1)))
+        result = nil
+        checker.with_learning_trace do |trace|
+          term, type = @elaborator.elaborate(surface)
+          reduced = checker.whnf(term)
+          result = { term: term, type: type, whnf: reduced, events: trace.events.dup.freeze }.freeze
+          emit("項: #{term.inspect}")
+          emit("型: #{type.inspect}")
+          emit("弱頭簡約結果: #{reduced.inspect}")
+          emit(trace.render_japanese)
+        end
+        [:trace, result]
       when /\A#verify\s+(.+)\z/m
         surface = macros.expand(@parser.parse(Regexp.last_match(1)))
         term, type = @elaborator.elaborate(surface)
@@ -50,7 +63,7 @@ module MiniLean
         emit("official Lean verification: #{result.status} (#{result.message})")
         [:verify, result.status, result.message]
       else
-        raise LeanSyntaxParser::ParseError, "expected #check, #reduce, #whnf, or #verify command"
+        raise LeanSyntaxParser::ParseError, "expected #check, #reduce, #whnf, #trace, or #verify command"
       end
     rescue Error, LeanSyntaxParser::ParseError, ArgumentError => error
       emit("error: #{error.message}")
