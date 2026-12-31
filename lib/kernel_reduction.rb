@@ -18,7 +18,11 @@ module MiniLean
     def whnf_full_loop(term, ctx)
       seen = nil
       loop do
+        before_core = term
         term = core_step(term, ctx)
+        if @learning_trace && !before_core.equal?(term)
+          @learning_trace.step("カーネルの頭部簡約", before_core, term)
+        end
         head, args = spine(term)
         return term unless head.first == "const"
         value = if @lean_nat
@@ -26,10 +30,16 @@ module MiniLean
                 elsif head[2].empty?
                   primitive(head[1], args, ctx)
                 end
-        return value if value
+        if value
+          @learning_trace&.step("リテラル・プリミティブ", term, value)
+          return value
+        end
         if textbook_addition_call?(head, args)
           step = reduce_add(*args, ctx)
-          return step if step
+          if step
+            @learning_trace&.step("Nat の加算", term, step)
+            return step
+          end
         end
         return term unless priority(head)
         # 有限heartbeatがある検査では、循環判定より公式と同じ上限到達を先に返す。
@@ -38,7 +48,9 @@ module MiniLean
           seen ||= {}
           check_unfold_cycle(seen, @comparisons.syntax_id(term))
         end
-        term = app(lookup(head, body: true), *args)
+        unfolded = app(lookup(head, body: true), *args)
+        @learning_trace&.step("定義の展開 (δ)", term, unfolded)
+        term = unfolded
         @budget&.tick
       end
     end

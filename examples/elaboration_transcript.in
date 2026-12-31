@@ -1,0 +1,9 @@
+#check fun (A : Type) => fun (x : A) => x
+#check forall (A : Type), A -> A
+#check 7
+#reduce 7
+#reduce (fun (x : Nat) => x) 9
+#whnf (fun (x : Nat) => x) 9
+#check fun (x : Nat) x
+#check 2
+#check @identity(Nat)

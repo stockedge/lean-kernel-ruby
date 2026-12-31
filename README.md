@@ -5,7 +5,11 @@ Ruby の配列とパターンマッチで、証明項を検査する仕組みを
 
 証明の検査には `theorem` または [add_decl_core(:theorem, ...)](lib/declaration.rb) を使ってください。[検査を省略する API](lib/trusted_import.rb) は入力を信頼するため、誤った証明も登録できます。
 
+新しい教材を順番に試す場合は [学習ロードマップ](docs/learning_path.md) から始めてください。trace、tactic、elaboration、parser / REPL と小さな実験をまとめています。
+
 空の環境から宣言を検査する場合は `MiniLean::Checker.new` を使います。
+[Ruby tactic DSL](docs/ruby_tactics.md) では `intro` / `assumption` と利用者 tactic で証明項を組み立て、最後に Ruby checker と公式 Lean の両方で再検査します。
+[別 checker で証明無関係性を試す実験](docs/proof_irrelevance_experiment.md) では標準の比較規則を変えず、証明比較だけを無効にした派生 checker と公式 Lean の観察を並べます。
 [宣言検査から公式モジュールの再検査まで](docs/replay_path.md) では、`add_decl_core`、`infer`、`whnf`、
 定義的等価性、`Budget`、`ModuleReplay` がつながる場所を図で追います。
 [既存 export から宣言を再検査](docs/replay_existing_export.md) では `ModuleExport.read` を使い、export を作り直さずに `--only` の選択範囲か `--all` の artifact 全体を照合する方法を説明します。

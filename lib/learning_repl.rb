@@ -1,0 +1,87 @@
+# frozen_string_literal: true
+
+require_relative "lean_syntax_parser"
+require_relative "elaboration"
+require_relative "prelude"
+
+module MiniLean
+  class LearningRepl
+    def initialize(checker: Prelude.new, output: $stdout)
+      @checker = checker
+      @elaborator = Elaborator.new(checker)
+      @parser = LeanSyntaxParser.new
+      @macros = SurfaceMacros.new
+      @output = output
+    end
+
+    attr_reader :checker, :macros
+
+    def register_macro(name, arity:, &block) = macros.register(name, arity: arity, &block)
+
+    # Returns the line result for embedding; errors are rendered and the session continues.
+    def process_line(line)
+      source = line.strip
+      return nil if source.empty? || source.start_with?("--")
+
+      case source
+      when /\A#check\s+(.+)\z/m
+        surface = macros.expand(@parser.parse(Regexp.last_match(1)))
+        term, type = @elaborator.elaborate(surface)
+        emit("#{term.inspect} : #{type.inspect}")
+        [:check, term, type]
+      when /\A#reduce\s+(.+)\z/m
+        surface = macros.expand(@parser.parse(Regexp.last_match(1)))
+        term, = @elaborator.elaborate(surface)
+        reduced = normalize(term)
+        emit("normal form: #{reduced.inspect}")
+        [:reduce, reduced]
+      when /\A#whnf\s+(.+)\z/m
+        surface = macros.expand(@parser.parse(Regexp.last_match(1)))
+        term, = @elaborator.elaborate(surface)
+        reduced = checker.whnf(term)
+        emit("whnf: #{reduced.inspect}")
+        [:whnf, reduced]
+      else
+        raise LeanSyntaxParser::ParseError, "expected #check, #reduce, or #whnf command"
+      end
+    rescue Error, LeanSyntaxParser::ParseError, ArgumentError => error
+      emit("error: #{error.message}")
+      [:error, error.message]
+    end
+
+    def run(input: $stdin, prompt: true)
+      loop do
+        if prompt
+          @output.print("lean> ")
+          @output.flush
+        end
+        line = input.gets
+        break unless line
+        process_line(line)
+      end
+    end
+
+    private
+
+    def normalize(term, context = [])
+      loop do
+        head = checker.whnf(term, context)
+        case head
+        in ["lam" | "pi", domain, body, *metadata]
+          return [head[0], normalize(domain, context), normalize(body, [domain, *context]), *metadata]
+        in ["app", function, argument]
+          function = normalize(function, context)
+          argument = normalize(argument, context)
+          rebuilt = ["app", function, argument]
+          reduced = checker.whnf(rebuilt, context)
+          return rebuilt if reduced == rebuilt
+          term = reduced
+        else
+          return head
+        end
+      end
+    end
+
+    def emit(text) = @output.puts(text)
+  end
+end

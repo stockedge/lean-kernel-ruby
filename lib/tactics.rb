@@ -1,0 +1,174 @@
+# frozen_string_literal: true
+
+require_relative "checker"
+
+module MiniLean
+  module Tactics
+    class Error < StandardError; end
+
+    Hypothesis = Data.define(:name, :type, :term)
+
+    class Goal
+      attr_reader :type, :hypotheses
+
+      def initialize(type, hypotheses)
+        @type = freeze_copy(type)
+        @hypotheses = hypotheses.map do |hypothesis|
+          Hypothesis.new(hypothesis.name, freeze_copy(hypothesis.type), freeze_copy(hypothesis.term))
+        end.freeze
+        freeze
+      end
+
+      def hypothesis(name)
+        key = name.to_s
+        hypotheses.find { |hypothesis| hypothesis.name == key }&.term ||
+          raise(Error, "no hypothesis named #{key.inspect}")
+      end
+
+      private
+
+      def freeze_copy(value)
+        case value
+        when Array then value.map { |item| freeze_copy(item) }.freeze
+        when Hash then value.to_h { |key, item| [freeze_copy(key), freeze_copy(item)] }.freeze
+        when String then value.dup.freeze
+        else value
+        end
+      end
+    end
+
+    # Tactics only build expressions. Proof#run closes introduced binders and
+    # asks the kernel checker to verify the complete term before returning it.
+    class Proof
+      include Terms
+
+      attr_reader :term
+
+      def initialize(checker, goal, tactics: Registry.default)
+        raise ArgumentError, "expected a MiniLean::Checker" unless checker.is_a?(Checker)
+        raise ArgumentError, "expected a tactic registry" unless tactics.is_a?(Registry)
+
+        @checker = checker
+        @target = goal
+        @goal_type = goal
+        @registry = tactics
+        @introduced = []
+        @hypotheses = []
+        @solution = nil
+        @ran = false
+      end
+
+      def run(&script)
+        raise Error, "proof script has already run" if @ran
+        raise ArgumentError, "expected a proof script block" unless script
+
+        instance_exec(&script)
+        raise Error, "proof script left a goal unsolved" unless @solution
+
+        candidate = close(@introduced, @solution, "lam")
+        @checker.check(candidate, @target)
+        @term = candidate
+        @ran = true
+        candidate
+      end
+
+      def intro(name = nil)
+        apply(:intro, name)
+      end
+
+      def assumption
+        apply(:assumption)
+      end
+
+      def user(tactic = nil, &block)
+        apply(:user, tactic || block)
+      end
+
+      def apply(name, *arguments, &block)
+        ensure_open!
+        @registry.invoke(name, self, *arguments, &block)
+      end
+
+      # Registry extensions use this read-only view and return a term from the
+      # current local context. That term remains untrusted until #run checks it.
+      def goal
+        ensure_open!
+        Goal.new(@goal_type, @hypotheses)
+      end
+
+      def introduce!(name = nil)
+        ensure_open!
+        unless @goal_type.is_a?(Array) && @goal_type.first == "pi"
+          raise Error, "intro needs a function (Pi) goal"
+        end
+
+        domain, body = @goal_type[1], @goal_type[2]
+        binder_name = name || (@goal_type[3] unless @goal_type.size < 5)
+        binder_name = binder_name.to_s unless binder_name.nil?
+        binder_info = @goal_type.size >= 5 ? @goal_type[4] : :default
+        local = ["local", Object.new]
+        @introduced << [local, domain, binder_name, binder_info]
+        @hypotheses.unshift(Hypothesis.new(binder_name || "x#{@introduced.size - 1}", domain, local))
+        @goal_type = substitute(body, local)
+        self
+      end
+
+      def assume!
+        ensure_open!
+        goal_shape = Terms.structure(@goal_type)
+        hypothesis = @hypotheses.find { |candidate| Terms.structure(candidate.type) == goal_shape }
+        raise Error, "no hypothesis has the goal type" unless hypothesis
+
+        solve!(hypothesis.term)
+      end
+
+      def solve!(candidate)
+        ensure_open!
+        raise Error, "tactic must return an expression array" unless candidate.is_a?(Array)
+
+        @solution = candidate
+        self
+      end
+
+      private
+
+      def ensure_open!
+        raise Error, "proof is already solved" if @solution
+      end
+    end
+
+    class Registry
+      def initialize
+        @tactics = {}
+      end
+
+      def register(name, &implementation)
+        raise ArgumentError, "expected a tactic implementation block" unless implementation
+
+        key = name.to_sym
+        raise ArgumentError, "tactic already registered: #{key}" if @tactics.key?(key)
+
+        @tactics[key] = implementation
+        self
+      end
+
+      def invoke(name, state, *arguments, &block)
+        implementation = @tactics[name.to_sym]
+        raise Error, "unknown tactic: #{name}" unless implementation
+
+        implementation.call(state, *arguments, &block)
+      end
+
+      def self.default
+        new
+          .register(:intro) { |state, name = nil| state.introduce!(name) }
+          .register(:assumption) { |state| state.assume! }
+          .register(:user) do |state, tactic|
+            raise Error, "user tactic needs a callable" unless tactic.respond_to?(:call)
+
+            state.solve!(tactic.call(state.goal))
+          end
+      end
+    end
+  end
+end

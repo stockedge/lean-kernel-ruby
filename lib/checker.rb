@@ -370,3 +370,6 @@ module MiniLean
     end
   end
 end
+
+require_relative "learning_trace"
+MiniLean::Checker.prepend(MiniLean::LearningTraceHooks)

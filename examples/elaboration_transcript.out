@@ -1,0 +1,9 @@
+["lam", ["sort", 1], ["lam", ["var", 0], ["var", 0], "x", "default"], "A", "default"] : ["pi", ["sort", 1], ["pi", ["var", 0], ["var", 1], "x", "default"], "A", "default"]
+["pi", ["sort", 1], ["pi", ["var", 0], ["var", 1], "_", "default"], "A", "default"] : ["sort", 2]
+["nat", 7] : ["const", "Nat", []]
+normal form: ["nat", 7]
+normal form: ["nat", 9]
+whnf: ["nat", 9]
+error: expected "=>", found "x" at column 15
+["nat", 2] : ["const", "Nat", []]
+["lam", ["const", "Nat", []], ["var", 0], "x", "default"] : ["pi", ["const", "Nat", []], ["const", "Nat", []], "x", "default"]
