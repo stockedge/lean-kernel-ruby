@@ -62,11 +62,18 @@ ruby -Ilib tools/term_index_memory_probe.rb
 
 `tools/profile_replay.rb` は既存 export を読み、`module_replay.rb` と同じ選択指定で再検査しながら、宣言へ入る前と checker に渡す前に stderr へ JSON Lines の診断を出します。`finish` には経過時間、GC 回数、割り当て object 数、live slot の差分を含めます。通常の `progress.jsonl` / `replay.json` は作成・更新しません。成功結果は stdout に `profileOnly: true` として出し、失敗宣言は通常の replay と同じく非ゼロで終了します。
 
+Std の重い宣言を診断する場合は `--max-rss-mib=N` を指定できます。`ProcessMemory.sample` を宣言処理の前後と `--profile-memory-interval` ごとに読み、現在 RSS が閾値以上になったらこの診断 replay のメインスレッドだけに専用例外を送り、watcher を `ensure` で停止します。標準出力には `status: incomplete`, `reason: max-rss-exceeded` と観測値を出し、終了コード75を返します。これは成功 replay や証拠記録ではありません。RSS が取得できない環境でも制限を黙って無視せず、`reason: rss-unavailable` で incomplete 終了します。既存の checker / OS 制限や別プロセスには変更を加えません。
+
+`--slow-only=SECONDS` は指定時間以上の scope だけを stderr に残します。scope が閾値を超えてから start を遅れて記録し、必要な場合だけ bounded main-thread stack を間隔ごとに出します。stack event はその時の current / peak RSS を含みます。`--max-rss-mib` を同時に使うと、RSS watcher は `--profile-memory-interval`（既定1秒）で診断プロセスだけを監視します。RSS の poll 間隔を短くしても stack の出力頻度は増えず、`--profile-stack-interval` の指定間隔を守ります。
+
 ```powershell
 ruby tools/profile_replay.rb `
   --from-export="../fulllean-611ffcd/tmp/Lean/modules.jsonl" `
   --steps=150000 `
   --all `
+  --max-rss-mib=4096 `
+  --profile-memory-interval=2 `
+  --slow-only=60 `
   --profile-stack-interval=30 `
   Lean 2> tmp/lean-profile.jsonl
 ```
@@ -86,7 +93,7 @@ sequenceDiagram
   D-->>P: elapsed, GC delta, status
 ```
 
-`declaration` scope は依存先の再帰検査も含みます。`check` scope は `install_value`, restricted declaration, または inductive family のその宣言の処理を計測します。入れ子イベントで依存先の時間と親の時間を分けて読んでください。
+`declaration` scope は依存先の再帰検査も含みます。`check` scope は `install_value`, restricted declaration, または inductive family のその宣言の処理を計測します。入れ子イベントで依存先の時間と親の時間を分けて読んでください。RSS ceiling による中断や `rss-unavailable` は stdout の incomplete JSON で確認し、診断ファイルの末尾だけを見て全体完了と判定しないでください。
 
 ```powershell
 ruby -Itest test/profile_replay_test.rb
