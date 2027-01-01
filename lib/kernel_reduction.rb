@@ -4,6 +4,10 @@ module MiniLean
   module KernelReduction
     private
 
+    # Short chains keep the simple reference path below. Long chains otherwise
+    # copy and re-index the entire remaining body once for every let binder.
+    BATCH_LET_THRESHOLD = 4
+
     # 外側のループだけが定義の本体を開く。各周回は同じ深さから始まる。
     def whnf_core(term, ctx, cheap_rec: false, cheap_proj: false)
       core_step(term, ctx, cheap_rec: cheap_rec, cheap_proj: cheap_proj)
@@ -91,6 +95,10 @@ module MiniLean
     # 戻り先を配列に積み、深い let でも Ruby のスタックを使い切らないようにする。
     def core_lets(term, ctx, cheap_rec, cheap_proj)
       depth = @budget&.depth
+      if !cheap_rec && !cheap_proj && long_let_chain?(term)
+        return core_lets_batched(term, ctx)
+      end
+
       pending = []
       while term.first == "let"
         cached = @comparisons.core_head(term, ctx, cheap_proj, cheap_rec: cheap_rec)
@@ -102,6 +110,58 @@ module MiniLean
       end
       result = cached || core_step(term, ctx, cheap_rec: cheap_rec, cheap_proj: cheap_proj)
       # 代入済みの内側の式も、外側の式も、同じ弱頭簡約結果を持つ。
+      pending.reverse_each { |entry| @comparisons.core_head(entry, ctx, false) { result } }
+      result
+    ensure
+      @budget.restore(depth) if depth
+    end
+
+    # Only look far enough to decide whether batching is worthwhile. This does
+    # not enter the budget; the actual batch below enters once per opened let.
+    def long_let_chain?(term)
+      count = 0
+      while term.first == "let"
+        count += 1
+        return true if count > BATCH_LET_THRESHOLD
+        term = term[3]
+      end
+      false
+    end
+
+    def core_lets_batched(term, ctx)
+      depth = @budget&.depth
+      original = term
+      cached = @comparisons.core_head(original, ctx, false)
+      return cached if cached
+
+      pending = []
+      loop do
+        pending << term
+        values = []
+        while term.first == "let"
+          @budget&.enter
+          values << term[2]
+          term = term[3]
+        end
+
+        # Each value may refer to any earlier let. Close those references first,
+        # then instantiate the final body in one traversal while retaining the
+        # existing DAG sharing performed by substitute_many/map_vars.
+        closed_values = []
+        values.each do |value|
+          closed_values << (closed_values.empty? ? value : substitute_many(value, closed_values))
+        end
+        term = substitute_many(term, closed_values)
+        break unless term.first == "let"
+
+        cached = @comparisons.core_head(term, ctx, false)
+        break if cached
+      end
+
+      result = cached || core_step(term, ctx)
+      # Cache the segment roots we actually materialized. Intermediate
+      # one-let substitutions are not rebuilt, so their potential cache hits
+      # are skipped; uninstantiated inner lets are never cached in ctx.
       pending.reverse_each { |entry| @comparisons.core_head(entry, ctx, false) { result } }
       result
     ensure
