@@ -33,3 +33,37 @@ ruby -Ilib tools/term_index_memory_probe.rb
 ```
 
 これらはそれぞれ式共有と形索引、比較 cache、fixture を使うモジュール再検査、保持領域と所要時間を確認します。Std 全体の再検査は実行していません。
+
+## 既存 replay の診断
+
+`tools/profile_replay.rb` は既存 export を読み、`module_replay.rb` と同じ選択指定で再検査しながら、宣言へ入る前と checker に渡す前に stderr へ JSON Lines の診断を出します。`finish` には経過時間、GC 回数、割り当て object 数、live slot の差分を含めます。通常の `progress.jsonl` / `replay.json` は作成・更新しません。成功結果は stdout に `profileOnly: true` として出し、失敗宣言は通常の replay と同じく非ゼロで終了します。
+
+```powershell
+ruby tools/profile_replay.rb `
+  --from-export="../fulllean-611ffcd/tmp/Lean/modules.jsonl" `
+  --steps=150000 `
+  --all `
+  --profile-stack-interval=30 `
+  Lean 2> tmp/lean-profile.jsonl
+```
+
+`--profile-stack-interval` は省略時に thread backtrace を出しません。指定すると、間隔ごとに稼働中の declaration stack と main thread の最大24 frameを stderr に出します。interval は0.1秒から3600秒までです。プロファイルは診断用で、replay result や checker の公式な証拠記録ではありません。
+
+```mermaid
+sequenceDiagram
+  participant P as Profiled ModuleReplay
+  participant D as Declaration check
+  participant C as Checker
+  participant W as Optional watcher
+  P->>D: start name (before dependencies)
+  D->>C: check start name (before kernel call)
+  W-->>P: active name + bounded main-thread stack
+  C-->>D: result or error
+  D-->>P: elapsed, GC delta, status
+```
+
+`declaration` scope は依存先の再帰検査も含みます。`check` scope は `install_value`, restricted declaration, または inductive family のその宣言の処理を計測します。入れ子イベントで依存先の時間と親の時間を分けて読んでください。
+
+```powershell
+ruby -Itest test/profile_replay_test.rb
+```
