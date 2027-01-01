@@ -79,7 +79,7 @@ class BatchedLetTest < Minitest::Test
   end
 
   def test_long_chain_matches_stepwise_reduction_and_small_chain_path
-    [2, 4, 5, 9].each do |length|
+    [1, 2, 3, 9].each do |length|
       term = chain_values(Array.new(length) { |index| nat(index + 1) }, var(0))
       expected = ReferenceChecker.new(lean_nat: false).kernel_whnf_core(term)
       actual = MiniLean::Checker.new(lean_nat: false).kernel_whnf_core(term)
@@ -122,11 +122,37 @@ class BatchedLetTest < Minitest::Test
     assert_equal nat(8), checker.whnf(shadowed)
   end
 
+  def test_batched_cheap_modes_match_stepwise_and_keep_their_distinct_results
+    checker = configure_cheap_checker(MiniLean::Checker.new(lean_nat: false))
+    reference = configure_cheap_checker(ReferenceChecker.new(lean_nat: false))
+    nat_type = const("Nat")
+    bit = const("Bit")
+    motive = lam(bit, nat_type)
+    recursor = app(app(const("Bit.rec", 1), motive, nat(0), nat(1)), const("aliasOn"))
+    projection = proj("Box", 0, const("aliasBox"))
+
+    [[recursor, :cheap_rec], [projection, :cheap_proj]].each do |inner, mode|
+      [2, 3].each do |length|
+        term = chain_values(Array.new(length) { nat(0) }, inner)
+        flag = { mode => true }
+        expected = reference.kernel_whnf_core(term, **flag)
+        actual = checker.kernel_whnf_core(term, **flag)
+        assert_equal inner, expected
+        assert_equal expected, actual
+        assert_equal inner, checker.kernel_whnf_core(inner, **flag)
+        refute_equal checker.kernel_whnf_core(inner), inner
+      end
+    end
+  end
+
   def test_budget_restores_depth_after_a_long_chain_exceeds_limit
     checker = MiniLean::Checker.new(lean_nat: false)
     checker.with_limits(max_rec_depth: 1) do
       assert_raises(MiniLean::DepthExceeded) do
         checker.kernel_whnf_core(chain_values(Array.new(17) { nat(1) }, var(0)))
+      end
+      assert_raises(MiniLean::DepthExceeded) do
+        checker.kernel_whnf_core(chain_values(Array.new(17) { nat(1) }, var(0)), cheap_rec: true)
       end
       assert_equal nat(1), checker.kernel_whnf_core(nat(1))
     end
@@ -153,5 +179,16 @@ class BatchedLetTest < Minitest::Test
 
   def prelude
     @prelude ||= MiniLean::Prelude.new
+  end
+
+  def configure_cheap_checker(checker)
+    checker.polymorphic("Nat", [], sort(1))
+    nat_type = const("Nat")
+    bit = const("Bit")
+    checker.inductive({ "Bit" => [sort(1), { "off" => bit, "on" => bit }] })
+    checker.definition("aliasOn", bit, const("on"))
+    checker.inductive({ "Box" => [sort(1), { "Box.mk" => pi(nat_type, const("Box")) }] })
+    checker.definition("aliasBox", const("Box"), app(const("Box.mk"), nat(5)))
+    checker
   end
 end

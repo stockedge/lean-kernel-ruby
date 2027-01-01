@@ -6,7 +6,7 @@ module MiniLean
 
     # Short chains keep the simple reference path below. Long chains otherwise
     # copy and re-index the entire remaining body once for every let binder.
-    BATCH_LET_THRESHOLD = 4
+    BATCH_LET_THRESHOLD = 1
 
     # 外側のループだけが定義の本体を開く。各周回は同じ深さから始まる。
     def whnf_core(term, ctx, cheap_rec: false, cheap_proj: false)
@@ -95,8 +95,8 @@ module MiniLean
     # 戻り先を配列に積み、深い let でも Ruby のスタックを使い切らないようにする。
     def core_lets(term, ctx, cheap_rec, cheap_proj)
       depth = @budget&.depth
-      if !cheap_rec && !cheap_proj && long_let_chain?(term)
-        return core_lets_batched(term, ctx)
+      if long_let_chain?(term)
+        return core_lets_batched(term, ctx, cheap_rec, cheap_proj)
       end
 
       pending = []
@@ -128,10 +128,10 @@ module MiniLean
       false
     end
 
-    def core_lets_batched(term, ctx)
+    def core_lets_batched(term, ctx, cheap_rec, cheap_proj)
       depth = @budget&.depth
       original = term
-      cached = @comparisons.core_head(original, ctx, false)
+      cached = @comparisons.core_head(original, ctx, cheap_proj, cheap_rec: cheap_rec)
       return cached if cached
 
       pending = []
@@ -154,15 +154,17 @@ module MiniLean
         term = substitute_many(term, closed_values)
         break unless term.first == "let"
 
-        cached = @comparisons.core_head(term, ctx, false)
+        cached = @comparisons.core_head(term, ctx, cheap_proj, cheap_rec: cheap_rec)
         break if cached
       end
 
-      result = cached || core_step(term, ctx)
+      result = cached || core_step(term, ctx, cheap_rec: cheap_rec, cheap_proj: cheap_proj)
       # Cache the segment roots we actually materialized. Intermediate
       # one-let substitutions are not rebuilt, so their potential cache hits
       # are skipped; uninstantiated inner lets are never cached in ctx.
-      pending.reverse_each { |entry| @comparisons.core_head(entry, ctx, false) { result } }
+      pending.reverse_each do |entry|
+        @comparisons.core_head(entry, ctx, cheap_proj, cheap_rec: cheap_rec) { result }
+      end
       result
     ensure
       @budget.restore(depth) if depth
