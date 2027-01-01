@@ -51,7 +51,7 @@ class ProfileReplayTest < Minitest::Test
       private
 
       def install_value(entry)
-        sleep 0.4
+        sleep 1.2
         super
       end
     end
