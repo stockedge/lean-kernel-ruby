@@ -9,7 +9,7 @@ module MiniLean
 
     def initialize
       @index = TermIndex.new
-      @alpha_index = TermIndex.new(ignore_binder_names: true)
+      @alpha_index = TermIndex.new(ignore_binder_names: true, summarize_free_indices: true)
       @parents = {}
       @nearest = {}
       @shifted_ids = {}
@@ -231,6 +231,11 @@ module MiniLean
     end
 
     def nearest_local(term)
+      nearest = @alpha_index.nearest_free_index(term)
+      return nearest unless nearest.nil?
+
+      # Huge free indices use the exact old walk; the compact summary is
+      # intentionally bounded and never allocates in proportion to an index.
       limit = Float::INFINITY
       map_vars(term) do |i, depth|
         return 0 if i == depth

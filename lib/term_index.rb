@@ -9,12 +9,19 @@ module MiniLean
   # 共有している証明を参照の数だけたどってしまう。
   class TermIndex
     PACKED_SHAPE_THRESHOLD = 1024
+    # Keep common free-variable summaries in an immediate Integer. Terms with a
+    # free index outside this range retain an overflow bit and use an exact
+    # slow-path query, because binders can shift them into the small range.
+    FREE_INDEX_BIT_LIMIT = 56
+    FREE_INDEX_MASK = (1 << FREE_INDEX_BIT_LIMIT) - 1
+    FREE_INDEX_OVERFLOW = 1 << FREE_INDEX_BIT_LIMIT
     # 注釈の配列は式の子ではない。内容はそのまま比較し、束縛名も残す。
     Metadata = Data.define(:value)
     OrderedMetadataMap = Data.define(:entries)
 
-    def initialize(ignore_binder_names: false)
+    def initialize(ignore_binder_names: false, summarize_free_indices: false)
       @ignore_binder_names = ignore_binder_names
+      @summarize_free_indices = summarize_free_indices
       # 一時的な式は検査中にも回収できる。番号は下の構造表で一意に決まる。
       @by_object = ObjectSpace::WeakMap.new
       @closed_depth = ObjectSpace::WeakMap.new
@@ -27,6 +34,7 @@ module MiniLean
       @ranges = []
       @heights = []
       @has_fvar = []
+      @free_index_summaries = []
     end
 
     def id(root)
@@ -82,6 +90,7 @@ module MiniLean
               composite?(child) && @has_fvar.fetch(@by_object[child])
             end
           end
+          @free_index_summaries[index] = free_index_summary(children) if @summarize_free_indices
         end
         stack.pop
       end
@@ -129,6 +138,22 @@ module MiniLean
 
     def loose_variable?(term, depth)
       @ranges.fetch(id(term)) > depth
+    end
+
+    # Small bitset of exact free de Bruijn indices relative to the term root.
+    # Return nil when the summary contains only indices beyond the bounded
+    # bitset, or any overflow marker: a later binder can shift a large index
+    # down into the represented range. Callers then use the exact fallback.
+    def nearest_free_index(term)
+      return unless @summarize_free_indices
+
+      summary = @free_index_summaries.fetch(id(term))
+      return if (summary & FREE_INDEX_OVERFLOW).positive?
+
+      bits = summary & FREE_INDEX_MASK
+      return if bits.zero?
+
+      (bits & -bits).bit_length - 1
     end
 
     private
@@ -226,6 +251,31 @@ module MiniLean
         count = needed if needed > count
       end
       count
+    end
+
+    # A child under one binder loses its free index 0 and shifts every other
+    # free index down by one. Overflow stays marked: it may cross into the
+    # represented range under later binders, so the exact caller falls back.
+    def free_index_summary(children)
+      return free_index_leaf(children[1]) if children.first == "var"
+
+      summary = 0
+      Terms::VARIABLE_CHILDREN[children.first]&.each do |position, increment|
+        child = children[position]
+        next unless composite?(child)
+
+        child_bits = @free_index_summaries.fetch(@by_object[child])
+        summary |= child_bits & FREE_INDEX_OVERFLOW
+        summary |= (child_bits & FREE_INDEX_MASK) >> increment
+      end
+      summary
+    end
+
+    def free_index_leaf(index)
+      return 0 if index.is_a?(Integer) && index.negative?
+      return FREE_INDEX_OVERFLOW unless index.is_a?(Integer) && index < FREE_INDEX_BIT_LIMIT
+
+      1 << index
     end
 
     def composite?(value) = value.is_a?(Array) || value.is_a?(Struct)

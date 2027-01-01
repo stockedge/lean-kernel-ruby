@@ -6,6 +6,94 @@ require_relative "../lib/prelude"
 class ComparisonCacheTest < Minitest::Test
   include MiniLean::Terms
 
+  def test_nearest_free_index_summary_matches_the_original_walk
+    cache = MiniLean::ComparisonCache.new
+    terms = [
+      var(-2), var(0), var(2), app(var(3), var(1)),
+      lam(sort(0), var(1), name: "x"),
+      pi(var(4), lam(sort(0), var(3))),
+      bind(var(6), var(2), lam(var(4), var(5))),
+      ["mdata", { "tag" => "example" }, lam(sort(0), var(1))],
+      ["proj", "Point", 0, lam(sort(0), var(8))],
+      # Shared subgraphs can occur below binders at distinct depths.
+      begin
+        shared = app(var(4), var(0))
+        app(lam(sort(0), shared), shared)
+      end,
+      lam(sort(0), var(1_000_000_000)),
+      app(var(0), var(1_000_000_000))
+    ]
+
+    terms.each do |term|
+      expected = nearest_local_by_walk(term)
+      summary = cache.instance_variable_get(:@alpha_index).nearest_free_index(term)
+      actual = summary.nil? ? cache.send(:nearest_local, term) : summary
+      assert_equal expected, actual, "term=#{term.inspect}"
+    end
+  end
+
+  def test_common_nearest_lookup_does_not_walk_the_term_again
+    cache = MiniLean::ComparisonCache.new
+    term = lam(sort(0), app(var(7), app(var(4), var(2))))
+    cache.instance_variable_get(:@alpha_index).id(term)
+    cache.define_singleton_method(:map_vars) { |*| flunk "unexpected whole-term walk" }
+
+    assert_equal 1, cache.send(:nearest_local, term)
+  end
+
+  def test_large_free_index_uses_exact_fallback_without_a_large_bitset
+    cache = MiniLean::ComparisonCache.new
+    term = lam(sort(0), var(1_000_000_000))
+    index = cache.instance_variable_get(:@alpha_index)
+
+    assert_nil index.nearest_free_index(term)
+    assert_equal 999_999_999, cache.send(:nearest_local, term)
+    assert_operator index.instance_variable_get(:@free_index_summaries).last.bit_length, :<=,
+                    MiniLean::TermIndex::FREE_INDEX_BIT_LIMIT + 1
+  end
+
+  def test_overflow_that_can_shift_into_the_small_range_uses_fallback
+    cache = MiniLean::ComparisonCache.new
+    # The domain contributes free index 55. The pi binder and ten nested body
+    # binders shift free index 56 down to 45, so overflow cannot be ignored.
+    body = 10.times.reduce(var(56)) { |inner, _| lam(sort(0), inner) }
+    term = pi(var(55), body)
+    index = cache.instance_variable_get(:@alpha_index)
+
+    assert_nil index.nearest_free_index(term)
+    assert_equal 45, cache.send(:nearest_local, term)
+    assert_equal nearest_local_by_walk(term), cache.send(:nearest_local, term)
+  end
+
+  def test_nested_binders_reduce_summaries_compositionally
+    cache = MiniLean::ComparisonCache.new
+    term = 40.times.reduce(var(40)) { |body, _| lam(sort(0), body) }
+    index = cache.instance_variable_get(:@alpha_index)
+
+    # The free index is shifted from 40 to 0 through the 40 binders.
+    assert_equal 0, index.nearest_free_index(term)
+    assert_equal nearest_local_by_walk(term), index.nearest_free_index(term)
+  end
+
+  def test_other_term_indexes_do_not_retain_free_index_summaries
+    index = MiniLean::TermIndex.new
+    index.id(lam(sort(0), var(1)))
+
+    assert_empty index.instance_variable_get(:@free_index_summaries)
+    assert_nil index.nearest_free_index(lam(sort(0), var(1)))
+  end
+
+  def nearest_local_by_walk(term)
+    limit = Float::INFINITY
+    map_vars(term) do |index, depth|
+      return 0 if index == depth
+
+      limit = [limit, index - depth].min if index > depth
+      var(index)
+    end
+    limit
+  end
+
   def test_deep_successor_chain_preserves_limits_and_returns_a_literal
     checker = MiniLean::Checker.new(lean_nat: true)
     n = const("Nat")
