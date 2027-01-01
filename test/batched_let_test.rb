@@ -79,7 +79,7 @@ class BatchedLetTest < Minitest::Test
   end
 
   def test_long_chain_matches_stepwise_reduction_and_small_chain_path
-    [1, 2, 3, 9].each do |length|
+    [1, 2, 4, 5, 9].each do |length|
       term = chain_values(Array.new(length) { |index| nat(index + 1) }, var(0))
       expected = ReferenceChecker.new(lean_nat: false).kernel_whnf_core(term)
       actual = MiniLean::Checker.new(lean_nat: false).kernel_whnf_core(term)
@@ -132,7 +132,7 @@ class BatchedLetTest < Minitest::Test
     projection = proj("Box", 0, const("aliasBox"))
 
     [[recursor, :cheap_rec], [projection, :cheap_proj]].each do |inner, mode|
-      [2, 3].each do |length|
+      [5, 6].each do |length|
         term = chain_values(Array.new(length) { nat(0) }, inner)
         flag = { mode => true }
         expected = reference.kernel_whnf_core(term, **flag)

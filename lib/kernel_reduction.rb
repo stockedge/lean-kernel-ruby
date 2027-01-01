@@ -6,7 +6,7 @@ module MiniLean
 
     # Short chains keep the simple reference path below. Long chains otherwise
     # copy and re-index the entire remaining body once for every let binder.
-    BATCH_LET_THRESHOLD = 1
+    BATCH_LET_THRESHOLD = 4
 
     # 外側のループだけが定義の本体を開く。各周回は同じ深さから始まる。
     def whnf_core(term, ctx, cheap_rec: false, cheap_proj: false)
